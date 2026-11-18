@@ -1,0 +1,163 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Console\Commands\QueueLabTests;
+use App\Models\Site;
+use App\Support\ClickHouse;
+use App\Support\Psi;
+use App\Support\Filters;
+use App\Support\Insights;
+use App\Support\Metrics;
+use Illuminate\Http\Request;
+use Throwable;
+
+/** The per-site dashboard: overview, one page per metric, pages, third parties, lab, CrUX, install. */
+class DashboardController extends Controller
+{
+    public const METRIC_PAGES = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'];
+
+    public function index()
+    {
+        $sites = Site::orderBy('name')->get();
+        if ($sites->count() === 1) {
+            return redirect()->route('site', $sites->first());
+        }
+
+        $summaries = [];
+        $error = null;
+        try {
+            $ch = ClickHouse::make();
+            $f = new Filters;
+            foreach ($sites as $site) {
+                $summaries[$site->id] = (new Metrics($ch, $site, $f))->summary();
+            }
+        } catch (Throwable $e) {
+            $error = $e->getMessage();
+        }
+
+        return view('perf.sites', compact('sites', 'summaries', 'error'));
+    }
+
+    public function overview(Request $request, Site $site)
+    {
+        [$f, $m, $common] = $this->setup($request, $site, 'overview');
+        $summary = $m->summary();
+        $previous = $m->previousSummary();
+
+        return view('perf.overview', $common + [
+            'summary' => $summary,
+            'previous' => $previous,
+            'trend' => $m->trend(),
+            'pageTypes' => $m->pageTypes(),
+            'insights' => Insights::build($summary, $previous, $m->pageTypes(30), $m->scriptHosts(5), $f),
+        ]);
+    }
+
+    public function metric(Request $request, Site $site, string $metric)
+    {
+        abort_unless(in_array($metric, self::METRIC_PAGES, true), 404);
+        [$f, $m, $common] = $this->setup($request, $site, $metric);
+
+        $splits = [];
+        $columns = ['template' => 'Page type', 'device' => 'Device', 'browser' => 'Browser', 'country' => 'Country', 'connection' => 'Connection', 'nav_type' => 'Navigation'];
+        if ($metric === 'inp') {
+            $columns += ['inp_type' => 'Interaction type', 'inp_load_state' => 'Page state when interacting'];
+        }
+        foreach ($columns as $column => $label) {
+            $splits[$column] = ['label' => $label, 'rows' => $m->byColumn($metric, $column, 10)];
+        }
+
+        $data = match ($metric) {
+            'lcp' => ['parts' => $m->lcpParts(), 'elements' => $m->lcpElements(), 'resources' => $m->lcpResources()],
+            'inp' => ['parts' => $m->inpPhases(), 'elements' => $m->inpElements(), 'scripts' => $m->scriptHosts(10)],
+            'cls' => ['elements' => $m->clsElements()],
+            default => [],
+        };
+
+        return view('perf.metric', $common + $data + [
+            'metric' => $metric,
+            'summary' => $m->summary(),
+            'previous' => $m->previousSummary(),
+            'trend' => $m->trend(),
+            'histogram' => $m->histogram($metric),
+            'splits' => $splits,
+        ]);
+    }
+
+    public function pages(Request $request, Site $site)
+    {
+        [, $m, $common] = $this->setup($request, $site, 'pages');
+
+        return view('perf.pages', $common + ['pages' => $m->pages()]);
+    }
+
+    public function thirdParties(Request $request, Site $site)
+    {
+        [, $m, $common] = $this->setup($request, $site, 'third');
+
+        return view('perf.third-parties', $common + ['scripts' => $m->scriptHosts(50), 'phases' => $m->inpPhases()]);
+    }
+
+    public function lab(Request $request, Site $site)
+    {
+        [, $m, $common] = $this->setup($request, $site, 'lab');
+
+        return view('perf.lab', $common + ['lab' => $m->labVsField()]);
+    }
+
+    public function crux(Request $request, Site $site)
+    {
+        [$f, $m, $common] = $this->setup($request, $site, 'crux');
+
+        return view('perf.crux', $common + [
+            'crux' => $m->cruxLatest(),
+            'history' => $m->cruxHistory($f->active['device'] ?? 'mobile'),
+        ]);
+    }
+
+    public function install(Request $request, Site $site)
+    {
+        [, $m, $common] = $this->setup($request, $site, 'install');
+
+        return view('perf.install', $common + ['status' => $m->installStatus()]);
+    }
+
+    /** Polled by the install page to show "receiving data". */
+    public function installStatus(Site $site)
+    {
+        return response()->json((new Metrics(ClickHouse::make(), $site, new Filters))->installStatus());
+    }
+
+    public function runLab(Site $site)
+    {
+        $count = QueueLabTests::queue($site);
+        if ($site->psi_enabled) {
+            Psi::requestRun($site->id);
+        }
+
+        return back()->with('status', "Queued $count lab tests".($site->psi_enabled ? ' and Google PageSpeed Insights' : '').'. Results appear here in a few minutes.');
+    }
+
+    /** Filters, query layer and the data every page in the shell needs. */
+    private function setup(Request $request, Site $site, string $section): array
+    {
+        $f = Filters::fromRequest($request);
+        $m = new Metrics(ClickHouse::make(), $site, $f);
+
+        $deploys = $site->deploys()
+            ->where('deployed_at', '>=', now()->subHours($f->hours))
+            ->orderBy('deployed_at')
+            ->get(['release', 'note', 'deployed_at']);
+
+        return [$f, $m, [
+            'site' => $site,
+            'sites' => Site::orderBy('name')->get(['id', 'name']),
+            'section' => $section,
+            'f' => $f,
+            'options' => $m->filterOptions(),
+            'deploys' => $deploys,
+            'thresholds' => config('perf.thresholds'),
+        ]];
+    }
+}

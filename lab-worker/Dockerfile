@@ -1,0 +1,17 @@
+FROM node:22-bookworm-slim
+
+# Chromium for Lighthouse, plus fonts so pages render like they do for users.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends chromium fonts-liberation fonts-noto-color-emoji ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV CHROME_PATH=/usr/bin/chromium \
+    NODE_ENV=production
+
+WORKDIR /worker
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+COPY worker.js ./
+
+USER node
+CMD ["node", "worker.js"]

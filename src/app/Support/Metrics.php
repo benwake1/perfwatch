@@ -1,0 +1,406 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Site;
+
+/** Every ClickHouse query behind the dashboard. All field queries honour the filter bar. */
+class Metrics
+{
+    public const METRICS = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'];
+
+    public const CORE = ['lcp', 'inp', 'cls'];
+
+    /** Histogram bucket width and cap per metric. */
+    private const BUCKETS = [
+        'lcp' => [250, 8000], 'fcp' => [250, 6000], 'ttfb' => [100, 3000],
+        'inp' => [25, 1000], 'cls' => [0.025, 0.5],
+    ];
+
+    private array $p;
+
+    public function __construct(private ClickHouse $ch, private Site $site, private Filters $f)
+    {
+        $this->p = $f->params($site->id);
+    }
+
+    private static function check(string $metric): string
+    {
+        if (! in_array($metric, self::METRICS, true)) {
+            throw new \InvalidArgumentException("Unknown metric $metric");
+        }
+
+        return $metric;
+    }
+
+    /** p75 plus good / needs improvement / poor counts for each metric. */
+    private function ratingColumns(array $metrics = self::METRICS): string
+    {
+        $cols = [];
+        foreach ($metrics as $m) {
+            [$good, $poor] = config("perf.thresholds.$m");
+            $cols[] = "quantileTDigest(0.75)($m) AS $m";
+            $cols[] = "countIf($m IS NOT NULL) AS {$m}_n";
+            $cols[] = "countIf($m <= $good) AS {$m}_good";
+            $cols[] = "countIf($m > $poor) AS {$m}_poor";
+        }
+
+        return implode(",\n", $cols);
+    }
+
+    // ----- Overview -----------------------------------------------------
+
+    public function summary(): array
+    {
+        return $this->ch->select("
+            SELECT count() AS views, uniqExact(path) AS pages, {$this->ratingColumns()}
+            FROM perf.pageviews FINAL WHERE {$this->f->where()}
+        ", $this->p)[0] ?? ['views' => 0];
+    }
+
+    public function previousSummary(): array
+    {
+        return $this->ch->select("
+            SELECT count() AS views, {$this->ratingColumns()}
+            FROM perf.pageviews FINAL WHERE {$this->f->previousWhere()}
+        ", $this->p)[0] ?? ['views' => 0];
+    }
+
+    /** p75 and rating split for every metric per bucket (5 minutes to a day, by range). */
+    public function trend(): array
+    {
+        $bucket = $this->f->bucketSql();
+
+        $rows = $this->ch->select("
+            SELECT $bucket AS t, count() AS views, {$this->ratingColumns()}
+            FROM perf.pageviews FINAL WHERE {$this->f->where()}
+            GROUP BY t ORDER BY t
+        ", $this->p);
+
+        if (! $rows) {
+            return [];
+        }
+
+        // One row per slot across the whole range, empty ones included, so the
+        // x-axis is a real timeline and release markers sit at their real time.
+        $byLabel = [];
+        foreach ($rows as $r) {
+            $byLabel[substr((string) $r['t'], 0, 16)] = $r;
+        }
+        $filled = [];
+        foreach ($this->f->bucketLabels() as $label) {
+            $filled[] = $byLabel[$label] ?? ['t' => $label, 'views' => 0];
+        }
+
+        return $filled;
+    }
+
+    // ----- Breakdowns ---------------------------------------------------
+
+    /** One metric split by a column: views, p75, good and poor share. */
+    public function byColumn(string $metric, string $column, int $limit = 12): array
+    {
+        $metric = self::check($metric);
+        $allowed = ['template', 'device', 'browser', 'country', 'connection', 'nav_type', 'path', 'release', 'inp_type', 'inp_load_state'];
+        if (! in_array($column, $allowed, true)) {
+            throw new \InvalidArgumentException("Unknown column $column");
+        }
+
+        return $this->ch->select("
+            SELECT if($column = '', '(not set)', $column) AS value, count() AS views, {$this->ratingColumns([$metric])}
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND $metric IS NOT NULL
+            GROUP BY value ORDER BY views DESC LIMIT $limit
+        ", $this->p);
+    }
+
+    /** Core Web Vitals per page type, for the overview. */
+    public function pageTypes(int $limit = 12): array
+    {
+        return $this->ch->select("
+            SELECT template AS value, count() AS views, {$this->ratingColumns(self::CORE)}
+            FROM perf.pageviews FINAL WHERE {$this->f->where()}
+            GROUP BY value ORDER BY views DESC LIMIT $limit
+        ", $this->p);
+    }
+
+    public function histogram(string $metric): array
+    {
+        $metric = self::check($metric);
+        [$width, $cap] = self::BUCKETS[$metric];
+
+        return $this->ch->select("
+            SELECT least(floor($metric / $width) * $width, $cap) AS bucket, count() AS n
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND $metric IS NOT NULL
+            GROUP BY bucket ORDER BY bucket
+        ", $this->p);
+    }
+
+    /** All URLs, busiest first. */
+    public function pages(int $limit = 200): array
+    {
+        return $this->ch->select("
+            SELECT path, anyHeavy(template) AS template, count() AS views, {$this->ratingColumns(['lcp', 'inp', 'cls', 'ttfb'])}
+            FROM perf.pageviews FINAL WHERE {$this->f->where()}
+            GROUP BY path ORDER BY views DESC LIMIT $limit
+        ", $this->p);
+    }
+
+    /** Values seen per filter dimension, for the filter dropdowns. */
+    public function filterOptions(): array
+    {
+        $row = $this->ch->select("
+            SELECT topK(25)(device) AS device, topK(40)(template) AS type, topK(15)(browser) AS browser,
+                   topK(40)(country) AS country, topK(10)(connection) AS conn, topK(10)(nav_type) AS nav,
+                   topK(20)(release) AS release
+            FROM perf.pageviews FINAL
+            WHERE site_id = {site:UInt32} AND started_at >= now() - INTERVAL {hours:UInt32} HOUR
+        ", $this->p)[0] ?? [];
+
+        return array_map(fn ($values) => array_values(array_filter((array) $values, fn ($v) => $v !== '')), $row);
+    }
+
+    // ----- LCP ----------------------------------------------------------
+
+    /** Average time in each LCP phase, overall and for slow page views. */
+    public function lcpParts(): array
+    {
+        [$good] = config('perf.thresholds.lcp');
+
+        return $this->ch->select("
+            SELECT
+                count() AS n,
+                round(avg(lcp_ttfb)) AS ttfb, round(avg(lcp_load_delay)) AS load_delay,
+                round(avg(lcp_load_time)) AS load_time, round(avg(lcp_render_delay)) AS render_delay,
+                round(avgIf(lcp_ttfb, lcp > $good)) AS slow_ttfb, round(avgIf(lcp_load_delay, lcp > $good)) AS slow_load_delay,
+                round(avgIf(lcp_load_time, lcp > $good)) AS slow_load_time, round(avgIf(lcp_render_delay, lcp > $good)) AS slow_render_delay
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND lcp IS NOT NULL AND lcp_ttfb IS NOT NULL
+        ", $this->p)[0] ?? [];
+    }
+
+    /** Which elements are the LCP element, and how fast they paint. */
+    public function lcpElements(): array
+    {
+        return $this->ch->select("
+            SELECT if(lcp_element = '', '(unknown)', lcp_element) AS element, count() AS n,
+                quantileTDigest(0.75)(lcp) AS p75,
+                anyHeavy(lcp_resource) AS resource, anyHeavy(template) AS template,
+                round(avg(lcp_render_delay)) AS render_delay, round(avg(lcp_load_delay)) AS load_delay
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND lcp IS NOT NULL
+            GROUP BY element ORDER BY n DESC LIMIT 20
+        ", $this->p);
+    }
+
+    /** LCP image or font resources, slowest share first. */
+    public function lcpResources(): array
+    {
+        return $this->ch->select("
+            SELECT lcp_resource AS resource, count() AS n, quantileTDigest(0.75)(lcp) AS p75,
+                round(avg(lcp_load_time)) AS load_time, round(avg(lcp_load_delay)) AS load_delay
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND lcp IS NOT NULL AND lcp_resource != ''
+            GROUP BY resource ORDER BY n DESC LIMIT 20
+        ", $this->p);
+    }
+
+    // ----- INP ----------------------------------------------------------
+
+    public function inpPhases(): array
+    {
+        [$good] = config('perf.thresholds.inp');
+
+        return $this->ch->select("
+            SELECT count() AS n,
+                round(avg(inp_input_delay)) AS input_delay, round(avg(inp_processing)) AS processing, round(avg(inp_presentation)) AS presentation,
+                round(avgIf(inp_input_delay, inp > $good)) AS slow_input_delay, round(avgIf(inp_processing, inp > $good)) AS slow_processing,
+                round(avgIf(inp_presentation, inp > $good)) AS slow_presentation
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND inp IS NOT NULL
+        ", $this->p)[0] ?? [];
+    }
+
+    /** Elements people interacted with, slowest interactions first. */
+    public function inpElements(): array
+    {
+        [$good] = config('perf.thresholds.inp');
+
+        return $this->ch->select("
+            SELECT if(inp_element = '', '(unknown element)', inp_element) AS element,
+                anyHeavy(inp_type) AS type, count() AS n, countIf(inp > $good) AS slow,
+                quantileTDigest(0.75)(inp) AS p75,
+                round(avg(inp_input_delay)) AS input_delay, round(avg(inp_processing)) AS processing, round(avg(inp_presentation)) AS presentation,
+                anyHeavy(inp_script_url) AS script, max(inp_third_party) AS third_party, anyHeavy(template) AS template
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND inp IS NOT NULL
+            GROUP BY element ORDER BY slow DESC, n DESC LIMIT 20
+        ", $this->p);
+    }
+
+    /** Script hosts that ran the longest script during INP interactions. */
+    public function scriptHosts(int $limit = 25): array
+    {
+        [$good] = config('perf.thresholds.inp');
+
+        return $this->ch->select("
+            SELECT inp_script_host AS host, max(inp_third_party) AS third_party,
+                count() AS interactions, countIf(inp > $good) AS slow,
+                round(sum(inp_script_dur)) AS script_ms, round(avg(inp_script_dur)) AS avg_ms,
+                quantileTDigest(0.75)(inp) AS inp_p75,
+                anyHeavy(inp_script_url) AS example_url, anyHeavy(inp_script_invoker) AS invoker,
+                uniqExact(path) AS pages
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND inp_script_host != ''
+            GROUP BY host ORDER BY script_ms DESC LIMIT $limit
+        ", $this->p);
+    }
+
+    // ----- CLS ----------------------------------------------------------
+
+    public function clsElements(): array
+    {
+        [$good, $poor] = config('perf.thresholds.cls');
+
+        return $this->ch->select("
+            SELECT if(cls_element = '', '(unknown)', cls_element) AS element, count() AS n,
+                countIf(cls > $good) AS shifted, countIf(cls > $poor) AS poor,
+                quantileTDigest(0.75)(cls) AS p75, anyHeavy(template) AS template
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND cls > 0
+            GROUP BY element ORDER BY shifted DESC, n DESC LIMIT 20
+        ", $this->p);
+    }
+
+    // ----- Install status -------------------------------------------------
+
+    public function installStatus(): array
+    {
+        return $this->ch->select("
+            SELECT count() AS views_24h, max(received_at) AS last_seen, uniqExact(path) AS pages_24h,
+                uniqExact(template) AS types_24h, anyLast(release) AS release
+            FROM perf.pageviews
+            WHERE site_id = {site:UInt32} AND received_at >= now() - INTERVAL 1 DAY
+        ", $this->p)[0] ?? ['views_24h' => 0];
+    }
+
+    // ----- Lab and CrUX -------------------------------------------------
+
+    /**
+     * Latest lab result per URL and device, with field p75 for the same path.
+     * Rows come from PerfWatch's own lab worker; the latest Google PageSpeed
+     * Insights result for the same URL and device, if any, sits under 'psi'.
+     */
+    public function labVsField(): array
+    {
+        $all = $this->ch->select("
+            SELECT source, url, path, device,
+                max(run_at) AS last_run, count() AS runs_total,
+                argMax(score, run_at) AS score,
+                argMax(lcp, run_at) AS lcp, argMax(cls, run_at) AS cls, argMax(tbt, run_at) AS tbt,
+                argMax(fcp, run_at) AS fcp, argMax(ttfb, run_at) AS ttfb,
+                argMax(page_bytes, run_at) AS page_bytes, argMax(requests, run_at) AS requests,
+                argMax(lcp_element, run_at) AS lcp_element,
+                argMax(opportunities, run_at) AS opportunities,
+                argMax(error, run_at) AS error
+            FROM perf.lab_runs
+            WHERE site_id = {site:UInt32}
+            GROUP BY source, url, path, device ORDER BY url, device
+        ", $this->p);
+
+        if (! $all) {
+            return [];
+        }
+
+        $lab = [];
+        $psi = [];
+        foreach ($all as $r) {
+            $r['opportunities'] = json_decode($r['opportunities'] ?: '[]', true) ?: [];
+            if ($r['source'] === 'psi') {
+                $psi[$r['url'].'|'.$r['device']] = $r;
+            } else {
+                $lab[$r['url'].'|'.$r['device']] = $r;
+            }
+        }
+        // A URL PSI has tested but the lab worker hasn't yet still gets a section.
+        foreach ($psi as $k => $p) {
+            $lab[$k] ??= ['source' => 'local', 'url' => $p['url'], 'path' => $p['path'], 'device' => $p['device'],
+                'last_run' => null, 'runs_total' => 0, 'score' => null, 'lcp' => null, 'cls' => null, 'tbt' => null,
+                'fcp' => null, 'ttfb' => null, 'page_bytes' => null, 'requests' => null, 'lcp_element' => '',
+                'opportunities' => [], 'error' => ''];
+        }
+        ksort($lab);
+        $lab = array_values($lab);
+
+        $field = $this->ch->select("
+            SELECT path, device, count() AS views,
+                quantileTDigest(0.75)(lcp) AS lcp, quantileTDigest(0.75)(cls) AS cls,
+                quantileTDigest(0.75)(inp) AS inp, quantileTDigest(0.75)(ttfb) AS ttfb
+            FROM perf.pageviews FINAL
+            WHERE site_id = {site:UInt32} AND started_at >= now() - INTERVAL {hours:UInt32} HOUR
+              AND path IN {paths:Array(String)}
+            GROUP BY path, device
+        ", $this->p + ['paths' => array_values(array_unique(array_column($lab, 'path')))]);
+
+        $byKey = [];
+        foreach ($field as $f) {
+            $byKey[$f['path'].'|'.$f['device']] = $f;
+        }
+        foreach ($lab as &$row) {
+            $row['field'] = $byKey[$row['path'].'|'.$row['device']] ?? null;
+            $row['psi'] = $psi[$row['url'].'|'.$row['device']] ?? null;
+        }
+        unset($row);
+
+        return $lab;
+    }
+
+    /** Lab score and LCP over time for one URL and device. */
+    public function labHistory(string $url, string $device): array
+    {
+        return $this->ch->select("
+            SELECT run_at, score, lcp, cls, tbt, fcp, ttfb, page_bytes, requests, error
+            FROM perf.lab_runs
+            WHERE site_id = {site:UInt32} AND url = {url:String} AND device = {device:String} AND source = 'local'
+            ORDER BY run_at DESC LIMIT 60
+        ", $this->p + ['url' => $url, 'device' => $device]);
+    }
+
+    /** Latest CrUX 28-day p75 for the origin, lab URLs and competitors. */
+    public function cruxLatest(): array
+    {
+        $rows = $this->ch->select("
+            SELECT target, is_competitor, form_factor, metric,
+                argMax(p75, period_end) AS p75, argMax(good, period_end) AS good, max(period_end) AS period_end
+            FROM perf.crux FINAL
+            WHERE site_id = {site:UInt32} AND p75 IS NOT NULL
+            GROUP BY target, is_competitor, form_factor, metric
+        ", $this->p);
+
+        $out = [];
+        foreach ($rows as $r) {
+            $key = $r['target'].'|'.$r['form_factor'];
+            $out[$key] ??= ['target' => $r['target'], 'competitor' => (bool) $r['is_competitor'], 'device' => $r['form_factor'], 'period_end' => $r['period_end']];
+            $out[$key][$r['metric']] = $r['p75'];
+            $out[$key][$r['metric'].'_good'] = $r['good'];
+        }
+
+        usort($out, fn ($a, $b) => [$a['competitor'], $a['target'] !== $this->site->origin, $a['target'], $a['device']]
+            <=> [$b['competitor'], $b['target'] !== $this->site->origin, $b['target'], $b['device']]);
+
+        return array_values($out);
+    }
+
+    /** Weekly CrUX p75 history for the site origin. */
+    public function cruxHistory(string $device = 'mobile'): array
+    {
+        return $this->ch->select("
+            SELECT period_end, metric, p75, good
+            FROM perf.crux FINAL
+            WHERE site_id = {site:UInt32} AND target = {origin:String}
+              AND form_factor = {ff:String} AND p75 IS NOT NULL
+            ORDER BY period_end
+        ", $this->p + ['origin' => $this->site->origin, 'ff' => $device === 'desktop' ? 'desktop' : 'mobile']);
+    }
+}

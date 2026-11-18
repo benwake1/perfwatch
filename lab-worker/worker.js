@@ -1,0 +1,144 @@
+// PerfWatch lab worker.
+// Takes test jobs from a Redis list, runs Lighthouse N times in headless
+// Chrome, keeps the median run and writes it to ClickHouse.
+import lighthouse, { desktopConfig } from 'lighthouse';
+import * as chromeLauncher from 'chrome-launcher';
+import { createClient } from 'redis';
+
+const env = (k, d) => process.env[k] ?? d;
+const QUEUE = env('LAB_QUEUE', 'perf:lab_jobs');
+const CH_URL = env('CLICKHOUSE_URL', 'http://clickhouse:8123');
+const CH_DB = env('CLICKHOUSE_DB', 'perf');
+const CH_USER = env('CLICKHOUSE_USER', 'perf');
+const CH_PASS = env('CLICKHOUSE_PASSWORD', '');
+const THROTTLING = env('LAB_THROTTLING', 'simulate'); // simulate | devtools
+const MAX_RUNS = Number(env('LAB_MAX_RUNS', '5'));
+
+const log = (...a) => console.log(new Date().toISOString(), ...a);
+
+export async function runOnce(url, device) {
+  const chrome = await chromeLauncher.launch({
+    chromePath: process.env.CHROME_PATH || undefined,
+    chromeFlags: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
+  });
+  try {
+    const flags = { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance'], throttlingMethod: THROTTLING };
+    const config = device === 'desktop' ? desktopConfig : undefined;
+    const result = await lighthouse(url, flags, config);
+    return result.lhr;
+  } finally {
+    await chrome.kill();
+  }
+}
+
+/** Pick the run with the median performance score (ties broken by LCP). */
+export function medianRun(lhrs) {
+  const ok = lhrs.filter((l) => l && !l.runtimeError && l.categories?.performance?.score != null);
+  if (!ok.length) return lhrs[lhrs.length - 1];
+  const sorted = [...ok].sort((a, b) =>
+    a.categories.performance.score - b.categories.performance.score
+    || (a.audits['largest-contentful-paint']?.numericValue ?? 0) - (b.audits['largest-contentful-paint']?.numericValue ?? 0));
+  return sorted[Math.floor((sorted.length - 1) / 2)];
+}
+
+/** Performance audits and insights that failed, with the time they could save. */
+export function opportunities(lhr) {
+  const refs = lhr.categories?.performance?.auditRefs ?? [];
+  const out = [];
+  for (const ref of refs) {
+    const a = lhr.audits[ref.id];
+    if (!a || a.score == null || a.score >= 0.9 || a.scoreDisplayMode === 'informative' || a.scoreDisplayMode === 'manual') continue;
+    if (['metrics', 'diagnostics'].includes(ref.group) || ref.weight > 0) continue; // skip the metric audits themselves
+    const ms = a.details?.overallSavingsMs
+      ?? Math.max(0, ...Object.entries(a.metricSavings ?? {}).filter(([k]) => k !== 'CLS').map(([, v]) => v ?? 0));
+    out.push({ id: a.id, title: a.title, ms: Math.round(ms || 0) });
+  }
+  return out.sort((x, y) => y.ms - x.ms).slice(0, 8);
+}
+
+export function toRow(job, lhr, runs, error = '') {
+  const a = lhr?.audits ?? {};
+  const num = (id) => (typeof a[id]?.numericValue === 'number' ? a[id].numericValue : null);
+  const items = a['network-requests']?.details?.items ?? [];
+  const lcpEl = a['largest-contentful-paint-element']?.details?.items?.[0]?.items?.[0]?.node?.selector
+    ?? a['lcp-breakdown-insight']?.details?.items?.find?.((i) => i.type === 'node')?.selector
+    ?? '';
+  const u = new URL(job.url);
+  return {
+    site_id: job.site_id,
+    run_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+    url: job.url,
+    path: u.pathname || '/',
+    device: job.device,
+    runs,
+    score: lhr?.categories?.performance?.score != null ? Math.round(lhr.categories.performance.score * 100) : null,
+    fcp: num('first-contentful-paint'),
+    lcp: num('largest-contentful-paint'),
+    cls: num('cumulative-layout-shift'),
+    tbt: num('total-blocking-time'),
+    ttfb: num('server-response-time'),
+    speed_index: num('speed-index'),
+    page_bytes: num('total-byte-weight') != null ? Math.round(num('total-byte-weight')) : null,
+    requests: items.length || null,
+    lcp_element: String(lcpEl).slice(0, 300),
+    opportunities: JSON.stringify(lhr ? opportunities(lhr) : []),
+    error: String(error || lhr?.runtimeError?.message || '').slice(0, 1000),
+  };
+}
+
+async function insert(row) {
+  const qs = new URLSearchParams({ query: 'INSERT INTO perf.lab_runs FORMAT JSONEachRow', database: CH_DB });
+  const res = await fetch(`${CH_URL}/?${qs}`, {
+    method: 'POST',
+    headers: { 'X-ClickHouse-User': CH_USER, 'X-ClickHouse-Key': CH_PASS, 'Content-Type': 'application/x-ndjson' },
+    body: JSON.stringify(row),
+  });
+  if (!res.ok) throw new Error(`ClickHouse insert failed: ${res.status} ${await res.text()}`);
+}
+
+export async function handle(job) {
+  const runs = Math.max(1, Math.min(MAX_RUNS, Number(job.runs) || 3));
+  const lhrs = [];
+  let lastError = '';
+  for (let i = 0; i < runs; i++) {
+    try {
+      lhrs.push(await runOnce(job.url, job.device));
+    } catch (e) {
+      lastError = e.message;
+      log('run failed', job.url, e.message);
+    }
+  }
+  const lhr = lhrs.length ? medianRun(lhrs) : null;
+  return toRow(job, lhr, lhrs.length, lhr ? '' : lastError || 'All runs failed');
+}
+
+async function main() {
+  const redis = createClient({ url: env('REDIS_URL', 'redis://redis:6379') });
+  redis.on('error', (e) => log('redis error', e.message));
+  await redis.connect();
+  log(`lab worker ready; waiting on ${QUEUE} (throttling: ${THROTTLING})`);
+
+  let stopping = false;
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopping = true; log('stopping after current job'); });
+
+  while (!stopping) {
+    const item = await redis.blPop(QUEUE, 5);
+    if (!item) continue;
+    let job;
+    try { job = JSON.parse(item.element); } catch { log('bad job', item.element); continue; }
+    const t0 = Date.now();
+    log('testing', job.device, job.url);
+    const row = await handle(job);
+    try {
+      await insert(row);
+      log('done', job.url, `score=${row.score} lcp=${Math.round(row.lcp ?? 0)}ms in ${Math.round((Date.now() - t0) / 1000)}s`, row.error);
+    } catch (e) {
+      log(e.message);
+    }
+  }
+  await redis.quit();
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  main().catch((e) => { console.error(e); process.exit(1); });
+}

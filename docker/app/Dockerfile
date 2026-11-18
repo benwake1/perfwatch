@@ -1,0 +1,49 @@
+# PerfWatch app image: Laravel on FrankenPHP, plus the bundled rum.js.
+# Build context is the repository root.
+
+# 1. Build the RUM loader script.
+FROM node:22-bookworm-slim AS rum
+WORKDIR /rum
+COPY rum/package.json rum/package-lock.json ./
+RUN npm ci
+COPY rum/src ./src
+RUN npm run build
+
+# 2. Laravel skeleton + our code on top.
+FROM dunglas/frankenphp:1-php8.3-bookworm AS app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git unzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && install-php-extensions pdo_pgsql redis pcntl intl zip opcache
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+ENV COMPOSER_ALLOW_SUPERUSER=1
+
+# The FrankenPHP base image ships a placeholder /app/public/index.php, and
+# composer create-project refuses a non-empty folder, so build the skeleton
+# elsewhere and swap it in.
+ARG LARAVEL_VERSION=12.*
+RUN composer create-project "laravel/laravel:${LARAVEL_VERSION}" /tmp/laravel \
+        --no-interaction --prefer-dist --no-scripts --no-dev --no-progress \
+    && rm -rf /app \
+    && mv /tmp/laravel /app \
+    && rm -rf /app/tests /app/database/database.sqlite /app/resources/views/welcome.blade.php
+WORKDIR /app
+
+# Google / GitHub sign-in.
+RUN composer require "laravel/socialite:^5.0" --update-no-dev --no-scripts --no-interaction --no-progress
+
+# Our application code overlays the skeleton (routes, bootstrap, app/, views, migrations).
+COPY src/ /app/
+COPY --from=rum /rum/dist/rum.js /app/public/rum.js
+
+RUN composer dump-autoload --optimize --no-dev \
+    && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chmod -R ug+rw storage bootstrap/cache
+
+COPY docker/app/entrypoint.sh /usr/local/bin/perfwatch-entrypoint
+RUN chmod +x /usr/local/bin/perfwatch-entrypoint
+
+EXPOSE 8080
+ENTRYPOINT ["perfwatch-entrypoint"]
+CMD ["frankenphp", "php-server", "--listen", ":8080", "--root", "/app/public"]

@@ -1,0 +1,97 @@
+# Deploying PerfWatch to a server
+
+PerfWatch runs as one Docker Compose stack. On a server, `docker-compose.prod.yml` is layered on top of the local setup. It:
+
+- serves the app on ports 80 and 443,
+- gets an HTTPS certificate automatically through FrankenPHP's built-in Caddy, and
+- caps log sizes.
+
+No other ports are opened. Postgres, Redis and ClickHouse are reachable only inside Docker.
+
+## What you need
+
+- A Linux server (Ubuntu 22.04+ or Debian 12+ are simplest) with **at least 2 CPUs and 4 GB RAM**, and about 20 GB of disk to start with.
+- Docker with the Compose plugin, **Compose v2.24.4 or newer** (the production override uses `!override`). Install it with `curl -fsSL https://get.docker.com | sh`.
+- Ports **80 and 443** open to the internet in the cloud firewall. Docker's published ports bypass `ufw`, so the cloud firewall is the one that matters. If you turn `ufw` on, run `ufw allow OpenSSH` first or you'll lock yourself out.
+- **A domain or subdomain** with an A record pointing at the server, e.g. `perf.yourcompany.com`.
+
+Sites served over HTTPS can only load `rum.js` from HTTPS. Without a domain the dashboard works on `http://<server-ip>`, but real sites can't send it data.
+
+## Install
+
+From your machine, copy the project to the server. Leave out `node_modules` and your local `.env`:
+
+```bash
+rsync -az --exclude node_modules --exclude .env --exclude backups \
+  ./ user@server:/opt/perfwatch/
+```
+
+On the server:
+
+```bash
+cd /opt/perfwatch
+./deploy/setup-server.sh perf.yourcompany.com     # or with no argument for http://<ip>
+```
+
+The script checks Docker, free ports, memory and that the domain points at the server. It then:
+
+1. creates `.env` with generated secrets,
+2. sets `APP_URL`, builds the images and starts everything,
+3. waits until the app answers, and prints the URL.
+
+Open the URL and create the admin account. To try it with sample data:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app php artisan perf:demo
+```
+
+## Update
+
+Copy the new files over the folder again, using the same `rsync` (it leaves the server's `.env` alone). Then re-run:
+
+```bash
+./deploy/setup-server.sh perf.yourcompany.com
+```
+
+Data lives in Docker volumes and is kept.
+
+## Backups
+
+```bash
+./deploy/backup.sh     # writes backups/<timestamp>/ and keeps the last 7
+```
+
+To run it nightly, add it to cron:
+
+```
+17 3 * * * cd /opt/perfwatch && mkdir -p backups && ./deploy/backup.sh >> backups/backup.log 2>&1
+```
+
+Copy `backups/` off the server too, for example with `rsync` to another machine or object storage.
+
+**Restore**, with the stack running:
+
+```bash
+c="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+env_get() { grep -E "^$1=" .env | head -1 | cut -d= -f2-; }
+gunzip -c backups/<ts>/postgres.sql.gz | $c exec -T postgres psql -U "$(env_get DB_USERNAME)" -d "$(env_get DB_DATABASE)"
+for t in pageviews lab_runs crux; do
+  gunzip -c backups/<ts>/clickhouse-$t.native.gz | $c exec -T clickhouse \
+    clickhouse-client --user "$(env_get CLICKHOUSE_USER)" --password "$(env_get CLICKHOUSE_PASSWORD)" \
+    --query "INSERT INTO perf.$t FORMAT Native"
+done
+```
+
+## Already running a web server on 80/443?
+
+If nginx, Traefik or another proxy already owns ports 80 and 443, don't use the production override's ports. Run the local setup with an internal port instead (`APP_PORT=127.0.0.1:8090` in `.env`, then `docker compose up -d --build`). Include the `127.0.0.1:` part. A bare `8090` publishes the port to the internet, and Docker bypasses `ufw`. Create `.env` from `.env.example` with new secrets, as `setup-server.sh` does; that script itself refuses to run while 80/443 are taken. Point your proxy at `127.0.0.1:8090` with TLS on the proxy. Set `APP_URL=https://your-domain` so snippets use the public address.
+
+## Checklist after installing
+
+- [ ] `https://your-domain/up` returns 200.
+- [ ] You can create the admin account and sign in.
+- [ ] `https://your-domain/rum.js` loads.
+- [ ] Add a site, put the snippet on one of its pages, open that page in a browser, then switch tabs. Within about 20 seconds the site's Install page says **Receiving data**.
+- [ ] Lab tests: click **Run tests now** on the Lab page. A result appears within a few minutes.
+- [ ] Optional: add a CrUX API key under **Settings** (or per site in its settings), then check the site's Google CrUX page a few minutes later. Small sites often have no CrUX data; the page says so after a pull.
+- [ ] Optional: tick **Also run Google PageSpeed Insights** in a site's settings. It uses the same key, which must also allow the PageSpeed Insights API. Results show on the Lab page next to your own lab tests.

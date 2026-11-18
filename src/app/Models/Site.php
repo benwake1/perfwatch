@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
+
+class Site extends Model
+{
+    protected $guarded = [];
+
+    protected $hidden = ['deploy_token', 'crux_key'];
+
+    protected function casts(): array
+    {
+        return [
+            'crux_key' => 'encrypted',
+            'sample_rate' => 'float',
+            'lab_urls' => 'array',
+            'lab_devices' => 'array',
+            'competitors' => 'array',
+            'psi_enabled' => 'boolean',
+            'lab_last_queued_at' => 'datetime',
+        ];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (Site $site) {
+            $site->public_key ??= Str::lower(Str::random(20));
+            $site->deploy_token ??= Str::random(48);
+            $site->lab_devices ??= ['mobile', 'desktop'];
+            $site->origin = rtrim($site->origin, '/');
+        });
+    }
+
+    public function templates(): HasMany
+    {
+        return $this->hasMany(Template::class)->orderBy('position')->orderBy('id');
+    }
+
+    public function deploys(): HasMany
+    {
+        return $this->hasMany(Deploy::class);
+    }
+
+    public function host(): string
+    {
+        return (string) parse_url($this->origin, PHP_URL_HOST);
+    }
+
+    /** The one-line install snippet. Works pasted into HTML, a tag manager or a CMS. */
+    public function snippet(string $baseUrl): string
+    {
+        $query = 'key='.$this->public_key;
+        if ($this->sample_rate < 1) {
+            $query .= '&sample='.rtrim(rtrim(number_format($this->sample_rate, 3, '.', ''), '0'), '.');
+        }
+
+        return sprintf('<script async src="%s/rum.js?%s"></script>', rtrim($baseUrl, '/'), $query);
+    }
+}

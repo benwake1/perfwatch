@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Support\ClickHouse;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Redis;
+use Throwable;
+
+class FlushBeacons extends Command
+{
+    protected $signature = 'perf:flush';
+
+    protected $description = 'Move buffered page-view beacons from Redis into ClickHouse';
+
+    public function handle(): int
+    {
+        $queue = config('perf.beacon_queue');
+        $batch = config('perf.flush_batch');
+        $ch = ClickHouse::make();
+        $total = 0;
+
+        // Drain in batches; stop once the list is empty or after ~20 batches.
+        for ($i = 0; $i < 20; $i++) {
+            $items = Redis::lrange($queue, 0, $batch - 1);
+            if (! $items) {
+                break;
+            }
+
+            $rows = array_values(array_filter(array_map(fn ($j) => json_decode($j, true), $items)));
+
+            try {
+                $ch->insert('perf.pageviews', $rows);
+            } catch (Throwable $e) {
+                // Leave the items in Redis and try again on the next run.
+                $this->error($e->getMessage());
+
+                return self::FAILURE;
+            }
+
+            Redis::ltrim($queue, count($items), -1);
+            $total += count($items);
+
+            if (count($items) < $batch) {
+                break;
+            }
+        }
+
+        if ($total > 0) {
+            $this->info("Flushed $total page views");
+        }
+
+        return self::SUCCESS;
+    }
+}

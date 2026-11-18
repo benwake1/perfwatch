@@ -1,0 +1,106 @@
+name: perfwatch
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/app/Dockerfile
+  image: perfwatch-app:latest
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    clickhouse: { condition: service_healthy }
+
+services:
+  # Dashboard, beacon ingest (/api/beacon), deploy webhook and rum.js.
+  app:
+    <<: *app
+    environment:
+      RUN_MIGRATIONS: "1"
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    # The FrankenPHP base image checks Caddy's admin port 2019, which
+    # php-server mode doesn't open, so check Laravel's health route instead.
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://localhost:8080/up || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Flushes beacons to ClickHouse every 10 s, pulls CrUX daily, queues lab tests.
+  scheduler:
+    <<: *app
+    command: ["php", "artisan", "schedule:work"]
+    healthcheck:
+      disable: true
+
+  # Runs Lighthouse in headless Chromium for queued lab tests.
+  lab-worker:
+    build: ./lab-worker
+    image: perfwatch-lab-worker:latest
+    restart: unless-stopped
+    shm_size: 1gb
+    environment:
+      REDIS_URL: "redis://redis:6379"
+      LAB_QUEUE: "perf:lab_jobs"
+      LAB_THROTTLING: "${LAB_THROTTLING:-simulate}"
+      CLICKHOUSE_URL: "http://clickhouse:8123"
+      CLICKHOUSE_DB: "${CLICKHOUSE_DB:-perf}"
+      CLICKHOUSE_USER: "${CLICKHOUSE_USER:-perf}"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
+    depends_on:
+      redis: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${DB_DATABASE:-perfwatch}"
+      POSTGRES_USER: "${DB_USERNAME:-perfwatch}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD}"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: "${CLICKHOUSE_DB:-perf}"
+      CLICKHOUSE_USER: "${CLICKHOUSE_USER:-perf}"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./docker/clickhouse/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres:
+  redis:
+  clickhouse:

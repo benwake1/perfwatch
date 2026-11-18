@@ -1,0 +1,20 @@
+<?php
+
+use Illuminate\Support\Facades\Schedule;
+
+// Move buffered beacons from Redis into ClickHouse.
+Schedule::command('perf:flush')->everyTenSeconds()->withoutOverlapping();
+
+// Pull CrUX history for every site and its competitors once a day.
+Schedule::command('perf:crux')->dailyAt('04:17')->withoutOverlapping();
+
+// "Pull CrUX now" from the dashboard: picked up within a minute.
+Schedule::command('perf:crux --if-requested')->everyMinute()->withoutOverlapping();
+
+// Queue scheduled lab tests; each site sets its own interval.
+Schedule::command('perf:lab')->everyFifteenMinutes()->withoutOverlapping();
+
+// Google PageSpeed Insights for sites that turned it on: daily, plus "Run tests now".
+// In the background, so slow PSI calls never hold up the beacon flush.
+Schedule::command('perf:psi')->dailyAt('05:07')->withoutOverlapping()->runInBackground();
+Schedule::command('perf:psi --if-requested')->everyMinute()->withoutOverlapping()->runInBackground();

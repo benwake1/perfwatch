@@ -1,0 +1,55 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\Site;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Redis;
+
+class QueueLabTests extends Command
+{
+    protected $signature = 'perf:lab {site? : Site id} {--now : Ignore the interval and queue immediately}';
+
+    protected $description = 'Queue Lighthouse lab tests for sites that are due';
+
+    public function handle(): int
+    {
+        $sites = $this->argument('site') ? Site::whereKey($this->argument('site'))->get() : Site::all();
+
+        foreach ($sites as $site) {
+            $due = $this->option('now') || $this->argument('site')
+                || ! $site->lab_last_queued_at
+                || $site->lab_last_queued_at->lte(now()->subMinutes($site->lab_interval_minutes));
+
+            if (! $due || empty($site->lab_urls)) {
+                continue;
+            }
+
+            $count = self::queue($site);
+            $this->info("{$site->name}: queued $count lab tests");
+        }
+
+        return self::SUCCESS;
+    }
+
+    public static function queue(Site $site): int
+    {
+        $count = 0;
+        foreach ($site->lab_urls ?? [] as $url) {
+            foreach ($site->lab_devices ?: ['mobile'] as $device) {
+                Redis::rpush(config('perf.lab_queue'), json_encode([
+                    'site_id' => $site->id,
+                    'url' => $url,
+                    'device' => $device,
+                    'runs' => 3,
+                    'queued_at' => now()->toIso8601String(),
+                ], JSON_UNESCAPED_SLASHES));
+                $count++;
+            }
+        }
+
+        $site->forceFill(['lab_last_queued_at' => now()])->save();
+
+        return $count;
+    }
+}

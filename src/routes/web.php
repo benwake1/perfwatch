@@ -1,0 +1,58 @@
+<?php
+
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SiteController;
+use App\Http\Controllers\SsoController;
+use App\Http\Controllers\UserController;
+use Illuminate\Support\Facades\Route;
+
+// Signed-out pages.
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::get('/setup', [AuthController::class, 'showSetup'])->name('setup');
+    Route::post('/setup', [AuthController::class, 'setup'])->middleware('throttle:10,1');
+    Route::get('/auth/{provider}/redirect', [SsoController::class, 'redirect'])->whereIn('provider', ['google', 'github'])->name('sso.redirect');
+    Route::get('/auth/{provider}/callback', [SsoController::class, 'callback'])->whereIn('provider', ['google', 'github'])->name('sso.callback');
+});
+
+Route::middleware('auth')->group(function () {
+    Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+    Route::get('/account', [UserController::class, 'account'])->name('account');
+    Route::put('/account/password', [UserController::class, 'updatePassword'])->name('account.password');
+
+    // Admin only: sites and users. Registered before /sites/{site} so "new" isn't read as a site id.
+    Route::middleware('can:admin')->group(function () {
+        Route::get('/sites/new', [SiteController::class, 'create'])->name('site.create');
+        Route::post('/sites', [SiteController::class, 'store'])->name('site.store');
+        Route::get('/sites/{site}/settings', [SiteController::class, 'edit'])->name('site.settings');
+        Route::put('/sites/{site}', [SiteController::class, 'update'])->name('site.update');
+        Route::delete('/sites/{site}', [SiteController::class, 'destroy'])->name('site.destroy');
+        Route::post('/sites/{site}/templates', [SiteController::class, 'storeTemplate'])->name('template.store');
+        Route::delete('/sites/{site}/templates/{template}', [SiteController::class, 'destroyTemplate'])->name('template.destroy');
+
+        Route::get('/users', [UserController::class, 'index'])->name('users');
+        Route::post('/users', [UserController::class, 'store'])->name('user.store');
+        Route::put('/users/{user}', [UserController::class, 'update'])->name('user.update');
+        Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('user.destroy');
+
+        Route::get('/settings', [SettingsController::class, 'show'])->name('settings');
+        Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
+        Route::post('/settings/crux/pull', [SettingsController::class, 'pullCrux'])->name('settings.crux.pull');
+    });
+
+    // Everyone signed in.
+    Route::get('/', [DashboardController::class, 'index'])->name('sites');
+    Route::get('/sites/{site}', [DashboardController::class, 'overview'])->name('site');
+    Route::get('/sites/{site}/metric/{metric}', [DashboardController::class, 'metric'])
+        ->whereIn('metric', DashboardController::METRIC_PAGES)->name('site.metric');
+    Route::get('/sites/{site}/pages', [DashboardController::class, 'pages'])->name('site.pages');
+    Route::get('/sites/{site}/third-parties', [DashboardController::class, 'thirdParties'])->name('site.third');
+    Route::get('/sites/{site}/lab', [DashboardController::class, 'lab'])->name('site.lab');
+    Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->name('site.lab.run');
+    Route::get('/sites/{site}/crux', [DashboardController::class, 'crux'])->name('site.crux');
+    Route::get('/sites/{site}/install', [DashboardController::class, 'install'])->name('site.install');
+    Route::get('/sites/{site}/install/status', [DashboardController::class, 'installStatus'])->name('site.install.status');
+});

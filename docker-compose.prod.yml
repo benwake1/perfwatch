@@ -1,0 +1,49 @@
+# Production override. Use with:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# (deploy/setup-server.sh does this for you.)
+#
+# With APP_DOMAIN set in .env, FrankenPHP's built-in Caddy serves HTTPS on 443
+# and gets a Let's Encrypt certificate automatically (the domain must already
+# point at this server, and ports 80 and 443 must be open).
+# Without APP_DOMAIN it serves plain HTTP on port 80, which is fine for trying
+# the dashboard but real HTTPS sites can't load rum.js from it.
+
+services:
+  app:
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$APP_DOMAIN" ]; then
+          exec frankenphp php-server --root /app/public --domain "$$APP_DOMAIN"
+        else
+          exec frankenphp php-server --root /app/public --listen :80
+        fi
+    ports: !override
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    healthcheck:
+      test: ["CMD-SHELL", "if [ -n \"$$APP_DOMAIN\" ]; then curl -fsSk -o /dev/null --resolve \"$$APP_DOMAIN:443:127.0.0.1\" \"https://$$APP_DOMAIN/up\"; else curl -fsS -o /dev/null http://localhost/up; fi || exit 1"]
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: &logging
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  # Keep logs from filling the disk.
+  scheduler:
+    logging: *logging
+  lab-worker:
+    logging: *logging
+  postgres:
+    logging: *logging
+  redis:
+    logging: *logging
+  clickhouse:
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

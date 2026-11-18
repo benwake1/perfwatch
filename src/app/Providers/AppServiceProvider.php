@@ -1,0 +1,35 @@
+<?php
+
+namespace App\Providers;
+
+use App\Models\User;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\ServiceProvider;
+
+class AppServiceProvider extends ServiceProvider
+{
+    public function register(): void
+    {
+        //
+    }
+
+    public function boot(): void
+    {
+        // The Node lab worker reads raw Redis keys (perf:lab_jobs), so Laravel
+        // must not prefix them.
+        config(['database.redis.options.prefix' => '']);
+
+        // Socialite reads services.<provider>; build it from config/perf.php.
+        $base = rtrim((string) config('app.url'), '/');
+        foreach (['google', 'github'] as $provider) {
+            config(["services.$provider" => [
+                'client_id' => config("perf.sso.$provider.client_id"),
+                'client_secret' => config("perf.sso.$provider.client_secret"),
+                'redirect' => "$base/auth/$provider/callback",
+            ]]);
+        }
+
+        // Admins manage sites and users; viewers see dashboards and can run lab tests.
+        Gate::define('admin', fn (User $user) => $user->isAdmin());
+    }
+}
