@@ -12,7 +12,7 @@ class Insights
     /**
      * @return array<int, array{level:string, title:string, detail:string, metric:?string, filter:array, page:?string}>
      */
-    public static function build(array $now, array $before, array $pageTypes, array $scripts, Filters $f): array
+    public static function build(array $now, array $before, array $pageTypes, array $scripts, Filters $f, array $cache = []): array
     {
         $out = [];
         $period = strtolower($f->rangeLabel());
@@ -82,6 +82,23 @@ class Insights
                 ];
                 break;
             }
+        }
+
+        // 4. Pages that can't use the full-page cache (Magento cacheable="false"), when they're slower.
+        $byState = array_column($cache, null, 'value');
+        $off = $byState['not cacheable'] ?? null;
+        $on = $byState['cacheable'] ?? null;
+        $cacheViews = array_sum(array_column($cache, 'views'));
+        if (! isset($f->active['cache']) && $off && $on && ($off['ttfb_n'] ?? 0) >= 20 && ($on['ttfb_n'] ?? 0) >= 20
+            && $off['views'] >= 0.05 * $cacheViews && $off['ttfb'] > 1.5 * $on['ttfb']) {
+            $out[] = [
+                'level' => Fmt::rating('ttfb', $off['ttfb']) === 'good' ? 'ni' : 'poor',
+                'title' => sprintf("%d%% of page views can't use the full-page cache", round(100 * $off['views'] / $cacheViews)),
+                'detail' => sprintf('Their TTFB p75 is %s, against %s on cacheable pages. Look for cacheable="false" in their layout XML.',
+                    Fmt::value('ttfb', $off['ttfb']), Fmt::value('ttfb', $on['ttfb'])),
+                'metric' => 'ttfb', 'filter' => ['cache' => 'not cacheable'], 'page' => null,
+                'rank' => 1 + min(1, $off['ttfb'] / max(1, $on['ttfb']) / 10),
+            ];
         }
 
         usort($out, fn ($a, $b) => $b['rank'] <=> $a['rank']);

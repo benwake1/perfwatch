@@ -8,6 +8,9 @@
 // Page type is also read from <meta name="page-type" content="...">,
 // <html data-page-type="...">, or window.PERFWATCH_PAGE_TYPE; without one,
 // the server groups URLs automatically (/products/* etc.).
+// Whether the page can be served from a full-page cache comes from
+// <meta name="page-cacheable" content="true|false"> (the PerfWatch Magento
+// module adds it), data-cacheable or window.PERFWATCH = { cacheable }.
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
 
 (function () {
@@ -156,8 +159,16 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     ).slice(0, 60);
   }
 
+  // "1" / "0", or "" when the page doesn't say.
+  function cacheable() {
+    const meta = document.querySelector('meta[name="page-cacheable"]');
+    const v = String(opt('cacheable') || (meta && meta.content) || '').trim().toLowerCase();
+    return ['true', '1', 'yes'].includes(v) ? '1' : ['false', '0', 'no'].includes(v) ? '0' : '';
+  }
+
   function flush() {
     data.pt = pageType();
+    data.pc = cacheable();
     const body = JSON.stringify(data);
     if (body === lastSent) return;
     lastSent = body;

@@ -53,6 +53,8 @@ class BeaconRow
             'country' => strtoupper(substr($country, 0, 2)),
             'browser' => self::browser($userAgent),
             'nav_type' => $str('nav', 30),
+            // From <meta name="page-cacheable">: can this page come from the full-page cache?
+            'cacheable' => match ($b['pc'] ?? '') { '1', 1, true => 'cacheable', '0', 0, false => 'not cacheable', default => '' },
             'sample_rate' => $num('sample') ?? 1,
             'js_errors' => min(65535, (int) ($b['errors'] ?? 0)),
 

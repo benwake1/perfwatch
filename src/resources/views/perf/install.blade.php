@@ -60,6 +60,7 @@
   </div>
   <div data-panel="magento" hidden>
     <p>In the admin, go to <strong>Content → Design → Configuration</strong>, edit your store view, open <strong>HTML Head → Scripts and Style Sheets</strong>, paste the snippet and save. Then flush the cache. With Hyvä or a custom theme you can add it to your <code>default_head_blocks.xml</code> instead.</p>
+    <p>Optional: install the <strong>PerfWatch_Meta</strong> module (<code>perfwatch/module-meta</code>). It tags every page with its type (product, category, checkout…) and whether it can be served from the full-page cache, so you can filter by <strong>Full-page cache</strong> and see what <code>cacheable="false"</code> blocks cost you.</p>
   </div>
   <div data-panel="next" hidden>
     <p>Add it once in your root layout (<code>app/layout.tsx</code>) with Next.js's <code>Script</code> component:</p>

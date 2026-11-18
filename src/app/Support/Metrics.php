@@ -101,7 +101,7 @@ class Metrics
     public function byColumn(string $metric, string $column, int $limit = 12): array
     {
         $metric = self::check($metric);
-        $allowed = ['template', 'device', 'browser', 'country', 'connection', 'nav_type', 'path', 'release', 'inp_type', 'inp_load_state'];
+        $allowed = ['template', 'device', 'browser', 'country', 'connection', 'nav_type', 'path', 'release', 'inp_type', 'inp_load_state', 'cacheable'];
         if (! in_array($column, $allowed, true)) {
             throw new \InvalidArgumentException("Unknown column $column");
         }
@@ -147,13 +147,27 @@ class Metrics
         ", $this->p);
     }
 
+    /**
+     * TTFB and LCP for pages that can and can't use the full-page cache, from
+     * the page-cacheable meta tag. Empty when the site doesn't send it.
+     */
+    public function cacheSplit(): array
+    {
+        return $this->ch->select("
+            SELECT cacheable AS value, count() AS views, {$this->ratingColumns(['ttfb', 'lcp'])}
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND cacheable != ''
+            GROUP BY value
+        ", $this->p);
+    }
+
     /** Values seen per filter dimension, for the filter dropdowns. */
     public function filterOptions(): array
     {
         $row = $this->ch->select("
             SELECT topK(25)(device) AS device, topK(40)(template) AS type, topK(15)(browser) AS browser,
                    topK(40)(country) AS country, topK(10)(connection) AS conn, topK(10)(nav_type) AS nav,
-                   topK(20)(release) AS release
+                   topK(20)(release) AS release, topK(3)(cacheable) AS cache
             FROM perf.pageviews FINAL
             WHERE site_id = {site:UInt32} AND started_at >= now() - INTERVAL {hours:UInt32} HOUR
         ", $this->p)[0] ?? [];

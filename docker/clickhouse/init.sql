@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS perf.pageviews
     country           LowCardinality(String),
     browser           LowCardinality(String),
     nav_type          LowCardinality(String),
+    cacheable         LowCardinality(String) DEFAULT '',  -- 'cacheable' / 'not cacheable' from <meta name="page-cacheable">, '' when not sent
     sample_rate       Float32,
     js_errors         UInt16,
 

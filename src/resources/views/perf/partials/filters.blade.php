@@ -6,7 +6,7 @@
     @endforeach
   </select>
 
-  @foreach (['device' => 'All devices', 'type' => 'All page types', 'browser' => 'All browsers', 'country' => 'All countries', 'conn' => 'All connections', 'nav' => 'All navigations', 'release' => 'All releases'] as $key => $all)
+  @foreach (['device' => 'All devices', 'type' => 'All page types', 'browser' => 'All browsers', 'country' => 'All countries', 'conn' => 'All connections', 'nav' => 'All navigations', 'release' => 'All releases', 'cache' => 'Any cache state'] as $key => $all)
     @php $values = $options[$key] ?? []; $current = $f->active[$key] ?? null; @endphp
     @if (count($values) > 1 || $current !== null)
       <select name="{{ $key }}" aria-label="{{ $f->label($key) }}" class="{{ $current !== null ? 'set' : '' }}">

@@ -50,7 +50,7 @@ class DashboardController extends Controller
             'previous' => $previous,
             'trend' => $m->trend(),
             'pageTypes' => $m->pageTypes(),
-            'insights' => Insights::build($summary, $previous, $m->pageTypes(30), $m->scriptHosts(5), $f),
+            'insights' => Insights::build($summary, $previous, $m->pageTypes(30), $m->scriptHosts(5), $f, $m->cacheSplit()),
         ]);
     }
 
@@ -64,8 +64,13 @@ class DashboardController extends Controller
         if ($metric === 'inp') {
             $columns += ['inp_type' => 'Interaction type', 'inp_load_state' => 'Page state when interacting'];
         }
+        $columns['cacheable'] = 'Full-page cache';
         foreach ($columns as $column => $label) {
             $splits[$column] = ['label' => $label, 'rows' => $m->byColumn($metric, $column, 10)];
+        }
+        // Only sites that send <meta name="page-cacheable"> (e.g. Magento with the PerfWatch module) get this split.
+        if (! array_filter($splits['cacheable']['rows'], fn ($r) => $r['value'] !== '(not set)')) {
+            unset($splits['cacheable']);
         }
 
         $data = match ($metric) {

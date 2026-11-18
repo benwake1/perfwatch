@@ -33,6 +33,7 @@ class Filters
         'conn' => ['connection', 'Connection'],
         'nav' => ['nav_type', 'Navigation'],
         'release' => ['release', 'Release'],
+        'cache' => ['cacheable', 'Full-page cache'],
         'path' => ['path', 'Page'],
     ];
 
