@@ -114,7 +114,8 @@ class Filters
             .$this->dimensionSql();
     }
 
-    private function dimensionSql(): string
+    /** " AND device = ..." for the active dimension filters, for queries with their own time window. */
+    public function dimensionSql(): string
     {
         $sql = '';
         foreach ($this->active as $key => $value) {

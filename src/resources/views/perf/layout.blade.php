@@ -168,6 +168,16 @@
   .scorecard { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
   .scorecard .sc { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-radius: 8px; background: var(--panel); font-weight: 400; color: var(--ink); }
   .scorecard .sc b { font-size: 13px; } .scorecard .sc .icon { font-weight: 700; }
+  .icon.good { color: var(--good); } .icon.ni { color: var(--ni); } .icon.poor { color: var(--poor); } .icon.none { color: var(--muted); }
+  /* Targets on the overview. */
+  .targets { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .targets .sc { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
+  .targets .sc:hover { text-decoration: none; border-color: var(--accent); }
+  .targets .icon { font-weight: 700; font-size: 16px; line-height: 1.2; }
+  /* Before/after changes on the releases pages: arrows and words, not colour alone. */
+  .chg { font-size: 12px; white-space: nowrap; } .chg.worse { color: var(--poor); } .chg.better { color: var(--good); } .chg.same { color: var(--muted); }
+  .kind { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--ink); white-space: nowrap; }
+  .kind.release { background: var(--ink); color: var(--panel); }
   /* Page type x device heatmap. */
   table.heat td.cell { text-align: center; }
   table.heat td.cell.good { background: var(--good-bg); } table.heat td.cell.ni { background: var(--ni-bg); } table.heat td.cell.poor { background: var(--poor-bg); }
@@ -179,7 +189,7 @@
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="{{ route('sites') }}">PerfWatch</a>
+  <a class="brand" href="{{ isset($shareLink) && ! auth()->check() ? route('site', $shareLink->site_id) : route('sites') }}">PerfWatch</a>
   <span class="sub" style="margin:0">Real-user, lab and CrUX performance in one place</span>
   @auth
   <nav class="nav">
@@ -193,6 +203,9 @@
     <form method="post" action="{{ route('logout') }}">@csrf<button type="submit" class="plain">Sign out</button></form>
   </nav>
   @endauth
+  @if (isset($shareLink) && ! auth()->check())
+    <nav class="nav"><span class="tag" title="Shared with you as a read-only link">Read-only view of {{ $shareLink->site->name }}</span></nav>
+  @endif
 </header>
 <main class="@yield('main_class', 'narrow')">
   @if (session('status')) <div class="notice">{{ session('status') }}</div> @endif
@@ -234,18 +247,22 @@ window.pw = (() => {
       for (const d of deploys) {
         const i = labels.findIndex((l) => l >= d.t); if (i < 0) continue;
         const px = x.getPixelForValue(i);
-        const label = d.release.slice(0, 16), w = ctx.measureText(label).width + 10;
+        const label = (d.kind === 'note' ? '✎ ' : '') + d.release.slice(0, 16), w = ctx.measureText(label).width + 10;
         const cx = Math.min(Math.max(px, a.left + w / 2), a.right - w / 2);
         let row = rows.findIndex((right) => cx - w / 2 > right + 4);
         if (row < 0) row = rows.length;
         rows[row] = cx + w / 2;
         const top = a.top + row * 19;
         const lx = Math.min(Math.max(px, a.left + w / 2), a.right - w / 2); // label stays inside the chart
-        ctx.strokeStyle = css('--ink'); ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+        // Releases: solid dark tag, dashed line. Notes: outlined tag, dotted line, so the two never rely on colour.
+        const note = d.kind === 'note';
+        ctx.strokeStyle = css('--ink'); ctx.lineWidth = 1.5; ctx.setLineDash(note ? [1.5, 3] : [5, 4]);
         ctx.beginPath(); ctx.moveTo(px, top + 18); ctx.lineTo(px, a.bottom); ctx.stroke();
-        ctx.setLineDash([]); ctx.fillStyle = css('--ink');
-        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(lx - w / 2, top, w, 17, 4) : ctx.rect(lx - w / 2, top, w, 17); ctx.fill();
-        ctx.fillStyle = css('--panel'); ctx.textAlign = 'center'; ctx.fillText(label, lx, top + 12); ctx.textAlign = 'start';
+        ctx.setLineDash([]);
+        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(lx - w / 2, top, w, 17, 4) : ctx.rect(lx - w / 2, top, w, 17);
+        if (note) { ctx.fillStyle = css('--panel'); ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke(); ctx.fillStyle = css('--ink'); }
+        else { ctx.fillStyle = css('--ink'); ctx.fill(); ctx.fillStyle = css('--panel'); }
+        ctx.textAlign = 'center'; ctx.fillText(label, lx, top + 12); ctx.textAlign = 'start';
       }
       ctx.restore();
     },
@@ -506,6 +523,7 @@ window.pw = (() => {
       borderWidth: 2, borderDash: dash, pointRadius: 2.5, pointHoverRadius: 4, spanGaps: true, tension: .25 });
     const datasets = [line('lab', 'Lighthouse score', css('--accent'), [])];
     if (rows.some((r) => r.psi != null)) datasets.push(line('psi', 'Google PSI score', css('--s-inp'), [6, 4]));
+    if (rows.some((r) => r.a11y != null)) datasets.push({ ...line('a11y', 'Accessibility score', css('--s-cls'), [2, 3]), pointStyle: 'triangle', pointRadius: 3.5 });
     const chart = new Chart(canvas, {
       data: { labels: labels.map((l) => l.slice(5)), datasets },
       options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, tableHead: 'Run (UTC)',

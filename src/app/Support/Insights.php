@@ -12,7 +12,7 @@ class Insights
     /**
      * @return array<int, array{level:string, title:string, detail:string, metric:?string, filter:array, page:?string}>
      */
-    public static function build(array $now, array $before, array $pageTypes, array $scripts, Filters $f, array $cache = []): array
+    public static function build(array $now, array $before, array $pageTypes, array $scripts, Filters $f, array $cache = [], array $targets = []): array
     {
         $out = [];
         $period = strtolower($f->rangeLabel());
@@ -98,6 +98,21 @@ class Insights
                     Fmt::value('ttfb', $off['ttfb']), Fmt::value('ttfb', $on['ttfb'])),
                 'metric' => 'ttfb', 'filter' => ['cache' => 'not cacheable'], 'page' => null,
                 'rank' => 1 + min(1, $off['ttfb'] / max(1, $on['ttfb']) / 10),
+            ];
+        }
+
+        // 5. Targets the site set itself and is missing (with enough data to be sure).
+        foreach ($targets as $t) {
+            if ($t['met'] !== false || $t['n'] < 30) {
+                continue;
+            }
+            $label = Fmt::LABELS[$t['metric']];
+            $out[] = [
+                'level' => $t['over'] >= 0.25 ? 'poor' : 'ni',
+                'title' => sprintf('%s: %s is over its %s target', $t['type'] === '*' ? 'Whole site' : $t['type'], $label, Fmt::value($t['metric'], $t['value'])),
+                'detail' => sprintf('p75 is %s, %d%% over.', Fmt::value($t['metric'], $t['p75']), max(1, round($t['over'] * 100))),
+                'metric' => $t['metric'], 'filter' => $t['type'] === '*' ? [] : ['type' => $t['type']], 'page' => null,
+                'rank' => 1.1 + min(1, $t['over']),
             ];
         }
 

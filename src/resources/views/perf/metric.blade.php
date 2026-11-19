@@ -190,7 +190,7 @@
   const metric = {{ \Illuminate\Support\Js::from($metric) }};
   const rows = {{ \Illuminate\Support\Js::from($trend) }};
   const thresholds = {{ \Illuminate\Support\Js::from($thresholds) }};
-  const deploys = {{ \Illuminate\Support\Js::from($deploys->map(fn ($d) => ['t' => $f->bucketLabel($d->deployed_at), 'release' => $d->release])) }};
+  const deploys = {{ \Illuminate\Support\Js::from($deploys->map(fn ($d) => $d->marker($f))) }};
   const prev = {{ \Illuminate\Support\Js::from($previousTrend) }};
   if (rows.length) pw.trend(document.getElementById('trend'), rows, metric, thresholds, deploys, prev.length ? prev : null);
   const partsTrend = {{ \Illuminate\Support\Js::from($partsTrend ?? []) }};

@@ -30,7 +30,7 @@ class FlushBeacons extends Command
             $rows = array_values(array_filter(array_map(fn ($j) => json_decode($j, true), $items)));
 
             try {
-                $ch->insert('perf.pageviews', $rows);
+                $ch->insert('pageviews', $rows);
             } catch (Throwable $e) {
                 // Leave the items in Redis and try again on the next run.
                 $this->error($e->getMessage());

@@ -18,3 +18,6 @@ Schedule::command('perf:lab')->everyFifteenMinutes()->withoutOverlapping();
 // In the background, so slow PSI calls never hold up the beacon flush.
 Schedule::command('perf:psi')->dailyAt('05:07')->withoutOverlapping()->runInBackground();
 Schedule::command('perf:psi --if-requested')->everyMinute()->withoutOverlapping()->runInBackground();
+
+// Weekly summary email for people who turned it on (Monday morning, UTC).
+Schedule::command('perf:digest')->weeklyOn(1, '07:30')->withoutOverlapping();

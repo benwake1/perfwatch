@@ -19,7 +19,7 @@
       <tr class="click" data-href="{{ $f->url('site', [$site], ['path' => $p['path']]) }}" data-search="{{ strtolower($p['path'].' '.$p['template']) }}">
         <td><code>{{ $p['path'] }}</code></td>
         <td>{{ $p['template'] }}</td>
-        <td class="num">{{ number_format($p['views']) }}</td>
+        <td class="num">{!! \App\Support\Fmt::views($p) !!}</td>
         @foreach (['lcp', 'inp', 'cls', 'ttfb'] as $m)
           <td class="num"><span class="pill {{ $F::rating($m, $p[$m]) }}">{{ $F::value($m, $p[$m]) }}</span></td>
         @endforeach

@@ -15,6 +15,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustProxies(at: '*');
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo('/');
+        $middleware->alias(['auth.share' => \App\Http\Middleware\AuthOrShareLink::class]);
+        // Check access before route model binding, so guests can't probe which site ids exist.
+        $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\AuthOrShareLink::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         //

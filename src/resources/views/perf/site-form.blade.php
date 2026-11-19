@@ -124,6 +124,79 @@
   <p class="hint"><code>*</code> matches one path segment, <code>**</code> matches any depth, and a pattern starting with <code>~</code> is a regular expression.</p>
 </section>
 
+<section class="panel" id="targets">
+  <h2>Performance targets</h2>
+  <p class="sub">Your own goals for the 75th percentile, stricter than Google's if you like. They show on the overview, in "What needs attention" when missed, and in the weekly email.</p>
+  @php $F = \App\Support\Fmt::class; @endphp
+  @if ($site->targetList())
+    <table>
+      <thead><tr><th>Page type</th><th>Metric</th><th class="num">Target p75</th><th></th></tr></thead>
+      <tbody>
+      @foreach ($site->targetList() as $i => $t)
+        <tr>
+          <td><strong>{{ $t['type'] === '*' ? 'Whole site' : $t['type'] }}</strong></td>
+          <td>{{ $F::NAMES[$t['metric']] ?? $t['metric'] }}</td>
+          <td class="num">{{ $F::value($t['metric'], $t['value']) }}</td>
+          <td class="num"><form method="post" action="{{ route('target.destroy', [$site, $i]) }}">@csrf @method('DELETE')<button type="submit" class="link">Remove</button></form></td>
+        </tr>
+      @endforeach
+      </tbody>
+    </table>
+  @endif
+  <form method="post" action="{{ route('target.store', $site) }}" class="form row" style="margin-top:12px">
+    @csrf
+    <label>Page type
+      <select name="type">
+        <option value="*">Whole site</option>
+        @foreach ($pageTypes ?? [] as $type)<option value="{{ $type }}">{{ $type }}</option>@endforeach
+      </select>
+    </label>
+    <label>Metric
+      <select name="metric">@foreach (['lcp', 'inp', 'cls', 'fcp', 'ttfb'] as $m)<option value="{{ $m }}">{{ $F::LABELS[$m] }}</option>@endforeach</select>
+    </label>
+    <label>Target p75 <input name="value" type="number" required min="0" step="any" placeholder="2000" style="width:110px">
+    </label>
+    <div><button type="submit">Save target</button></div>
+  </form>
+  <p class="hint">Milliseconds for LCP, INP, FCP and TTFB (2000 = 2 s); a plain number for CLS (0.05). Google's "good" limits are LCP 2500, INP 200, CLS 0.1, FCP 1800 and TTFB 800. Saving a target for the same page type and metric replaces it.</p>
+</section>
+
+<section class="panel" id="sharing">
+  <h2>Share a read-only view</h2>
+  <p class="sub">A link anyone can open to see this site's dashboard without an account, for a client or a colleague. It can't change anything, see other sites, the install snippet or settings. Turn a link off at any time.</p>
+  @if (session('share_url'))
+    <div class="copyrow">
+      <pre class="snippet" id="shareurl"><code>{{ session('share_url') }}</code></pre>
+      <button type="button" data-copy="shareurl">Copy</button>
+    </div>
+  @endif
+  @if ($shares->isNotEmpty())
+    <table>
+      <thead><tr><th>For</th><th>Created</th><th>Expires</th><th>Last opened</th><th></th></tr></thead>
+      <tbody>
+      @foreach ($shares as $l)
+        <tr>
+          <td><strong>{{ $l->label }}</strong></td>
+          <td>{{ $l->created_at->format('j M Y') }}{{ $l->creator ? ' by '.$l->creator->name : '' }}</td>
+          <td>@if (! $l->expires_at) Never @elseif ($l->isActive()) {{ $l->expires_at->format('j M Y') }} @else <span class="hint">Expired</span> @endif</td>
+          <td>{{ $l->last_used_at ? $l->last_used_at->diffForHumans() : 'Not yet' }}</td>
+          <td class="num"><form method="post" action="{{ route('share.destroy', [$site, $l]) }}" onsubmit="return confirm('Turn off this link? Anyone using it loses access.')">@csrf @method('DELETE')<button type="submit" class="link">Turn off</button></form></td>
+        </tr>
+      @endforeach
+      </tbody>
+    </table>
+  @endif
+  <form method="post" action="{{ route('share.store', $site) }}" class="form row" style="margin-top:12px">
+    @csrf
+    <label>Who it's for <input name="label" required maxlength="100" placeholder="Acme marketing team"></label>
+    <label>Expires
+      <select name="days"><option value="30">In 30 days</option><option value="7">In 7 days</option><option value="90">In 90 days</option><option value="365">In a year</option><option value="0">Never</option></select>
+    </label>
+    <div><button type="submit">Create link</button></div>
+  </form>
+  <p class="hint">The link is shown once, when it's created. PerfWatch keeps only a fingerprint of it, so a lost link can't be shown again: turn it off and make a new one.</p>
+</section>
+
 <section class="panel">
   <h2>Remove site</h2>
   <p class="sub">Stops collecting and removes the site from the dashboard. The snippet on the site will be ignored.</p>

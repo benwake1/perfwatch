@@ -47,11 +47,16 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app php art
 
 ## Update
 
-Copy the new files over the folder again, using the same `rsync` (it leaves the server's `.env` alone). Then re-run:
+From your own machine, in the repository, with your changes committed:
 
 ```bash
-./deploy/setup-server.sh perf.yourcompany.com
+echo 'root@your-server:/opt/perfwatch' > deploy/target   # once; this file isn't in git
+make deploy
 ```
+
+`deploy/update.sh` ships the committed code only (`git archive`, so your local `.env` and edits never reach the server), keeps the server's `.env` and `backups/`, rebuilds, and checks `/up`. If the app doesn't come up healthy, it puts the previous release back by itself. `make rollback` does the same on demand. `REVISION` on the server shows what's live and `.deploy-history` lists past deploys. Migrations run on start-up and a rollback doesn't undo them, so keep migrations additive.
+
+It works for both setups: it reuses the compose files the running app was started with.
 
 Data lives in Docker volumes and is kept.
 
@@ -67,7 +72,13 @@ To run it nightly, add it to cron:
 17 3 * * * cd /opt/perfwatch && mkdir -p backups && ./deploy/backup.sh >> backups/backup.log 2>&1
 ```
 
-Copy `backups/` off the server too, for example with `rsync` to another machine or object storage.
+**Off-server copy.** A backup on the same disk doesn't survive losing the server. Set `BACKUP_REMOTE` in the server's `.env` to an rsync-over-SSH destination and every run mirrors `backups/` there:
+
+```
+BACKUP_REMOTE=backup@nas.example.com:/srv/backups/perfwatch/
+```
+
+The server's SSH key (`/root/.ssh/id_ed25519.pub`; create it with `ssh-keygen -t ed25519` if missing) must be allowed on that machine. Run `./deploy/backup.sh` once by hand to accept the host key and check it works. If the copy fails, the script exits with an error, which shows in `backups/backup.log`.
 
 **Restore**, with the stack running:
 
@@ -78,9 +89,25 @@ gunzip -c backups/<ts>/postgres.sql.gz | $c exec -T postgres psql -U "$(env_get 
 for t in pageviews lab_runs crux; do
   gunzip -c backups/<ts>/clickhouse-$t.native.gz | $c exec -T clickhouse \
     clickhouse-client --user "$(env_get CLICKHOUSE_USER)" --password "$(env_get CLICKHOUSE_PASSWORD)" \
-    --query "INSERT INTO perf.$t FORMAT Native"
+    --database perf --query "INSERT INTO $t FORMAT Native"
 done
 ```
+
+## Weekly email
+
+People can turn on a Monday summary email from their **Account** page. It needs an SMTP provider in the server's `.env`:
+
+```
+MAIL_MAILER=smtp
+MAIL_HOST=smtp.postmarkapp.com
+MAIL_PORT=587
+MAIL_USERNAME=...
+MAIL_PASSWORD=...
+MAIL_FROM_ADDRESS="perfwatch@yourcompany.com"
+MAIL_FROM_NAME="PerfWatch"
+```
+
+Then `docker compose up -d app scheduler` (with the same `-f` files you use). The Account page has a preview, and `php artisan perf:digest --user=you@yourcompany.com` sends one now.
 
 ## Already running a web server on 80/443?
 

@@ -3,17 +3,17 @@
 @section('title', 'Lab tests · '.$site->name.' · PerfWatch')
 @section('heading', 'Lab tests')
 @section('intro')
-  Scheduled Lighthouse tests (median of 3 runs) every {{ $site->lab_interval_minutes >= 60 ? ($site->lab_interval_minutes / 60).' hours' : $site->lab_interval_minutes.' minutes' }}, next to what real visitors experienced on the same page over the {{ strtolower($f->rangeLabel()) }}.
+  Scheduled Lighthouse tests of speed and accessibility (median of 3 runs) every {{ $site->lab_interval_minutes >= 60 ? ($site->lab_interval_minutes / 60).' hours' : $site->lab_interval_minutes.' minutes' }}, next to what real visitors experienced on the same page over the {{ strtolower($f->rangeLabel()) }}.
   @if ($site->psi_enabled) Google PageSpeed Insights also tests the same pages once a day, as a second opinion from Google's servers. @endif
   @can('admin') Choose the pages {{ $site->psi_enabled ? '' : 'or turn on PageSpeed Insights ' }}in <a href="{{ route('site.settings', $site) }}">settings</a>. @endcan
 @endsection
 @section('actions')
-  <form method="post" action="{{ route('site.lab.run', $site) }}">@csrf <button type="submit" class="primary">Run tests now</button></form>
+  @auth<form method="post" action="{{ route('site.lab.run', $site) }}">@csrf <button type="submit" class="primary">Run tests now</button></form>@endauth
 @endsection
 
 @section('page')
 @if (empty($lab))
-  <section class="panel"><p class="empty">No lab results yet. Click "Run tests now"; results appear here after a few minutes.</p></section>
+  <section class="panel"><p class="empty">No lab results yet.@auth Click "Run tests now"; results appear here after a few minutes.@endauth</p></section>
 @else
   @php
     $scoreClass = fn ($s) => $s === null ? '' : ($s >= 90 ? 'good' : ($s >= 50 ? 'ni' : 'poor'));
@@ -32,6 +32,10 @@
           @endif
           @if ($p && ! $p['error'])
             <div><div class="hint">Google PSI score</div><div class="big {{ $scoreClass($p['score']) }}" style="font-size:30px;font-weight:700">{{ $p['score'] !== null ? round($p['score']) : '–' }}</div></div>
+          @endif
+          @php $a11y = ($r['runs_total'] && ! $r['error'] && $r['a11y_score'] !== null) ? $r['a11y_score'] : (($p && ! $p['error']) ? ($p['a11y_score'] ?? null) : null); @endphp
+          @if ($a11y !== null)
+            <div><div class="hint">Accessibility</div><div class="big {{ $scoreClass($a11y) }}" style="font-size:30px;font-weight:700">{{ round($a11y) }}</div></div>
           @endif
         </div>
       </div>
@@ -106,6 +110,16 @@
             <li>{{ $o['title'] }}@if (! empty($o['ms'])) <span class="hint">· could save about {{ number_format($o['ms']) }} ms</span>@endif</li>
           @endforeach
         </ul>
+      @endif
+      @php $issues = $labOk && $r['a11y_score'] !== null ? $r['a11y_issues'] : ($psiOk ? ($p['a11y_issues'] ?? []) : []); @endphp
+      @if ($issues)
+        <h3 style="font-size:13px;margin:14px 0 4px">Accessibility issues @if (! ($labOk && $r['a11y_score'] !== null))<span class="hint" style="font-weight:400">from Google PSI</span>@endif</h3>
+        <ul style="margin:0;padding-left:18px">
+          @foreach (array_slice($issues, 0, 6) as $i)
+            <li>{{ $i['title'] }}@if (! empty($i['count'])) <span class="hint">· {{ $i['count'] }} {{ $i['count'] === 1 ? 'element' : 'elements' }}</span>@endif</li>
+          @endforeach
+        </ul>
+        <p class="hint" style="margin:4px 0 0">Automated checks catch about a third of accessibility problems. A perfect score doesn't mean the page is accessible.</p>
       @endif
       @endif
     </section>

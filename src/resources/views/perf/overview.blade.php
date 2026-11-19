@@ -8,7 +8,7 @@
 @section('title', $site->name.' · PerfWatch')
 @section('heading', 'Overview')
 @section('intro')
-  {{ number_format($summary['views'] ?? 0) }} page views across {{ number_format($summary['pages'] ?? 0) }} pages from real visitors, {{ strtolower($f->rangeLabel()) }}. Values are the 75th percentile, the same measure Google uses.
+  {!! $F::views($summary) !!} page views across {{ number_format($summary['pages'] ?? 0) }} pages from real visitors, {{ strtolower($f->rangeLabel()) }}. Values are the 75th percentile, the same measure Google uses.
 @endsection
 
 @section('page')
@@ -44,13 +44,31 @@
   @endforeach
 </div>
 
+@if ($targets)
+  <section class="panel">
+    <h2>Targets</h2>
+    <p class="sub">Your own goals for the 75th percentile, {{ strtolower($f->rangeLabel()) }}. @can('admin')Change them in <a href="{{ route('site.settings', $site) }}#targets">settings</a>.@endcan</p>
+    <div class="targets">
+      @foreach ($targets as $t)
+        @php $state = $t['met'] === null ? 'none' : ($t['met'] ? 'good' : ($t['over'] >= 0.25 ? 'poor' : 'ni')); @endphp
+        <a class="sc" href="{{ $f->url('site.metric', [$site, 'metric' => $t['metric']], $t['type'] === '*' ? [] : ['type' => $t['type']]) }}">
+          <span class="icon {{ $state }}" aria-hidden="true">{{ $t['met'] === null ? '·' : ($t['met'] ? '✓' : '✕') }}</span>
+          <span><b>{{ $t['type'] === '*' ? 'Whole site' : $t['type'] }}</b> · {{ $F::LABELS[$t['metric']] }}<br>
+          <span class="hint">@if ($t['p75'] === null) No data in this period @else p75 <span class="pill {{ $F::rating($t['metric'], $t['p75']) }}">{{ $F::value($t['metric'], $t['p75']) }}</span> {{ $t['met'] ? 'within' : round($t['over'] * 100).'% over' }} @endif · target {{ $F::value($t['metric'], $t['value']) }}</span></span>
+          <span class="sr-only" style="position:absolute;left:-9999px">{{ $t['met'] === null ? 'no data' : ($t['met'] ? 'met' : 'missed') }}</span>
+        </a>
+      @endforeach
+    </div>
+  </section>
+@endif
+
 <div class="grid2" style="margin-top:18px;grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr)">
   <section class="panel" style="margin-top:0">
     <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:baseline">
       <h2>Good experiences over time</h2>
       @if ($previousTrend)<label class="check hint" style="font-size:12px"><input type="checkbox" id="showprev"> Compare with previous period</label>@endif
     </div>
-    <p class="sub" style="margin:0">Share of page views rated good, per metric. A metric passes Core Web Vitals when at least 75% of views are good. Labelled vertical lines are releases. Click a metric card above for its full breakdown.</p>
+    <p class="sub" style="margin:0">Share of page views rated good, per metric. A metric passes Core Web Vitals when at least 75% of views are good. Labelled vertical lines are releases; outlined ones marked ✎ are notes. Click a metric card above for its full breakdown.</p>
     <div class="chartbox"><canvas id="trend" data-title="Good experiences over time" role="img" aria-label="Share of good page views over time for LCP, INP, CLS, FCP and TTFB. Use the Table button for the numbers."></canvas></div>
   </section>
 
@@ -127,7 +145,7 @@
     @foreach ($pageTypes as $t)
       <tr class="click" data-href="{{ $f->url('site', [$site], ['type' => $t['value']]) }}">
         <td><strong>{{ $t['value'] }}</strong></td>
-        <td class="num">{{ number_format($t['views']) }}</td>
+        <td class="num">{!! $F::views($t) !!}</td>
         @foreach ($core as $m)
           @php [$g, $ni, $p] = $F::split($t, $m); @endphp
           <td class="num"><span class="pill {{ $F::rating($m, $t[$m]) }}">{{ $F::value($m, $t[$m]) }}</span></td>
@@ -145,7 +163,7 @@
 <script>
 (() => {
   const rows = {{ \Illuminate\Support\Js::from($trend) }};
-  const deploys = {{ \Illuminate\Support\Js::from($deploys->map(fn ($d) => ['t' => $f->bucketLabel($d->deployed_at), 'release' => $d->release])) }};
+  const deploys = {{ \Illuminate\Support\Js::from($deploys->map(fn ($d) => $d->marker($f))) }};
   const metrics = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'];
   const names = {{ \Illuminate\Support\Js::from(collect(['lcp', 'inp', 'cls', 'fcp', 'ttfb'])->mapWithKeys(fn ($m) => [$m => $F::LABELS[$m]])) }};
   const prev = {{ \Illuminate\Support\Js::from($previousTrend) }};

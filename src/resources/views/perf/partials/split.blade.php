@@ -12,7 +12,7 @@
       @php [$g, $ni, $p] = $F::split($r, $metric); @endphp
       <tr @if ($key && $r['value'] !== '(not set)') class="click" data-href="{{ $f->url($section === 'overview' ? 'site' : 'site.metric', $section === 'overview' ? [$site] : [$site, 'metric' => $metric], [$key => $r['value']]) }}" @endif>
         <td>{{ $r['value'] }}</td>
-        <td class="num">{{ number_format($r['views']) }}</td>
+        <td class="num">{!! \App\Support\Fmt::views($r) !!}</td>
         <td class="num"><span class="pill {{ $F::rating($metric, $r[$metric]) }}">{{ $F::value($metric, $r[$metric]) }}</span></td>
         @if (! empty($sparks))<td>{!! $F::sparkline($metric, $sparks[$r['value']] ?? []) !!}</td>@endif
         <td>@include('perf.partials.ratingbar')</td>

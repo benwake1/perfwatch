@@ -35,7 +35,7 @@
       @endphp
       <tr>
         <td><a href="{{ route('site', $site) }}"><strong>{{ $site->name }}</strong></a><br><span class="mono" style="color:var(--muted)">{{ $site->origin }}</span></td>
-        <td class="num">{{ number_format($s['views'] ?? 0) }}</td>
+        <td class="num">{!! \App\Support\Fmt::views($s ?? []) !!}</td>
         @foreach (['lcp', 'inp', 'cls'] as $m)
           <td class="num"><span class="pill {{ $F::rating($m, $s[$m] ?? null) }}">{{ $F::value($m, $s[$m] ?? null) }}</span></td>
         @endforeach

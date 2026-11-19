@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\WeeklyDigest;
+use App\Models\Site;
 use App\Models\User;
+use App\Support\Digest;
 use App\Support\Sso;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -79,5 +82,18 @@ class UserController extends Controller
         $request->user()->update(['password' => $data['password']]);
 
         return back()->with('status', 'Password changed.');
+    }
+
+    public function updateDigest(Request $request)
+    {
+        $request->user()->update(['digest' => $request->boolean('digest')]);
+
+        return back()->with('status', $request->boolean('digest') ? 'Weekly email turned on. It goes out on Monday mornings.' : 'Weekly email turned off.');
+    }
+
+    /** The weekly email as it would look now, in the browser. */
+    public function previewDigest(Request $request)
+    {
+        return new WeeklyDigest($request->user(), Site::orderBy('name')->get()->map(fn ($s) => Digest::forSite($s))->all());
     }
 }

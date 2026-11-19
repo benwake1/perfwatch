@@ -2,7 +2,9 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ReleaseController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\ShareController;
 use App\Http\Controllers\SiteController;
 use App\Http\Controllers\SsoController;
 use App\Http\Controllers\UserController;
@@ -18,6 +20,9 @@ Route::middleware('guest')->group(function () {
     Route::get('/auth/{provider}/callback', [SsoController::class, 'callback'])->whereIn('provider', ['google', 'github'])->name('sso.callback');
 });
 
+// Read-only share links: opening one lets the browser view that one site's dashboard.
+Route::get('/share/{token}', [ShareController::class, 'open'])->middleware('throttle:30,1')->name('share.open');
+
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::get('/account', [UserController::class, 'account'])->name('account');
@@ -32,6 +37,10 @@ Route::middleware('auth')->group(function () {
         Route::delete('/sites/{site}', [SiteController::class, 'destroy'])->name('site.destroy');
         Route::post('/sites/{site}/templates', [SiteController::class, 'storeTemplate'])->name('template.store');
         Route::delete('/sites/{site}/templates/{template}', [SiteController::class, 'destroyTemplate'])->name('template.destroy');
+        Route::post('/sites/{site}/targets', [SiteController::class, 'storeTarget'])->name('target.store');
+        Route::delete('/sites/{site}/targets/{index}', [SiteController::class, 'destroyTarget'])->whereNumber('index')->name('target.destroy');
+        Route::post('/sites/{site}/shares', [ShareController::class, 'store'])->name('share.store');
+        Route::delete('/sites/{site}/shares/{link}', [ShareController::class, 'destroy'])->name('share.destroy');
 
         Route::get('/users', [UserController::class, 'index'])->name('users');
         Route::post('/users', [UserController::class, 'store'])->name('user.store');
@@ -45,14 +54,24 @@ Route::middleware('auth')->group(function () {
 
     // Everyone signed in.
     Route::get('/', [DashboardController::class, 'index'])->name('sites');
+    Route::put('/account/digest', [UserController::class, 'updateDigest'])->name('account.digest');
+    Route::get('/account/digest', [UserController::class, 'previewDigest'])->name('account.digest.preview');
+    Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->name('site.lab.run');
+    Route::post('/sites/{site}/notes', [ReleaseController::class, 'storeNote'])->name('note.store');
+    Route::delete('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'destroy'])->name('release.destroy');
+    Route::get('/sites/{site}/install', [DashboardController::class, 'install'])->name('site.install');
+    Route::get('/sites/{site}/install/status', [DashboardController::class, 'installStatus'])->name('site.install.status');
+});
+
+// Dashboards: signed-in people, or anyone holding a share link for that site (read-only).
+Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}', [DashboardController::class, 'overview'])->name('site');
     Route::get('/sites/{site}/metric/{metric}', [DashboardController::class, 'metric'])
         ->whereIn('metric', DashboardController::METRIC_PAGES)->name('site.metric');
     Route::get('/sites/{site}/pages', [DashboardController::class, 'pages'])->name('site.pages');
     Route::get('/sites/{site}/third-parties', [DashboardController::class, 'thirdParties'])->name('site.third');
     Route::get('/sites/{site}/lab', [DashboardController::class, 'lab'])->name('site.lab');
-    Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->name('site.lab.run');
     Route::get('/sites/{site}/crux', [DashboardController::class, 'crux'])->name('site.crux');
-    Route::get('/sites/{site}/install', [DashboardController::class, 'install'])->name('site.install');
-    Route::get('/sites/{site}/install/status', [DashboardController::class, 'installStatus'])->name('site.install.status');
+    Route::get('/sites/{site}/releases', [ReleaseController::class, 'index'])->name('site.releases');
+    Route::get('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'show'])->name('site.release');
 });

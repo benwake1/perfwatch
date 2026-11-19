@@ -22,7 +22,7 @@ export async function runOnce(url, device) {
     chromeFlags: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
   try {
-    const flags = { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance'], throttlingMethod: THROTTLING };
+    const flags = { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility'], throttlingMethod: THROTTLING };
     const config = device === 'desktop' ? desktopConfig : undefined;
     const result = await lighthouse(url, flags, config);
     return result.lhr;
@@ -56,6 +56,18 @@ export function opportunities(lhr) {
   return out.sort((x, y) => y.ms - x.ms).slice(0, 8);
 }
 
+/** Accessibility checks that failed, with how many elements each affects. */
+export function a11yIssues(lhr) {
+  const refs = lhr.categories?.accessibility?.auditRefs ?? [];
+  const out = [];
+  for (const ref of refs) {
+    const a = lhr.audits[ref.id];
+    if (!a || a.score !== 0 || !ref.weight) continue; // binary checks: 0 = failed; skip unweighted (manual/informative)
+    out.push({ id: a.id, title: a.title, count: a.details?.items?.length ?? 0, weight: ref.weight });
+  }
+  return out.sort((x, y) => y.weight - x.weight || y.count - x.count).slice(0, 12).map(({ weight, ...rest }) => rest);
+}
+
 export function toRow(job, lhr, runs, error = '') {
   const a = lhr?.audits ?? {};
   const num = (id) => (typeof a[id]?.numericValue === 'number' ? a[id].numericValue : null);
@@ -72,6 +84,7 @@ export function toRow(job, lhr, runs, error = '') {
     device: job.device,
     runs,
     score: lhr?.categories?.performance?.score != null ? Math.round(lhr.categories.performance.score * 100) : null,
+    a11y_score: lhr?.categories?.accessibility?.score != null ? Math.round(lhr.categories.accessibility.score * 100) : null,
     fcp: num('first-contentful-paint'),
     lcp: num('largest-contentful-paint'),
     cls: num('cumulative-layout-shift'),
@@ -82,12 +95,13 @@ export function toRow(job, lhr, runs, error = '') {
     requests: items.length || null,
     lcp_element: String(lcpEl).slice(0, 300),
     opportunities: JSON.stringify(lhr ? opportunities(lhr) : []),
+    a11y_issues: JSON.stringify(lhr ? a11yIssues(lhr) : []),
     error: String(error || lhr?.runtimeError?.message || '').slice(0, 1000),
   };
 }
 
 async function insert(row) {
-  const qs = new URLSearchParams({ query: 'INSERT INTO perf.lab_runs FORMAT JSONEachRow', database: CH_DB });
+  const qs = new URLSearchParams({ query: 'INSERT INTO lab_runs FORMAT JSONEachRow', database: CH_DB });
   const res = await fetch(`${CH_URL}/?${qs}`, {
     method: 'POST',
     headers: { 'X-ClickHouse-User': CH_USER, 'X-ClickHouse-Key': CH_PASS, 'Content-Type': 'application/x-ndjson' },

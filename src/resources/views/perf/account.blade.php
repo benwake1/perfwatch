@@ -10,6 +10,18 @@
 @endif
 
 <section class="panel">
+  <h2>Weekly email</h2>
+  <p class="sub">A short summary every Monday: Core Web Vitals for each site over the last 7 days, targets, and what needs attention. <a href="{{ route('account.digest.preview') }}" target="_blank">Preview it</a></p>
+  @unless (\App\Support\Digest::mailReady())
+    <p class="hint">Email isn't set up on this server yet, so nothing is sent until an admin adds the <code>MAIL_*</code> settings (see DEPLOY.md).</p>
+  @endunless
+  <form method="post" action="{{ route('account.digest') }}" class="form">
+    @csrf @method('PUT')
+    <label class="inline" style="font-weight:400"><input type="hidden" name="digest" value="0"><input type="checkbox" name="digest" value="1" @checked($user->digest) onchange="this.form.submit()"> Email me the weekly summary at {{ $user->email }}</label>
+  </form>
+</section>
+
+<section class="panel">
   <h2>Change password</h2>
   <form method="post" action="{{ route('account.password') }}" class="form">
     @csrf @method('PUT')

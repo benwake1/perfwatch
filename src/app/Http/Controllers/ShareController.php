@@ -1,0 +1,44 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ShareLink;
+use App\Models\Site;
+use Illuminate\Http\Request;
+
+/** Read-only links to one site's dashboard for people without an account (clients, colleagues). */
+class ShareController extends Controller
+{
+    public const SESSION = 'perf_share';
+
+    /** Open a link: remember it in the session and go to the site's overview. */
+    public function open(Request $request, string $token)
+    {
+        $link = ShareLink::findActive($token);
+        abort_unless($link, 404, 'This link has expired or been turned off.');
+
+        $link->forceFill(['last_used_at' => now()])->save();
+        $request->session()->put(self::SESSION, $link->id);
+
+        return redirect()->route('site', $link->site_id);
+    }
+
+    public function store(Request $request, Site $site)
+    {
+        $data = $request->validate([
+            'label' => ['required', 'string', 'max:100'],
+            'days' => ['required', 'integer', 'in:0,7,30,90,365'],
+        ]);
+        [, $token] = ShareLink::issue($site, $data['label'], $data['days'] ? now()->addDays((int) $data['days']) : null, $request->user());
+
+        return back()->with('share_url', route('share.open', $token))->with('status', "Share link for \"{$data['label']}\" created. Copy it now: it isn't shown again.");
+    }
+
+    public function destroy(Site $site, ShareLink $link)
+    {
+        abort_unless($link->site_id === $site->id, 404);
+        $link->delete();
+
+        return back()->with('status', "Share link \"{$link->label}\" turned off. Anyone using it loses access straight away.");
+    }
+}

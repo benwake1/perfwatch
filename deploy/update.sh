@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Deploy the committed code to a server that was installed with DEPLOY.md.
+# Run it on your own machine, from the repository:
+#
+#   ./deploy/update.sh               # ship HEAD, rebuild, health check, roll back if it fails
+#   ./deploy/update.sh --rollback    # put the previous release back
+#
+# The server is DEPLOY_HOST, or the first line of deploy/target (not in git),
+# as user@host:/path, e.g. root@203.0.113.10:/opt/perfwatch
+#
+# Only committed files are shipped (git archive), so local edits, node_modules
+# and your own .env never reach the server. The server keeps its .env and
+# backups/. The previous release is kept in .release-prev/ for --rollback.
+# Database migrations run on start-up and aren't reversed by a rollback.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+target="${DEPLOY_HOST:-}"
+if [ -z "$target" ] && [ -f deploy/target ]; then
+  target="$(head -1 deploy/target | tr -d '[:space:]')"
+fi
+if [[ "$target" != *:/* ]]; then
+  echo "Set DEPLOY_HOST=user@host:/path, or put that in deploy/target." >&2
+  exit 1
+fi
+host="${target%%:*}"
+dir="${target#*:}"
+ssh_cmd=(ssh -o BatchMode=yes -o ConnectTimeout=20 "$host")
+
+rollback=0
+[ "${1:-}" = "--rollback" ] && rollback=1
+
+if [ "$rollback" = 0 ]; then
+  if [ -n "$(git status --porcelain)" ]; then
+    echo "You have uncommitted changes. Commit or stash them first; only committed code is deployed." >&2
+    exit 1
+  fi
+  sha="$(git rev-parse --short HEAD)"
+  if ! git branch -r --contains HEAD 2>/dev/null | grep -q .; then
+    echo "Note: $sha isn't pushed to a remote yet."
+  fi
+  echo "Shipping $sha to $target..."
+  git archive --format=tar HEAD | "${ssh_cmd[@]}" \
+    "set -e; rm -rf '$dir/.release-new'; mkdir -p '$dir/.release-new'; tar -x -C '$dir/.release-new'"
+  label="$sha $(git log -1 --format=%s HEAD | cut -c1-60)"
+else
+  echo "Rolling back $target to the previous release..."
+  label="rollback"
+fi
+
+# Everything below runs on the server.
+"${ssh_cmd[@]}" bash -s -- "$dir" "$rollback" "$label" <<'REMOTE'
+set -euo pipefail
+dir="$1"; rollback="$2"; label="$3"
+cd "$dir"
+
+# Server-only files that a sync must never touch.
+protect=(--filter='P /.env' --filter='P /backups/' --filter='P /REVISION' --filter='P /.deploy-history'
+  --filter='P /.release-new/' --filter='P /.release-prev/' --filter='P /.release-failed/')
+
+snapshot() { # copy the live code into $1
+  mkdir -p "$1"
+  rsync -a --delete --exclude=/.env --exclude=/backups/ --exclude=/.release-new/ --exclude=/.release-prev/ \
+    --exclude=/.release-failed/ --exclude=/.deploy-history --exclude=/REVISION ./ "$1/"
+}
+
+source_compose() { source deploy/compose.sh; }
+
+up() {
+  source_compose
+  "${compose[@]}" up -d --build --remove-orphans
+}
+
+healthy() {
+  source_compose
+  for _ in $(seq 1 30); do
+    if "${compose[@]}" exec -T app curl -fsS -o /dev/null http://localhost:8080/up 2>/dev/null; then
+      return 0
+    fi
+    sleep 4
+  done
+  return 1
+}
+
+if [ "$rollback" = 1 ]; then
+  [ -d .release-prev ] || { echo "No previous release to roll back to." >&2; exit 1; }
+  snapshot .release-failed
+  rsync -a --delete "${protect[@]}" .release-prev/ ./
+  echo "Restored $(cat REVISION.prev 2>/dev/null || echo 'the previous release')."
+else
+  [ -d .release-new ] || { echo "Nothing was uploaded." >&2; exit 1; }
+  rm -rf .release-prev
+  snapshot .release-prev
+  cp REVISION .release-prev/REVISION.prev 2>/dev/null || true
+  rsync -a --delete "${protect[@]}" .release-new/ ./
+  rm -rf .release-new
+fi
+chown -R root:root . 2>/dev/null || true
+chmod +x deploy/*.sh install.sh 2>/dev/null || true
+
+echo "Building and starting..."
+up
+if healthy; then
+  if [ "$rollback" = 1 ]; then
+    rev="$(cat REVISION.prev 2>/dev/null || echo unknown)"; rm -f REVISION.prev
+  else
+    rev="$label"; rm -f REVISION.prev
+  fi
+  echo "$rev" > REVISION
+  echo "$(date -u +%FT%TZ) $rev" >> .deploy-history
+  docker image prune -f >/dev/null
+  echo "Healthy. Live: $rev"
+  exit 0
+fi
+
+echo "The app didn't come up healthy." >&2
+if [ "$rollback" = 0 ] && [ -d .release-prev ]; then
+  echo "Rolling back to the previous release..." >&2
+  rsync -a --delete "${protect[@]}" .release-prev/ ./
+  rm -f REVISION.prev
+  up
+  if healthy; then
+    echo "$(date -u +%FT%TZ) FAILED $label (rolled back)" >> .deploy-history
+    echo "Rolled back; the previous release is live again." >&2
+  else
+    echo "The previous release isn't healthy either. Check: docker compose logs app" >&2
+  fi
+fi
+exit 1
+REMOTE

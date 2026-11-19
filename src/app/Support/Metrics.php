@@ -53,8 +53,8 @@ class Metrics
     public function summary(): array
     {
         return $this->ch->select("
-            SELECT count() AS views, uniqExact(path) AS pages, {$this->ratingColumns()}
-            FROM perf.pageviews FINAL WHERE {$this->f->where()}
+            SELECT count() AS views, round(sum(1 / greatest(sample_rate, 0.001))) AS est_views, uniqExact(path) AS pages, {$this->ratingColumns()}
+            FROM pageviews FINAL WHERE {$this->f->where()}
         ", $this->p)[0] ?? ['views' => 0];
     }
 
@@ -62,7 +62,7 @@ class Metrics
     {
         return $this->ch->select("
             SELECT count() AS views, {$this->ratingColumns()}
-            FROM perf.pageviews FINAL WHERE {$this->f->previousWhere()}
+            FROM pageviews FINAL WHERE {$this->f->previousWhere()}
         ", $this->p)[0] ?? ['views' => 0];
     }
 
@@ -73,7 +73,7 @@ class Metrics
 
         $rows = $this->ch->select("
             SELECT $bucket AS t, count() AS views, {$this->ratingColumns()}
-            FROM perf.pageviews FINAL WHERE {$this->f->where()}
+            FROM pageviews FINAL WHERE {$this->f->where()}
             GROUP BY t ORDER BY t
         ", $this->p);
 
@@ -91,7 +91,7 @@ class Metrics
 
         $rows = $this->ch->select("
             SELECT $bucket AS t, count() AS views, {$this->ratingColumns()}
-            FROM perf.pageviews FINAL WHERE {$this->f->previousWhere()}
+            FROM pageviews FINAL WHERE {$this->f->previousWhere()}
             GROUP BY t ORDER BY t
         ", $this->p);
         if (! $rows) {
@@ -132,7 +132,7 @@ class Metrics
             SELECT {$this->f->bucketSql()} AS t, count() AS n,
                 round(avg(lcp_ttfb)) AS ttfb, round(avg(lcp_load_delay)) AS load_delay,
                 round(avg(lcp_load_time)) AS load_time, round(avg(lcp_render_delay)) AS render_delay
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND lcp IS NOT NULL AND lcp_ttfb IS NOT NULL
             GROUP BY t ORDER BY t
         ", $this->p);
@@ -146,7 +146,7 @@ class Metrics
         $rows = $this->ch->select("
             SELECT {$this->f->bucketSql()} AS t, count() AS n,
                 round(avg(inp_input_delay)) AS input_delay, round(avg(inp_processing)) AS processing, round(avg(inp_presentation)) AS presentation
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND inp IS NOT NULL
             GROUP BY t ORDER BY t
         ", $this->p);
@@ -166,8 +166,8 @@ class Metrics
         }
 
         return $this->ch->select("
-            SELECT if($column = '', '(not set)', $column) AS value, count() AS views, {$this->ratingColumns([$metric])}
-            FROM perf.pageviews FINAL
+            SELECT if($column = '', '(not set)', $column) AS value, count() AS views, round(sum(1 / greatest(sample_rate, 0.001))) AS est_views, {$this->ratingColumns([$metric])}
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND $metric IS NOT NULL
             GROUP BY value ORDER BY views DESC LIMIT $limit
         ", $this->p);
@@ -187,7 +187,7 @@ class Metrics
 
         $rows = $this->ch->select("
             SELECT $column AS value, {$this->f->bucketSql()} AS t, quantileTDigest(0.75)($metric) AS p75
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND $metric IS NOT NULL AND $column IN {spark_values:Array(String)}
             GROUP BY value, t
         ", $this->p + ['spark_values' => $values]);
@@ -210,9 +210,9 @@ class Metrics
     {
         return $this->ch->select("
             SELECT template AS type, device, count() AS views, {$this->ratingColumns(self::CORE)}
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND template IN (
-                SELECT template FROM perf.pageviews FINAL WHERE {$this->f->where()} GROUP BY template ORDER BY count() DESC LIMIT $types
+                SELECT template FROM pageviews FINAL WHERE {$this->f->where()} GROUP BY template ORDER BY count() DESC LIMIT $types
             )
             GROUP BY type, device
         ", $this->p);
@@ -222,8 +222,8 @@ class Metrics
     public function pageTypes(int $limit = 12): array
     {
         return $this->ch->select("
-            SELECT template AS value, count() AS views, {$this->ratingColumns(self::CORE)}
-            FROM perf.pageviews FINAL WHERE {$this->f->where()}
+            SELECT template AS value, count() AS views, round(sum(1 / greatest(sample_rate, 0.001))) AS est_views, {$this->ratingColumns(self::CORE)}
+            FROM pageviews FINAL WHERE {$this->f->where()}
             GROUP BY value ORDER BY views DESC LIMIT $limit
         ", $this->p);
     }
@@ -235,7 +235,7 @@ class Metrics
 
         return $this->ch->select("
             SELECT least(floor($metric / $width) * $width, $cap) AS bucket, count() AS n
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND $metric IS NOT NULL
             GROUP BY bucket ORDER BY bucket
         ", $this->p);
@@ -245,8 +245,8 @@ class Metrics
     public function pages(int $limit = 200): array
     {
         return $this->ch->select("
-            SELECT path, anyHeavy(template) AS template, count() AS views, {$this->ratingColumns(['lcp', 'inp', 'cls', 'ttfb'])}
-            FROM perf.pageviews FINAL WHERE {$this->f->where()}
+            SELECT path, anyHeavy(template) AS template, count() AS views, round(sum(1 / greatest(sample_rate, 0.001))) AS est_views, {$this->ratingColumns(['lcp', 'inp', 'cls', 'ttfb'])}
+            FROM pageviews FINAL WHERE {$this->f->where()}
             GROUP BY path ORDER BY views DESC LIMIT $limit
         ", $this->p);
     }
@@ -259,7 +259,7 @@ class Metrics
     {
         return $this->ch->select("
             SELECT cacheable AS value, count() AS views, {$this->ratingColumns(['ttfb', 'lcp'])}
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND cacheable != ''
             GROUP BY value
         ", $this->p);
@@ -272,7 +272,7 @@ class Metrics
             SELECT topK(25)(device) AS device, topK(40)(template) AS type, topK(15)(browser) AS browser,
                    topK(40)(country) AS country, topK(10)(connection) AS conn, topK(10)(nav_type) AS nav,
                    topK(20)(release) AS release, topK(3)(cacheable) AS cache
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->periodWhere()}
         ", $this->p)[0] ?? [];
 
@@ -293,7 +293,7 @@ class Metrics
                 round(avg(lcp_load_time)) AS load_time, round(avg(lcp_render_delay)) AS render_delay,
                 round(avgIf(lcp_ttfb, lcp > $good)) AS slow_ttfb, round(avgIf(lcp_load_delay, lcp > $good)) AS slow_load_delay,
                 round(avgIf(lcp_load_time, lcp > $good)) AS slow_load_time, round(avgIf(lcp_render_delay, lcp > $good)) AS slow_render_delay
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND lcp IS NOT NULL AND lcp_ttfb IS NOT NULL
         ", $this->p)[0] ?? [];
     }
@@ -306,7 +306,7 @@ class Metrics
                 quantileTDigest(0.75)(lcp) AS p75,
                 anyHeavy(lcp_resource) AS resource, anyHeavy(template) AS template,
                 round(avg(lcp_render_delay)) AS render_delay, round(avg(lcp_load_delay)) AS load_delay
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND lcp IS NOT NULL
             GROUP BY element ORDER BY n DESC LIMIT 20
         ", $this->p);
@@ -318,7 +318,7 @@ class Metrics
         return $this->ch->select("
             SELECT lcp_resource AS resource, count() AS n, quantileTDigest(0.75)(lcp) AS p75,
                 round(avg(lcp_load_time)) AS load_time, round(avg(lcp_load_delay)) AS load_delay
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND lcp IS NOT NULL AND lcp_resource != ''
             GROUP BY resource ORDER BY n DESC LIMIT 20
         ", $this->p);
@@ -335,7 +335,7 @@ class Metrics
                 round(avg(inp_input_delay)) AS input_delay, round(avg(inp_processing)) AS processing, round(avg(inp_presentation)) AS presentation,
                 round(avgIf(inp_input_delay, inp > $good)) AS slow_input_delay, round(avgIf(inp_processing, inp > $good)) AS slow_processing,
                 round(avgIf(inp_presentation, inp > $good)) AS slow_presentation
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND inp IS NOT NULL
         ", $this->p)[0] ?? [];
     }
@@ -351,7 +351,7 @@ class Metrics
                 quantileTDigest(0.75)(inp) AS p75,
                 round(avg(inp_input_delay)) AS input_delay, round(avg(inp_processing)) AS processing, round(avg(inp_presentation)) AS presentation,
                 anyHeavy(inp_script_url) AS script, max(inp_third_party) AS third_party, anyHeavy(template) AS template
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND inp IS NOT NULL
             GROUP BY element ORDER BY slow DESC, n DESC LIMIT 20
         ", $this->p);
@@ -369,7 +369,7 @@ class Metrics
                 quantileTDigest(0.75)(inp) AS inp_p75,
                 anyHeavy(inp_script_url) AS example_url, anyHeavy(inp_script_invoker) AS invoker,
                 uniqExact(path) AS pages
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND inp_script_host != ''
             GROUP BY host ORDER BY script_ms DESC LIMIT $limit
         ", $this->p);
@@ -385,7 +385,7 @@ class Metrics
             SELECT if(cls_element = '', '(unknown)', cls_element) AS element, count() AS n,
                 countIf(cls > $good) AS shifted, countIf(cls > $poor) AS poor,
                 quantileTDigest(0.75)(cls) AS p75, anyHeavy(template) AS template
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->where()} AND cls > 0
             GROUP BY element ORDER BY shifted DESC, n DESC LIMIT 20
         ", $this->p);
@@ -398,9 +398,93 @@ class Metrics
         return $this->ch->select("
             SELECT count() AS views_24h, max(received_at) AS last_seen, uniqExact(path) AS pages_24h,
                 uniqExact(template) AS types_24h, anyLast(release) AS release
-            FROM perf.pageviews
+            FROM pageviews
             WHERE site_id = {site:UInt32} AND received_at >= now() - INTERVAL 1 DAY
         ", $this->p)[0] ?? ['views_24h' => 0];
+    }
+
+    // ----- Releases, notes and targets ----------------------------------
+
+    /**
+     * Field data just before and just after a marker, honouring the dimension
+     * filters but not the date range. Each side is up to $hours long and stops
+     * at the neighbouring markers, so one release's effect isn't mixed with the
+     * next. With $byType, one row per side and page type.
+     *
+     * @return array{before: array, after: array, window: array, types?: array}
+     */
+    public function markerCompare(int $at, ?int $prevAt, ?int $nextAt, int $hours = 24, bool $byType = false): array
+    {
+        $span = $hours * 3600;
+        $start = max($at - $span, $prevAt ?? 0);
+        $end = min($at + $span, $nextAt ?? PHP_INT_MAX, time());
+        $params = $this->p + ['m_start' => gmdate('Y-m-d H:i:s', $start), 'm_at' => gmdate('Y-m-d H:i:s', $at), 'm_end' => gmdate('Y-m-d H:i:s', max($end, $at))];
+        $where = "site_id = {site:UInt32} AND started_at >= {m_start:DateTime} AND started_at < {m_end:DateTime}".$this->f->dimensionSql();
+        $group = $byType ? 'side, template' : 'side';
+
+        $rows = $this->ch->select("
+            SELECT if(started_at >= {m_at:DateTime}, 'after', 'before') AS side, ".($byType ? 'template AS type, ' : '')."
+                count() AS views, {$this->ratingColumns()}
+            FROM pageviews FINAL WHERE $where
+            GROUP BY $group
+        ", $params);
+
+        $out = ['before' => ['views' => 0], 'after' => ['views' => 0],
+            'window' => ['start' => $start, 'at' => $at, 'end' => $end, 'before_h' => round(($at - $start) / 3600, 1), 'after_h' => round(max(0, $end - $at) / 3600, 1)]];
+        if ($byType) {
+            $types = [];
+            foreach ($rows as $r) {
+                $types[$r['type']][$r['side']] = $r;
+            }
+            uasort($types, fn ($a, $b) => (($b['after']['views'] ?? 0) + ($b['before']['views'] ?? 0)) <=> (($a['after']['views'] ?? 0) + ($a['before']['views'] ?? 0)));
+            $out['types'] = $types;
+        } else {
+            foreach ($rows as $r) {
+                $out[$r['side']] = $r;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Each target with this period's p75 for its page type (or the whole site)
+     * and whether it's met. Targets with no data yet have 'p75' => null.
+     */
+    public function targetStatus(array $targets): array
+    {
+        if (! $targets) {
+            return [];
+        }
+        $metrics = array_values(array_intersect(self::METRICS, array_column($targets, 'metric')));
+        $cols = implode(', ', array_map(fn ($m) => "quantileTDigest(0.75)($m) AS $m, countIf($m IS NOT NULL) AS {$m}_n", $metrics));
+        $rows = $this->ch->select("
+            SELECT if(grouping(template) = 1, '*', template) AS type, $cols
+            FROM pageviews FINAL WHERE {$this->f->where()}
+            GROUP BY ROLLUP(template)
+        ", $this->p);
+        $byType = array_column($rows, null, 'type');
+
+        $out = [];
+        foreach ($targets as $t) {
+            $row = $byType[$t['type']] ?? null;
+            $n = $row[$t['metric'].'_n'] ?? 0;
+            $p75 = $n ? $row[$t['metric']] : null;
+            $out[] = $t + ['p75' => $p75, 'n' => $n, 'met' => $p75 === null ? null : $p75 <= $t['value'],
+                'over' => $p75 === null || ! $t['value'] ? null : ($p75 - $t['value']) / $t['value']];
+        }
+
+        return $out;
+    }
+
+    /** Page types seen in the last 28 days, for the targets form. */
+    public function knownPageTypes(): array
+    {
+        return array_column($this->ch->select("
+            SELECT template, count() AS n FROM pageviews
+            WHERE site_id = {site:UInt32} AND started_at >= now() - INTERVAL 28 DAY AND template != ''
+            GROUP BY template ORDER BY n DESC LIMIT 50
+        ", $this->p), 'template');
     }
 
     // ----- Lab and CrUX -------------------------------------------------
@@ -415,14 +499,14 @@ class Metrics
         $all = $this->ch->select("
             SELECT source, url, path, device,
                 max(run_at) AS last_run, count() AS runs_total,
-                argMax(score, run_at) AS score,
+                argMax(score, run_at) AS score, argMax(a11y_score, run_at) AS a11y_score,
                 argMax(lcp, run_at) AS lcp, argMax(cls, run_at) AS cls, argMax(tbt, run_at) AS tbt,
                 argMax(fcp, run_at) AS fcp, argMax(ttfb, run_at) AS ttfb,
                 argMax(page_bytes, run_at) AS page_bytes, argMax(requests, run_at) AS requests,
                 argMax(lcp_element, run_at) AS lcp_element,
-                argMax(opportunities, run_at) AS opportunities,
+                argMax(opportunities, run_at) AS opportunities, argMax(a11y_issues, run_at) AS a11y_issues,
                 argMax(error, run_at) AS error
-            FROM perf.lab_runs
+            FROM lab_runs
             WHERE site_id = {site:UInt32}
             GROUP BY source, url, path, device ORDER BY url, device
         ", $this->p);
@@ -435,6 +519,7 @@ class Metrics
         $psi = [];
         foreach ($all as $r) {
             $r['opportunities'] = json_decode($r['opportunities'] ?: '[]', true) ?: [];
+            $r['a11y_issues'] = json_decode($r['a11y_issues'] ?: '[]', true) ?: [];
             if ($r['source'] === 'psi') {
                 $psi[$r['url'].'|'.$r['device']] = $r;
             } else {
@@ -444,7 +529,7 @@ class Metrics
         // A URL PSI has tested but the lab worker hasn't yet still gets a section.
         foreach ($psi as $k => $p) {
             $lab[$k] ??= ['source' => 'local', 'url' => $p['url'], 'path' => $p['path'], 'device' => $p['device'],
-                'last_run' => null, 'runs_total' => 0, 'score' => null, 'lcp' => null, 'cls' => null, 'tbt' => null,
+                'last_run' => null, 'runs_total' => 0, 'score' => null, 'a11y_score' => null, 'a11y_issues' => [], 'lcp' => null, 'cls' => null, 'tbt' => null,
                 'fcp' => null, 'ttfb' => null, 'page_bytes' => null, 'requests' => null, 'lcp_element' => '',
                 'opportunities' => [], 'error' => ''];
         }
@@ -455,7 +540,7 @@ class Metrics
             SELECT path, device, count() AS views,
                 quantileTDigest(0.75)(lcp) AS lcp, quantileTDigest(0.75)(cls) AS cls,
                 quantileTDigest(0.75)(inp) AS inp, quantileTDigest(0.75)(ttfb) AS ttfb
-            FROM perf.pageviews FINAL
+            FROM pageviews FINAL
             WHERE {$this->f->periodWhere()}
               AND path IN {paths:Array(String)}
             GROUP BY path, device
@@ -479,7 +564,7 @@ class Metrics
     {
         return $this->ch->select("
             SELECT run_at, score, lcp, cls, tbt, fcp, ttfb, page_bytes, requests, error
-            FROM perf.lab_runs
+            FROM lab_runs
             WHERE site_id = {site:UInt32} AND url = {url:String} AND device = {device:String} AND source = 'local'
             ORDER BY run_at DESC LIMIT 60
         ", $this->p + ['url' => $url, 'device' => $device]);
@@ -492,8 +577,8 @@ class Metrics
     public function labScores(int $days = 90): array
     {
         $rows = $this->ch->select("
-            SELECT url, device, source, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS t, score
-            FROM perf.lab_runs
+            SELECT url, device, source, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS t, score, a11y_score
+            FROM lab_runs
             WHERE site_id = {site:UInt32} AND run_at >= now() - INTERVAL $days DAY AND error = '' AND score IS NOT NULL
             ORDER BY run_at
         ", $this->p);
@@ -502,8 +587,11 @@ class Metrics
         foreach ($rows as $r) {
             $key = $r['url'].'|'.$r['device'];
             $col = $r['source'] === 'psi' ? 'psi' : 'lab';
-            $out[$key][$r['t']] ??= ['t' => $r['t'], 'lab' => null, 'psi' => null];
+            $out[$key][$r['t']] ??= ['t' => $r['t'], 'lab' => null, 'psi' => null, 'a11y' => null];
             $out[$key][$r['t']][$col] = round($r['score']);
+            if ($col === 'lab' && $r['a11y_score'] !== null) {
+                $out[$key][$r['t']]['a11y'] = round($r['a11y_score']);
+            }
         }
 
         return array_map('array_values', $out);
@@ -515,7 +603,7 @@ class Metrics
         $rows = $this->ch->select("
             SELECT target, is_competitor, form_factor, metric,
                 argMax(p75, period_end) AS p75, argMax(good, period_end) AS good, max(period_end) AS period_end
-            FROM perf.crux FINAL
+            FROM crux FINAL
             WHERE site_id = {site:UInt32} AND p75 IS NOT NULL
             GROUP BY target, is_competitor, form_factor, metric
         ", $this->p);
@@ -539,7 +627,7 @@ class Metrics
     {
         return $this->ch->select("
             SELECT period_end, metric, p75, good
-            FROM perf.crux FINAL
+            FROM crux FINAL
             WHERE site_id = {site:UInt32} AND target = {origin:String}
               AND form_factor = {ff:String} AND p75 IS NOT NULL
             ORDER BY period_end

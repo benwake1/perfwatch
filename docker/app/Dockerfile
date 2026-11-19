@@ -47,3 +47,13 @@ RUN chmod +x /usr/local/bin/perfwatch-entrypoint
 EXPOSE 8080
 ENTRYPOINT ["perfwatch-entrypoint"]
 CMD ["frankenphp", "php-server", "--listen", ":8080", "--root", "/app/public"]
+
+# 3. Test image: the app plus PHPUnit. Run with "make test"; never deployed.
+FROM app AS test
+RUN composer install --no-scripts --no-interaction --no-progress
+COPY docker/clickhouse/init.sql /app/tests/clickhouse-schema.sql
+ENTRYPOINT []
+CMD ["vendor/bin/phpunit"]
+
+# The default build target stays the app image.
+FROM app

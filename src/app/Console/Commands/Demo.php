@@ -83,7 +83,7 @@ class Demo extends Command
 
         $ch = ClickHouse::make();
         foreach (array_chunk($rows, 5000) as $chunk) {
-            $ch->insert('perf.pageviews', $chunk);
+            $ch->insert('pageviews', $chunk);
         }
 
         $this->info(sprintf('Demo shop (site #%d) now has %d page views over 28 days. Open the dashboard to explore.', $site->id, count($rows)));

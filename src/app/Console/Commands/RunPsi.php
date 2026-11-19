@@ -47,7 +47,7 @@ class RunPsi extends Command
             }
 
             // Insert per site so one slow site doesn't hold back the others' results.
-            $ch->insert('perf.lab_runs', $rows);
+            $ch->insert('lab_runs', $rows);
             $failed = count(array_filter($rows, fn ($r) => $r['error'] !== ''));
             $this->info(sprintf('%s: %d PSI results%s', $site->name, count($rows), $failed ? ", $failed failed" : ''));
         }
@@ -59,12 +59,10 @@ class RunPsi extends Command
     {
         try {
             // A PSI run usually takes 10-30 seconds; Google gives up at about a minute.
-            $response = Http::timeout(120)->get(Psi::ENDPOINT, [
-                'url' => $url,
-                'strategy' => $device === 'desktop' ? 'desktop' : 'mobile',
-                'category' => 'performance',
-                'key' => $key,
-            ]);
+            // PSI wants category repeated (category=performance&category=accessibility), not category[0]=...
+            $query = http_build_query(['url' => $url, 'strategy' => $device === 'desktop' ? 'desktop' : 'mobile', 'key' => $key])
+                .'&category=performance&category=accessibility';
+            $response = Http::timeout(120)->get(Psi::ENDPOINT.'?'.$query);
         } catch (\Throwable $e) {
             return Psi::toRow($siteId, $url, $device, null, 'PageSpeed Insights request failed: '.$e->getMessage());
         }

@@ -37,6 +37,21 @@ class Fmt
      * Change in a metric's p75 between two summaries, in percent, or null when
      * either side has too few page views for the comparison to mean anything.
      */
+    /**
+     * Page view count for display. When the site collects a sample, the
+     * estimate of all views ("~12,300") with the collected count in the title.
+     */
+    public static function views(array $row): string
+    {
+        $views = (int) ($row['views'] ?? 0);
+        $est = (int) ($row['est_views'] ?? $views);
+        if ($est <= $views * 1.01) {
+            return number_format($views);
+        }
+
+        return '<span title="Estimated from a sample: '.number_format($views).' collected">~'.number_format($est).'</span>';
+    }
+
     public static function delta(array $now, array $before, string $m): ?float
     {
         $n = (int) ($now[$m.'_n'] ?? 0);

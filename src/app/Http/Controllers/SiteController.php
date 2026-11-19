@@ -4,10 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Site;
 use App\Models\Template;
+use App\Support\ClickHouse;
 use App\Support\Crux;
+use App\Support\Filters;
+use App\Support\Metrics;
 use App\Support\Psi;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /** Add, edit and remove sites and their page templates from the dashboard. */
@@ -30,7 +34,40 @@ class SiteController extends Controller
 
     public function edit(Site $site)
     {
-        return view('perf.site-form', ['site' => $site]);
+        try {
+            $types = (new Metrics(ClickHouse::make(), $site, new Filters))->knownPageTypes();
+        } catch (\Throwable) {
+            $types = [];
+        }
+
+        return view('perf.site-form', ['site' => $site, 'pageTypes' => $types, 'shares' => $site->shareLinks()->with('creator:id,name')->get()]);
+    }
+
+    /** Add a performance target: a p75 a page type (or the whole site) should stay under. */
+    public function storeTarget(Request $request, Site $site)
+    {
+        $data = $request->validate([
+            'type' => ['required', 'string', 'max:100'],
+            'metric' => ['required', Rule::in(Metrics::METRICS)],
+            'value' => ['required', 'numeric', 'min:0', 'max:60000'],
+        ]);
+        // CLS has no unit; the others are entered in milliseconds.
+        $value = $data['metric'] === 'cls' ? round((float) $data['value'], 3) : (int) round($data['value']);
+        $targets = array_values(array_filter($site->targetList(), fn ($t) => ! ($t['type'] === $data['type'] && $t['metric'] === $data['metric'])));
+        $targets[] = ['type' => $data['type'], 'metric' => $data['metric'], 'value' => $value];
+        $site->update(['targets' => $targets]);
+
+        return back()->with('status', 'Target saved.');
+    }
+
+    public function destroyTarget(Site $site, int $index)
+    {
+        $targets = $site->targetList();
+        abort_unless(isset($targets[$index]), 404);
+        array_splice($targets, $index, 1);
+        $site->update(['targets' => $targets]);
+
+        return back()->with('status', 'Target removed.');
     }
 
     public function update(Request $request, Site $site)

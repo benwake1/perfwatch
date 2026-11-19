@@ -44,15 +44,17 @@ class DashboardController extends Controller
         [$f, $m, $common] = $this->setup($request, $site, 'overview');
         $summary = $m->summary();
         $previous = $m->previousSummary();
+        $targets = $m->targetStatus($site->targetList());
 
         return view('perf.overview', $common + [
+            'targets' => $targets,
             'summary' => $summary,
             'previous' => $previous,
             'trend' => $m->trend(),
             'previousTrend' => $m->previousTrend(),
             'heatmap' => $m->heatmap(),
             'pageTypes' => $m->pageTypes(),
-            'insights' => Insights::build($summary, $previous, $m->pageTypes(30), $m->scriptHosts(5), $f, $m->cacheSplit()),
+            'insights' => Insights::build($summary, $previous, $m->pageTypes(30), $m->scriptHosts(5), $f, $m->cacheSplit(), $targets),
         ]);
     }
 
@@ -116,8 +118,8 @@ class DashboardController extends Controller
             'lab' => $m->labVsField(),
             'scores' => $m->labScores(90),
             // Releases over the whole history shown, not just the dashboard range.
-            'labDeploys' => $site->deploys()->where('deployed_at', '>=', now()->subDays(90))->orderBy('deployed_at')->get(['release', 'deployed_at'])
-                ->map(fn ($d) => ['t' => $d->deployed_at->utc()->format('Y-m-d H:i'), 'release' => $d->release]),
+            'labDeploys' => $site->deploys()->where('deployed_at', '>=', now()->subDays(90))->orderBy('deployed_at')->get(['release', 'kind', 'deployed_at'])
+                ->map(fn ($d) => ['t' => $d->deployed_at->utc()->format('Y-m-d H:i'), 'release' => $d->release, 'kind' => $d->kind]),
         ]);
     }
 
@@ -163,7 +165,7 @@ class DashboardController extends Controller
         $deploys = $site->deploys()
             ->whereBetween('deployed_at', [now()->setTimestamp($f->start()), now()->setTimestamp($f->end())])
             ->orderBy('deployed_at')
-            ->get(['release', 'note', 'deployed_at']);
+            ->get(['id', 'release', 'note', 'kind', 'deployed_at']);
 
         return [$f, $m, [
             'site' => $site,

@@ -54,6 +54,24 @@ services:
       redis: { condition: service_healthy }
       clickhouse: { condition: service_healthy }
 
+  # Feature tests: make test. Uses its own ClickHouse database (perf_test) and
+  # an in-memory SQLite database, so it never touches real data.
+  test:
+    build:
+      context: .
+      dockerfile: docker/app/Dockerfile
+      target: test
+    image: perfwatch-test:latest
+    profiles: ["test"]
+    # Not the .env file: real environment variables would beat phpunit.xml's
+    # test settings. Only what's needed to reach ClickHouse.
+    environment:
+      CLICKHOUSE_URL: "http://clickhouse:8123"
+      CLICKHOUSE_USER: "${CLICKHOUSE_USER:-perf}"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
+    depends_on:
+      clickhouse: { condition: service_healthy }
+
   postgres:
     image: postgres:17-alpine
     restart: unless-stopped

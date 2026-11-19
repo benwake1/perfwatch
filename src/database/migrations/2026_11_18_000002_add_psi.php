@@ -16,7 +16,7 @@ return new class extends Migration
 
         // init.sql only runs on a fresh ClickHouse volume, so existing installs get the column here.
         ClickHouse::make()->statement(
-            "ALTER TABLE perf.lab_runs ADD COLUMN IF NOT EXISTS source LowCardinality(String) DEFAULT 'local'"
+            "ALTER TABLE lab_runs ADD COLUMN IF NOT EXISTS source LowCardinality(String) DEFAULT 'local'"
         );
     }
 

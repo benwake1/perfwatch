@@ -63,12 +63,13 @@ class Psi
         return array_map('intval', Cache::pull(self::REQUEST_CACHE, []));
     }
 
-    /** Turn a PSI response into a perf.lab_runs row, matching what the lab worker writes. */
+    /** Turn a PSI response into a lab_runs row, matching what the lab worker writes. */
     public static function toRow(int $siteId, string $url, string $device, ?array $lhr, string $error = ''): array
     {
         $a = $lhr['audits'] ?? [];
         $num = fn ($id) => is_numeric($a[$id]['numericValue'] ?? null) ? (float) $a[$id]['numericValue'] : null;
         $score = $lhr['categories']['performance']['score'] ?? null;
+        $a11y = $lhr['categories']['accessibility']['score'] ?? null;
         $lcpEl = $a['largest-contentful-paint-element']['details']['items'][0]['items'][0]['node']['selector'] ?? null;
         if ($lcpEl === null) {
             foreach ($a['lcp-breakdown-insight']['details']['items'] ?? [] as $item) {
@@ -88,6 +89,7 @@ class Psi
             'device' => $device,
             'runs' => 1,
             'score' => is_numeric($score) ? round($score * 100) : null,
+            'a11y_score' => is_numeric($a11y) ? round($a11y * 100) : null,
             'fcp' => $num('first-contentful-paint'),
             'lcp' => $num('largest-contentful-paint'),
             'cls' => $num('cumulative-layout-shift'),
@@ -98,9 +100,26 @@ class Psi
             'requests' => $requests ?: null,
             'lcp_element' => mb_substr((string) $lcpEl, 0, 300),
             'opportunities' => json_encode($lhr ? self::opportunities($lhr) : [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+            'a11y_issues' => json_encode($lhr ? self::a11yIssues($lhr) : [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'error' => mb_substr($error ?: (string) ($lhr['runtimeError']['message'] ?? ''), 0, 1000),
             'source' => 'psi',
         ];
+    }
+
+    /** Failed accessibility checks with how many elements each affects (same rules as the lab worker). */
+    public static function a11yIssues(array $lhr): array
+    {
+        $out = [];
+        foreach ($lhr['categories']['accessibility']['auditRefs'] ?? [] as $ref) {
+            $a = $lhr['audits'][$ref['id']] ?? null;
+            if (! $a || ($a['score'] ?? null) !== 0 || empty($ref['weight'])) {
+                continue;
+            }
+            $out[] = ['id' => $a['id'] ?? $ref['id'], 'title' => $a['title'] ?? $ref['id'], 'count' => count($a['details']['items'] ?? []), 'weight' => $ref['weight']];
+        }
+        usort($out, fn ($x, $y) => [$y['weight'], $y['count']] <=> [$x['weight'], $x['count']]);
+
+        return array_map(fn ($o) => array_diff_key($o, ['weight' => 1]), array_slice($out, 0, 12));
     }
 
     /** Failed performance audits with the time they could save (same rules as the lab worker). */

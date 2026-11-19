@@ -21,6 +21,7 @@ class Site extends Model
             'lab_devices' => 'array',
             'competitors' => 'array',
             'psi_enabled' => 'boolean',
+            'targets' => 'array',
             'lab_last_queued_at' => 'datetime',
         ];
     }
@@ -43,6 +44,17 @@ class Site extends Model
     public function deploys(): HasMany
     {
         return $this->hasMany(Deploy::class);
+    }
+
+    public function shareLinks(): HasMany
+    {
+        return $this->hasMany(ShareLink::class)->latest();
+    }
+
+    /** Performance targets, each ['type' => page type or '*', 'metric' => 'lcp', 'value' => 2000]. */
+    public function targetList(): array
+    {
+        return array_values(array_filter($this->targets ?? [], fn ($t) => isset($t['type'], $t['metric'], $t['value'])));
     }
 
     public function host(): string

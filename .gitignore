@@ -3,3 +3,4 @@ rum/dist/
 .env
 backups/
 .DS_Store
+deploy/target

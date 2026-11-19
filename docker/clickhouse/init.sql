@@ -74,6 +74,7 @@ CREATE TABLE IF NOT EXISTS perf.lab_runs
     device        LowCardinality(String),
     runs          UInt8,
     score         Nullable(Float32),
+    a11y_score    Nullable(Float32),  -- Lighthouse accessibility score, 0-100
     fcp           Nullable(Float32),
     lcp           Nullable(Float32),
     cls           Nullable(Float32),
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS perf.lab_runs
     requests      Nullable(UInt32),
     lcp_element   String,
     opportunities String,
+    a11y_issues   String DEFAULT '',  -- JSON: failing accessibility checks [{id, title, count}]
     error         String,
     source        LowCardinality(String) DEFAULT 'local'  -- 'local' (lab worker) or 'psi' (PageSpeed Insights)
 )

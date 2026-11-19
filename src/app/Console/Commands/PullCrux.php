@@ -70,7 +70,7 @@ class PullCrux extends Command
                 }
             }
 
-            $ch->insert('perf.crux', $rows);
+            $ch->insert('crux', $rows);
             Crux::recordPull($site->id, [
                 'rows' => count($rows),
                 'targets' => count($targets),

@@ -1,4 +1,4 @@
-.PHONY: install demo up down logs ps shell artisan crux lab flush backup
+.PHONY: install demo up down logs ps shell artisan crux lab flush backup test deploy rollback
 
 install:        ## Create .env, build and start everything
 	./install.sh
@@ -35,3 +35,12 @@ flush:          ## Move buffered beacons into ClickHouse now
 
 backup:         ## Back up Postgres and ClickHouse (server)
 	./deploy/backup.sh
+
+test:           ## Run the feature tests (own ClickHouse database, in-memory SQLite)
+	docker compose --profile test run --rm --build test
+
+deploy:         ## Ship the committed code to the server in deploy/target (rolls back if unhealthy)
+	./deploy/update.sh
+
+rollback:       ## Put the previous release back on the server
+	./deploy/update.sh --rollback
