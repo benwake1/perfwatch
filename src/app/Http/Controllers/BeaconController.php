@@ -6,6 +6,7 @@ use App\Models\Site;
 use App\Support\BeaconRow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Redis;
 
 /**
@@ -22,9 +23,19 @@ class BeaconController extends Controller
         'Access-Control-Max-Age' => '86400',
     ];
 
+    /** Beacons accepted per IP per minute. One visitor sends one per page view, so this only stops floods. */
+    public const PER_IP_PER_MINUTE = 120;
+
     public function __invoke(Request $request)
     {
         $done = response('', 204)->withHeaders(self::CORS);
+
+        // Over the limit: drop it quietly. A 429 would only show up as errors in visitors' consoles.
+        // Behind Cloudflare, ip() is the Cloudflare edge shared by many visitors, so use the visitor's own address.
+        $ip = $request->header('CF-Connecting-IP') ?: $request->ip();
+        if (! RateLimiter::attempt('beacon:'.$ip, self::PER_IP_PER_MINUTE, fn () => true, 60)) {
+            return $done;
+        }
 
         $raw = $request->getContent();
         if ($raw === '' || strlen($raw) > 32_000) {
