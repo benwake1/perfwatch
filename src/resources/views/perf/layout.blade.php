@@ -28,7 +28,7 @@
   main.app > .notice { margin: 16px 28px 0; }
   h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 16px; margin: 0 0 4px; }
   .sub { color: var(--muted); margin: 0 0 14px; }
-  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-top: 18px; }
+  section.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px 20px; margin-top: 18px; overflow-x: auto; }
   .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .seg a { padding: 5px 11px; color: var(--ink); border-right: 1px solid var(--line); }
@@ -48,6 +48,8 @@
   th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
   td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
   td.num, th.num { text-align: right; white-space: nowrap; }
+  /* Long file names and selectors in the first column wrap, but never down to a letter per line. */
+  td:first-child { min-width: 140px; }
   code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
   .tag { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--line); color: var(--muted); margin-left: 4px; }
   .phases { display: flex; height: 8px; width: 120px; border-radius: 3px; overflow: hidden; background: var(--line); }
@@ -128,7 +130,8 @@
   .chartbox { position: relative; height: 280px; margin-top: 12px; }
   .chartbox.short { height: 200px; }
   .minibar { display: flex; height: 6px; width: 90px; border-radius: 3px; overflow: hidden; background: var(--line); display: inline-flex; vertical-align: middle; }
-  tr.click { cursor: pointer; } tr.click:hover td { background: var(--bg); }
+  tr.click, td.click { cursor: pointer; } tr.click:hover td, td.click:hover { background: var(--bg); }
+  .scorecard a.sc:hover { text-decoration: none; outline: 1px solid var(--accent); }
   .splits { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 18px; }
   .splits section.panel { margin-top: 0; }
   .partbar { display: flex; height: 30px; border-radius: 8px; overflow: hidden; margin: 10px 0 6px; }
@@ -146,6 +149,30 @@
   .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 0 var(--good); animation: pulse 1.6s infinite; }
   .status.wait .pulse { background: var(--ni); box-shadow: 0 0 0 0 var(--ni); }
   @keyframes pulse { 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+  /* Chart toolbar (table / CSV / PNG) and the table it opens. */
+  .charttools { display: flex; gap: 4px; justify-content: flex-end; align-items: center; margin-top: 8px; }
+  .charttools button { font-size: 12px; padding: 2px 8px; color: var(--muted); }
+  .charttools button.on { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+  .charttable { max-height: 280px; overflow: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; }
+  .charttable th { position: sticky; top: 0; background: var(--panel); }
+  /* Rating shape inside pills and dots, so good / needs improvement / poor never rest on colour alone. */
+  .pill.good::before, .pill.ni::before, .pill.poor::before { display: inline-block; margin-right: 4px; font-size: 8px; vertical-align: 1px; }
+  .pill.good::before { content: '●'; } .pill.ni::before { content: '■'; } .pill.poor::before { content: '▲'; }
+  .bar .n, .minibar .n { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(255,255,255,.5) 3px 4.5px); }
+  .bar .p, .minibar .p { background-image: repeating-linear-gradient(135deg, transparent 0 3px, rgba(255,255,255,.5) 3px 4.5px), repeating-linear-gradient(45deg, transparent 0 3px, rgba(255,255,255,.5) 3px 4.5px); }
+  .minibar .g { background: var(--good); } .minibar .n { background-color: var(--ni); } .minibar .p { background-color: var(--poor); }
+  .minibar span + span { border-left: 1px solid var(--panel); }
+  .spark { display: inline-block; vertical-align: middle; }
+  .spark polyline { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+  /* Core Web Vitals scorecard. */
+  .scorecard { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .scorecard .sc { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-radius: 8px; background: var(--panel); font-weight: 400; color: var(--ink); }
+  .scorecard .sc b { font-size: 13px; } .scorecard .sc .icon { font-weight: 700; }
+  /* Page type x device heatmap. */
+  table.heat td.cell { text-align: center; }
+  table.heat td.cell.good { background: var(--good-bg); } table.heat td.cell.ni { background: var(--ni-bg); } table.heat td.cell.poor { background: var(--poor-bg); }
+  table.heat td.cell .n { display: block; font-size: 11px; color: var(--muted); }
+  .labgap { margin-top: 10px; font-size: 13px; padding: 8px 12px; border-radius: 8px; background: var(--ni-bg); }
   @media (max-width: 1100px) { .cards { grid-template-columns: repeat(3, 1fr); } }
   @media (max-width: 900px) { .cards { grid-template-columns: repeat(2, 1fr); } .grid2 { grid-template-columns: 1fr; } .shell { grid-template-columns: 1fr; } .side { position: static; max-height: none; } }
 </style>
@@ -175,66 +202,177 @@
 // Shared chart helpers.
 window.pw = (() => {
   const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const fmt = (m, v) => v == null ? '–' : m === 'cls' ? Number(v).toFixed(2) : (m === 'inp' || v < 1000) ? Math.round(v) + ' ms' : (v / 1000).toFixed(2) + ' s';
+  const fmt = (m, v) => v == null ? '–' : m === 'cls' ? Number(v).toFixed(2) : (m === 'inp' || m === 'ms' || v < 1000) ? Math.round(v) + ' ms' : (v / 1000).toFixed(2) + ' s';
+  const shortLabel = (l) => (l.length > 10 ? l.slice(11) : l.slice(5));
+
+  /**
+   * Fill patterns so "needs improvement" (diagonal lines) and "poor" (cross-hatch)
+   * differ by more than colour, for colour-blind readers and greyscale printouts.
+   */
+  const patterns = {};
+  function fill(rating) {
+    const colour = css('--' + rating);
+    if (rating === 'good') return colour;
+    const key = rating + colour;
+    if (patterns[key]) return patterns[key];
+    const c = document.createElement('canvas'); c.width = c.height = 8;
+    const x = c.getContext('2d');
+    x.fillStyle = colour; x.fillRect(0, 0, 8, 8);
+    x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 1.5;
+    x.beginPath(); x.moveTo(-2, 10); x.lineTo(10, -2); x.moveTo(-2, 2); x.lineTo(2, -2); x.moveTo(6, 10); x.lineTo(10, 6);
+    if (rating === 'poor') { x.moveTo(-2, -2); x.lineTo(10, 10); x.moveTo(6, -2); x.lineTo(10, 2); x.moveTo(-2, 6); x.lineTo(2, 10); }
+    x.stroke();
+    return (patterns[key] = x.createPattern(c, 'repeat'));
+  }
+
   const deployPlugin = (labels, deploys) => ({
     id: 'deploys',
     afterDatasetsDraw(chart) {
       const { ctx, chartArea: a, scales: { x } } = chart;
       ctx.save(); ctx.font = '600 11px system-ui';
+      const rows = []; // right edge of the last label in each row, so close releases stack instead of overlapping
       for (const d of deploys) {
         const i = labels.findIndex((l) => l >= d.t); if (i < 0) continue;
         const px = x.getPixelForValue(i);
-        ctx.strokeStyle = css('--ink'); ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
-        ctx.beginPath(); ctx.moveTo(px, a.top + 18); ctx.lineTo(px, a.bottom); ctx.stroke();
         const label = d.release.slice(0, 16), w = ctx.measureText(label).width + 10;
+        const cx = Math.min(Math.max(px, a.left + w / 2), a.right - w / 2);
+        let row = rows.findIndex((right) => cx - w / 2 > right + 4);
+        if (row < 0) row = rows.length;
+        rows[row] = cx + w / 2;
+        const top = a.top + row * 19;
+        const lx = Math.min(Math.max(px, a.left + w / 2), a.right - w / 2); // label stays inside the chart
+        ctx.strokeStyle = css('--ink'); ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(px, top + 18); ctx.lineTo(px, a.bottom); ctx.stroke();
         ctx.setLineDash([]); ctx.fillStyle = css('--ink');
-        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(px - w / 2, a.top, w, 17, 4) : ctx.rect(px - w / 2, a.top, w, 17); ctx.fill();
-        ctx.fillStyle = css('--panel'); ctx.textAlign = 'center'; ctx.fillText(label, px, a.top + 12); ctx.textAlign = 'start';
+        ctx.beginPath(); ctx.roundRect ? ctx.roundRect(lx - w / 2, top, w, 17, 4) : ctx.rect(lx - w / 2, top, w, 17); ctx.fill();
+        ctx.fillStyle = css('--panel'); ctx.textAlign = 'center'; ctx.fillText(label, lx, top + 12); ctx.textAlign = 'start';
       }
       ctx.restore();
     },
   });
 
-  /** Stacked % good / needs improvement / poor per day, with the p75 line on the right axis. */
-  function trend(canvas, rows, metric, thresholds, deploys) {
+  /**
+   * Click a point on a time chart to narrow the whole dashboard to that slot.
+   * Not below 5-minute slots, where there's nothing finer to show.
+   */
+  function drill(labels) {
+    const minutes = window.pwBucketMinutes || 0;
+    if (!minutes || minutes <= 5 || !document.getElementById('filterbar')) return {};
+    return {
+      onHover: (e, items) => { e.native.target.style.cursor = items.length ? 'zoom-in' : 'default'; },
+      onClick: (e, items, chart) => {
+        const hit = chart.getElementsAtEventForMode(e.native, 'index', { intersect: false }, false)[0];
+        if (!hit) return;
+        const l = labels[hit.index];
+        const from = new Date((l.length > 10 ? l.replace(' ', 'T') : l + 'T00:00') + ':00Z');
+        const to = new Date(from.getTime() + minutes * 60000);
+        const iso = (d) => d.toISOString().slice(0, 16);
+        const url = new URL(location.href);
+        url.searchParams.set('from', iso(from)); url.searchParams.set('to', iso(to));
+        location.href = url.toString();
+      },
+    };
+  }
+  const drillHint = () => (window.pwBucketMinutes > 5 ? 'Click a point to zoom into that time.' : '');
+
+  /**
+   * Table, CSV and PNG for any chart, so the numbers are readable without the
+   * picture (screen readers, colour-blind readers) and can go into reports.
+   */
+  function tools(chart, fullLabels, title) {
+    const box = chart.canvas.parentElement;
+    if (box.previousElementSibling?.classList.contains('charttools')) box.previousElementSibling.remove();
+    if (box.nextElementSibling?.classList.contains('charttable')) box.nextElementSibling.remove();
+    const bar = document.createElement('div'); bar.className = 'charttools';
+    const hint = drillHint(); if (hint && chart.options.onClick) bar.innerHTML = `<span class="hint" style="margin-right:auto">${hint}</span>`;
+    const matrix = () => {
+      const sets = chart.data.datasets.filter((d) => !d.noTable);
+      const head = [chart.options.tableHead || 'Time', ...sets.map((d) => d.tableLabel || d.label)];
+      const body = fullLabels.map((l, i) => [l, ...sets.map((d) => (d.data[i] == null ? '' : Math.round(d.data[i] * 100) / 100))]);
+      return [head, ...body];
+    };
+    const slug = (title || 'chart').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const save = (href, name) => { const a = document.createElement('a'); a.href = href; a.download = name; a.click(); };
+    const btn = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = fn; bar.appendChild(b); return b; };
+    let table = null;
+    const tb = btn('Table', () => {
+      if (table) { table.remove(); table = null; tb.classList.remove('on'); return; }
+      const [head, ...rows] = matrix();
+      table = document.createElement('div'); table.className = 'charttable';
+      const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      table.innerHTML = '<table><thead><tr>' + head.map((h, i) => `<th${i ? ' class="num"' : ''}>${esc(h)}</th>`).join('') + '</tr></thead><tbody>'
+        + rows.map((r) => '<tr>' + r.map((v, i) => `<td${i ? ' class="num"' : ''}>${v === '' ? '–' : esc(v)}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
+      box.after(table); tb.classList.add('on');
+    });
+    btn('CSV', () => {
+      const csv = matrix().map((r) => r.map((v) => /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : v).join(',')).join('\n');
+      save(URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), slug + '.csv');
+    });
+    btn('PNG', () => {
+      const src = chart.canvas, c = document.createElement('canvas');
+      c.width = src.width; c.height = src.height;
+      const x = c.getContext('2d'); x.fillStyle = css('--panel'); x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0);
+      save(c.toDataURL('image/png'), slug + '.png');
+    });
+    box.before(bar);
+  }
+
+  const baseX = () => ({ grid: { display: false }, ticks: { color: css('--muted'), maxRotation: 0, autoSkipPadding: 12 } });
+
+  /**
+   * One metric: stacked % good / needs improvement / poor per slot, the p75 line
+   * on the right axis, and last period's p75 as a faint dashed line behind it.
+   */
+  function trend(canvas, rows, metric, thresholds, deploys, prev) {
     const labels = rows.map((r) => String(r.t).slice(0, 16));
     const share = (r, k) => (r[metric + '_n'] ? 100 * r[metric + '_' + k] / r[metric + '_n'] : null);
     const good = rows.map((r) => share(r, 'good')), poor = rows.map((r) => share(r, 'poor'));
     const ni = rows.map((r, i) => (good[i] == null ? null : Math.max(0, 100 - good[i] - poor[i])));
-    const short = labels.map((l) => (l.length > 10 ? l.slice(11) : l.slice(5)));
-    return new Chart(canvas, {
-      data: { labels: short, datasets: [
-        { type: 'line', label: 'p75', data: rows.map((r) => r[metric] ?? null), yAxisID: 'y2', borderColor: css('--ink'), backgroundColor: css('--ink'),
-          pointRadius: 3, pointBorderWidth: 1.5, pointBorderColor: css('--panel'), tension: .3, spanGaps: true, order: 0 },
-        // Capped width so a range with one busy slot doesn't turn into a single wall of colour.
-        { type: 'bar', label: 'Good', data: good, backgroundColor: css('--good'), stack: 's', order: 1, maxBarThickness: 28 },
-        { type: 'bar', label: 'Needs improvement', data: ni, backgroundColor: css('--ni'), stack: 's', order: 1, maxBarThickness: 28 },
-        { type: 'bar', label: 'Poor', data: poor, backgroundColor: css('--poor'), stack: 's', order: 1, maxBarThickness: 28 },
-      ] },
-      options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false },
+    const datasets = [
+      { type: 'line', label: 'p75', tableLabel: 'p75', data: rows.map((r) => r[metric] ?? null), yAxisID: 'y2', borderColor: css('--ink'), backgroundColor: css('--ink'),
+        pointRadius: 3, pointBorderWidth: 1.5, pointBorderColor: css('--panel'), tension: .3, spanGaps: true, order: 0 },
+      // Capped width so a range with one busy slot doesn't turn into a single wall of colour.
+      { type: 'bar', label: 'Good', tableLabel: '% good', data: good, backgroundColor: fill('good'), stack: 's', order: 2, maxBarThickness: 28 },
+      { type: 'bar', label: 'Needs improvement', tableLabel: '% needs improvement', data: ni, backgroundColor: fill('ni'), stack: 's', order: 2, maxBarThickness: 28 },
+      { type: 'bar', label: 'Poor', tableLabel: '% poor', data: poor, backgroundColor: fill('poor'), stack: 's', order: 2, maxBarThickness: 28 },
+    ];
+    if (prev && prev.some((r) => r[metric] != null)) {
+      datasets.splice(1, 0, { type: 'line', label: 'p75, previous period', tableLabel: 'p75 previous period', data: prev.map((r) => r[metric] ?? null),
+        prevT: prev.map((r) => String(r.pt || '').slice(0, 16)), yAxisID: 'y2', borderColor: css('--ink'), borderDash: [4, 4], borderWidth: 2,
+        pointRadius: 0, pointHoverRadius: 3, tension: .3, spanGaps: true, order: 1 });
+    }
+    const chart = new Chart(canvas, {
+      data: { labels: labels.map(shortLabel), datasets },
+      options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, ...drill(labels),
         plugins: { legend: { position: 'bottom', labels: { color: css('--muted'), boxWidth: 10 } },
-          tooltip: { callbacks: { label: (c) => c.dataset.label + ': ' + (c.dataset.yAxisID === 'y2' ? fmt(metric, c.raw) : Math.round(c.raw) + '%') } } },
+          tooltip: { callbacks: {
+            title: (items) => labels[items[0].dataIndex],
+            label: (c) => c.dataset.label + ': ' + (c.dataset.yAxisID === 'y2' ? fmt(metric, c.raw) : Math.round(c.raw) + '%')
+              + (c.dataset.prevT && c.dataset.prevT[c.dataIndex] ? ` (${c.dataset.prevT[c.dataIndex]})` : '') } } },
         scales: {
-          x: { stacked: true, grid: { display: false }, ticks: { color: css('--muted'), maxRotation: 0, autoSkipPadding: 12 } },
+          x: { stacked: true, ...baseX() },
           y: { stacked: true, max: 100, ticks: { color: css('--muted'), callback: (v) => v + '%' }, grid: { color: css('--line') } },
           y2: { position: 'right', beginAtZero: true, grid: { display: false }, ticks: { color: css('--muted'), callback: (v) => fmt(metric, v) } },
         } },
       plugins: [deployPlugin(labels, deploys || [])],
     });
+    tools(chart, labels, canvas.dataset.title);
+    return chart;
   }
 
   /**
    * One line per metric: the share of page views rated good, per day (or hour).
    * Every metric shares the 0-100% scale, so they can sit on one chart. The
    * dashed 75% line is Google's bar: a metric passes when 75% of views are good.
+   * With prev, each metric also gets a faint line for the period before.
    */
-  function goodShare(canvas, rows, metrics, labelsByMetric, deploys) {
+  function goodShare(canvas, rows, metrics, labelsByMetric, deploys, prev) {
     const labels = rows.map((r) => String(r.t).slice(0, 16));
-    const short = labels.map((l) => (l.length > 10 ? l.slice(11) : l.slice(5)));
     const core = ['lcp', 'inp', 'cls'];
+    const goodPct = (r, m) => (r[m + '_n'] ? 100 * r[m + '_good'] / r[m + '_n'] : null);
     const datasets = metrics.map((m) => ({
-      type: 'line', label: labelsByMetric[m], metric: m,
-      data: rows.map((r) => (r[m + '_n'] ? 100 * r[m + '_good'] / r[m + '_n'] : null)),
+      type: 'line', label: labelsByMetric[m], tableLabel: labelsByMetric[m] + ' % good', metric: m,
+      data: rows.map((r) => goodPct(r, m)),
       p75: rows.map((r) => r[m]), n: rows.map((r) => r[m + '_n'] || 0),
       borderColor: css('--s-' + m), backgroundColor: css('--s-' + m),
       // Core Web Vitals solid, supporting metrics dashed, so identity never rests on colour alone.
@@ -248,6 +386,13 @@ window.pw = (() => {
       pointHoverRadius: 5, pointHoverBorderWidth: 2, pointHoverBorderColor: css('--panel'),
       tension: .3, spanGaps: true,
     }));
+    if (prev) {
+      for (const m of metrics) {
+        datasets.push({ type: 'line', label: labelsByMetric[m] + ' (previous)', tableLabel: labelsByMetric[m] + ' % good, previous period', metric: m, prev: true,
+          data: prev.map((r) => goodPct(r, m)), p75: prev.map((r) => r[m]), n: prev.map((r) => r[m + '_n'] || 0), prevT: prev.map((r) => String(r.pt || '').slice(0, 16)),
+          borderColor: css('--s-' + m) + 'a0', borderWidth: 1.5, borderDash: [3, 3], pointRadius: 0, pointHoverRadius: 3, tension: .3, spanGaps: true });
+      }
+    }
 
     // "75% good" guide and a name at the end of each line.
     const guides = {
@@ -275,7 +420,7 @@ window.pw = (() => {
         ctx.save(); ctx.font = '600 11px system-ui'; ctx.textBaseline = 'middle';
         chart.data.datasets.forEach((ds, i) => {
           const meta = chart.getDatasetMeta(i);
-          if (meta.hidden) return;
+          if (meta.hidden || ds.prev) return;
           let j = ds.data.length - 1; while (j >= 0 && ds.data[j] == null) j--;
           if (j < 0) return;
           let py = meta.data[j].y;
@@ -289,43 +434,88 @@ window.pw = (() => {
       },
     };
 
-    return new Chart(canvas, {
-      data: { labels: short, datasets },
+    const chart = new Chart(canvas, {
+      data: { labels: labels.map(shortLabel), datasets },
       options: { maintainAspectRatio: false, animation: false, layout: { padding: { right: 56 } },
-        interaction: { mode: 'index', intersect: false },
+        interaction: { mode: 'index', intersect: false }, ...drill(labels),
         plugins: {
-          legend: { position: 'bottom', labels: { color: css('--muted'), boxWidth: 18, boxHeight: 2, usePointStyle: false } },
+          legend: { position: 'bottom', labels: { color: css('--muted'), boxWidth: 18, boxHeight: 2, usePointStyle: false, filter: (item, data) => !data.datasets[item.datasetIndex].prev } },
           tooltip: {
-            itemSort: (u, v) => (v.raw ?? -1) - (u.raw ?? -1),
+            itemSort: (u, v) => (u.dataset.prev - v.dataset.prev) || ((v.raw ?? -1) - (u.raw ?? -1)),
             callbacks: {
               title: (items) => labels[items[0].dataIndex],
-              label: (c) => c.raw == null ? `${c.dataset.label}: no data`
-                : `${c.dataset.label}: ${Math.round(c.raw)}% good · p75 ${fmt(c.dataset.metric, c.dataset.p75[c.dataIndex])} · ${c.dataset.n[c.dataIndex].toLocaleString()} views`,
+              label: (c) => {
+                const ds = c.dataset, i = c.dataIndex;
+                const when = ds.prev && ds.prevT[i] ? ` (${ds.prevT[i]})` : '';
+                return c.raw == null ? `${ds.label}: no data` : `${ds.label}${when}: ${Math.round(c.raw)}% good · p75 ${fmt(ds.metric, ds.p75[i])} · ${ds.n[i].toLocaleString()} views`;
+              },
             },
           },
         },
         scales: {
-          x: { grid: { display: false }, ticks: { color: css('--muted'), maxRotation: 0, autoSkipPadding: 12 } },
+          x: baseX(),
           y: { min: 0, max: 100, ticks: { color: css('--muted'), stepSize: 25, callback: (v) => v + '%' }, grid: { color: css('--line') } },
         } },
       plugins: [guides, deployPlugin(labels, deploys || [])],
     });
+    tools(chart, labels, canvas.dataset.title);
+    return chart;
   }
 
-  /** Distribution of page views, each bar coloured by its rating. */
+  /** Distribution of page views, each bar filled by its rating. */
   function histogram(canvas, rows, metric, thresholds) {
     const [good, poor] = thresholds[metric];
-    const colour = (v) => (v < good ? css('--good') : v < poor ? css('--ni') : css('--poor'));
-    const capped = rows.length && rows[rows.length - 1];
-    return new Chart(canvas, {
+    const rating = (v) => (v < good ? 'good' : v < poor ? 'ni' : 'poor');
+    const labels = rows.map((r, i) => fmt(metric, r.bucket) + (i === rows.length - 1 ? '+' : ''));
+    const chart = new Chart(canvas, {
       type: 'bar',
-      data: { labels: rows.map((r, i) => fmt(metric, r.bucket) + (i === rows.length - 1 && capped ? '+' : '')),
-        datasets: [{ data: rows.map((r) => r.n), backgroundColor: rows.map((r) => colour(r.bucket)), barPercentage: 1, categoryPercentage: .92 }] },
-      options: { maintainAspectRatio: false, animation: false, plugins: { legend: { display: false },
+      data: { labels, datasets: [{ label: 'Page views', data: rows.map((r) => r.n), backgroundColor: rows.map((r) => fill(rating(r.bucket))), barPercentage: 1, categoryPercentage: .92 }] },
+      options: { maintainAspectRatio: false, animation: false, tableHead: 'From', plugins: { legend: { display: false },
           tooltip: { callbacks: { label: (c) => c.raw.toLocaleString() + ' page views' } } },
         scales: { x: { grid: { display: false }, ticks: { color: css('--muted'), maxRotation: 0, autoSkipPadding: 8 } },
           y: { grid: { color: css('--line') }, ticks: { color: css('--muted') } } } },
     });
+    tools(chart, labels, canvas.dataset.title);
+    return chart;
+  }
+
+  /** Average milliseconds per phase over time (LCP parts, INP phases), stacked. */
+  function parts(canvas, rows, keys, names, colours, deploys) {
+    const labels = rows.map((r) => String(r.t).slice(0, 16));
+    const chart = new Chart(canvas, {
+      type: 'bar',
+      data: { labels: labels.map(shortLabel), datasets: keys.map((k, i) => ({
+        label: names[i], tableLabel: names[i] + ' (ms)', data: rows.map((r) => r[k] ?? null), backgroundColor: colours[i], stack: 's', maxBarThickness: 28,
+        borderColor: css('--panel'), borderWidth: { top: 1 } })) },
+      options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, ...drill(labels),
+        plugins: { legend: { position: 'bottom', labels: { color: css('--muted'), boxWidth: 10 } },
+          tooltip: { callbacks: { title: (items) => labels[items[0].dataIndex], label: (c) => `${c.dataset.label}: ${c.raw == null ? '–' : Math.round(c.raw) + ' ms'}`,
+            footer: (items) => 'Total ' + Math.round(items.reduce((s, c) => s + (c.raw || 0), 0)) + ' ms' } } },
+        scales: { x: { stacked: true, ...baseX() },
+          y: { stacked: true, beginAtZero: true, grid: { color: css('--line') }, ticks: { color: css('--muted'), callback: (v) => fmt('ms', v) } } } },
+      plugins: [deployPlugin(labels, deploys || [])],
+    });
+    tools(chart, labels, canvas.dataset.title);
+    return chart;
+  }
+
+  /** Lab score per test run: Lighthouse solid, Google PSI dashed, with releases. */
+  function labHistory(canvas, rows, deploys) {
+    const labels = rows.map((r) => String(r.t).slice(0, 16));
+    const line = (key, label, colour, dash) => ({ type: 'line', label, data: rows.map((r) => r[key]), borderColor: colour, backgroundColor: colour,
+      borderWidth: 2, borderDash: dash, pointRadius: 2.5, pointHoverRadius: 4, spanGaps: true, tension: .25 });
+    const datasets = [line('lab', 'Lighthouse score', css('--accent'), [])];
+    if (rows.some((r) => r.psi != null)) datasets.push(line('psi', 'Google PSI score', css('--s-inp'), [6, 4]));
+    const chart = new Chart(canvas, {
+      data: { labels: labels.map((l) => l.slice(5)), datasets },
+      options: { maintainAspectRatio: false, animation: false, interaction: { mode: 'index', intersect: false }, tableHead: 'Run (UTC)',
+        plugins: { legend: { position: 'bottom', labels: { color: css('--muted'), boxWidth: 18, boxHeight: 2 } },
+          tooltip: { callbacks: { title: (items) => labels[items[0].dataIndex] + ' UTC' } } },
+        scales: { x: baseX(), y: { min: 0, max: 100, ticks: { color: css('--muted'), stepSize: 25 }, grid: { color: css('--line') } } } },
+      plugins: [deployPlugin(labels, deploys || [])],
+    });
+    tools(chart, labels, canvas.dataset.title);
+    return chart;
   }
 
   function copy(btn, id) {
@@ -333,10 +523,10 @@ window.pw = (() => {
     navigator.clipboard.writeText(text).then(() => { btn.textContent = 'Copied'; setTimeout(() => (btn.textContent = 'Copy'), 1800); });
   }
 
-  return { trend, goodShare, histogram, copy, fmt };
+  return { trend, goodShare, histogram, parts, labHistory, copy, fmt, css };
 })();
 document.addEventListener('click', (e) => {
-  const row = e.target.closest('tr[data-href]');
+  const row = e.target.closest('[data-href]');
   if (row && !e.target.closest('a,button')) location.href = row.dataset.href;
 });
 </script>

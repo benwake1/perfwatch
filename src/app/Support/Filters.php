@@ -41,6 +41,11 @@ class Filters
 
     public int $hours = 168;
 
+    /** A custom window picked by clicking a chart point (Unix seconds, UTC); null for a preset range. */
+    public ?int $from = null;
+
+    public ?int $to = null;
+
     /** @var array<string,string> active filters, query key => value */
     public array $active = [];
 
@@ -55,6 +60,15 @@ class Filters
         $f->range = array_key_exists($range, self::RANGES) ? $range : self::DEFAULT_RANGE;
         $f->hours = self::RANGES[$f->range][0];
 
+        // A drill-down window: ?from=2026-11-18T14:00&to=2026-11-18T15:00 (UTC), at most 90 days, not in the future.
+        $from = strtotime((string) $request->query('from', '').' UTC');
+        $to = strtotime((string) $request->query('to', '').' UTC');
+        if ($from && $to && $to > $from && $from < time() && $to - $from <= 90 * 86400) {
+            $f->from = $from;
+            $f->to = min($to, time() + 60);
+            $f->hours = max(1, (int) ceil(($f->to - $f->from) / 3600));
+        }
+
         foreach (array_keys(self::DIMENSIONS) as $key) {
             $value = $request->query($key);
             if (is_string($value) && $value !== '') {
@@ -68,12 +82,32 @@ class Filters
     /** WHERE clause for the current period. */
     public function where(): string
     {
-        return 'site_id = {site:UInt32} AND started_at >= now() - INTERVAL {hours:UInt32} HOUR'.$this->dimensionSql();
+        return $this->periodWhere().$this->dimensionSql();
+    }
+
+    /** Site and time period only, without the dimension filters. */
+    public function periodWhere(): string
+    {
+        if ($this->from !== null) {
+            return 'site_id = {site:UInt32} AND started_at >= {from:DateTime} AND started_at < {to:DateTime}';
+        }
+
+        return 'site_id = {site:UInt32} AND started_at >= now() - INTERVAL {hours:UInt32} HOUR';
+    }
+
+    /** True when a custom window is active rather than a preset range. */
+    public function isWindow(): bool
+    {
+        return $this->from !== null;
     }
 
     /** WHERE clause for the period of equal length just before the current one. */
     public function previousWhere(): string
     {
+        if ($this->from !== null) {
+            return 'site_id = {site:UInt32} AND started_at >= {pfrom:DateTime} AND started_at < {from:DateTime}'.$this->dimensionSql();
+        }
+
         return 'site_id = {site:UInt32}'
             .' AND started_at >= now() - INTERVAL {hours2:UInt32} HOUR'
             .' AND started_at < now() - INTERVAL {hours:UInt32} HOUR'
@@ -94,6 +128,10 @@ class Filters
     public function params(int $siteId): array
     {
         $params = ['site' => $siteId, 'hours' => $this->hours, 'hours2' => $this->hours * 2];
+        if ($this->from !== null) {
+            $params += ['from' => gmdate('Y-m-d H:i:s', $this->from), 'to' => gmdate('Y-m-d H:i:s', $this->to),
+                'pfrom' => gmdate('Y-m-d H:i:s', 2 * $this->from - $this->to)];
+        }
         foreach ($this->active as $key => $value) {
             $params["f_$key"] = $value;
         }
@@ -105,6 +143,13 @@ class Filters
     public function query(array $changes = []): array
     {
         $q = ['range' => $this->range] + $this->active;
+        if ($this->from !== null) {
+            $q += ['from' => gmdate('Y-m-d\\TH:i', $this->from), 'to' => gmdate('Y-m-d\\TH:i', $this->to)];
+        }
+        // Picking a preset range leaves the window.
+        if (array_key_exists('range', $changes)) {
+            unset($q['from'], $q['to']);
+        }
         foreach ($changes as $k => $v) {
             if ($v === null || $v === '') {
                 unset($q[$k]);
@@ -130,7 +175,27 @@ class Filters
     /** "Last 6 hours" etc. */
     public function rangeLabel(): string
     {
+        if ($this->from !== null) {
+            $sameDay = gmdate('Y-m-d', $this->from) === gmdate('Y-m-d', $this->to - 1);
+
+            $end = $sameDay ? gmdate('H:i', $this->to) : gmdate('j M H:i', $this->to);
+
+            // A window ending at midnight reads "to 24:00" on the same day, not "to 00:00".
+            return gmdate('j M H:i', $this->from).' to '.($sameDay && $end === '00:00' ? '24:00' : $end).' UTC';
+        }
+
         return self::RANGES[$this->range][1];
+    }
+
+    /** Start and end of the period shown, as Unix seconds. */
+    public function start(): int
+    {
+        return $this->from ?? time() - $this->hours * 3600;
+    }
+
+    public function end(): int
+    {
+        return $this->to ?? time();
     }
 
     /** Chart bucket size in minutes: about 12-30 points for short ranges, hourly for a day, daily beyond. */
@@ -169,9 +234,9 @@ class Filters
     public function bucketLabels(): array
     {
         $step = $this->bucketMinutes() * 60;
-        $now = time();
+        $now = $this->end() - ($this->from !== null ? 1 : 0);
         $labels = [];
-        for ($t = $now - $this->hours * 3600; $t <= $now; $t += $step) {
+        for ($t = $this->start(); $t <= $now; $t += $step) {
             $labels[] = $this->bucketLabel((new \DateTimeImmutable)->setTimestamp($t));
         }
         $last = $this->bucketLabel((new \DateTimeImmutable)->setTimestamp($now));

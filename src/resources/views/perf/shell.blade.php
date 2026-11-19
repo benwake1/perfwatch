@@ -62,5 +62,7 @@
 
     @yield('page')
   </section>
+  {{-- Slot size of the time charts, so a click can zoom into one slot. --}}
+  <script>window.pwBucketMinutes = {{ (int) $f->bucketMinutes() }};</script>
 </div>
 @endsection

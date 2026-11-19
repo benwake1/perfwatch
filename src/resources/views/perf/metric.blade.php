@@ -24,7 +24,7 @@
       @endif
     </div>
     <div style="flex:1;min-width:260px">
-      <div class="bar" style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line)">
+      <div class="bar" role="img" aria-label="{{ round($g) }}% good, {{ round($ni) }}% needs improvement, {{ round($p) }}% poor" style="display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--line)">
         <span class="g" style="width:{{ $g }}%"></span><span class="n" style="width:{{ $ni }}%"></span><span class="p" style="width:{{ $p }}%"></span>
       </div>
       <div class="partlegend" style="margin-top:6px">
@@ -40,11 +40,13 @@
 <div class="grid2" style="margin-top:18px">
   <section class="panel" style="margin-top:0">
     <h2>Over time</h2>
-    <div class="chartbox"><canvas id="trend"></canvas></div>
+    <p class="sub" style="margin:0">Bars: share of views in each rating. Solid line: p75. Dashed line: p75 in the period before, for comparison.</p>
+    <div class="chartbox"><canvas id="trend" data-title="{{ $F::LABELS[$metric] }} over time" role="img" aria-label="{{ $F::LABELS[$metric] }} over time. Use the Table button for the numbers."></canvas></div>
   </section>
   <section class="panel" style="margin-top:0">
     <h2>Distribution</h2>
-    <div class="chartbox"><canvas id="hist"></canvas></div>
+    <p class="sub" style="margin:0">How many page views fall at each value. Plain bars are good, striped need improvement, cross-hatched are poor.</p>
+    <div class="chartbox"><canvas id="hist" data-title="{{ $F::LABELS[$metric] }} distribution" role="img" aria-label="Distribution of {{ $F::LABELS[$metric] }}. Use the Table button for the numbers."></canvas></div>
   </section>
 </div>
 
@@ -68,6 +70,11 @@
       </div>
     @endforeach
     <div class="partlegend">@foreach (array_values($all) as $i => $label)<span><i class="c{{ $i + 1 }}"></i>{{ $label }}</span>@endforeach</div>
+    @if (count(array_filter($partsTrend, fn ($r) => $r['n'])) > 1)
+      <h3 style="font-size:13px;margin:18px 0 0">Over time</h3>
+      <p class="sub" style="margin:0">Average of each phase per slot. After a release, the part that grew is where to look.</p>
+      <div class="chartbox short"><canvas id="partstrend" data-title="LCP parts over time" role="img" aria-label="Average LCP parts over time. Use the Table button for the numbers."></canvas></div>
+    @endif
   </section>
 
   <div class="grid2" style="margin-top:18px">
@@ -117,6 +124,10 @@
       @endforeach
     </div>
     <div class="partlegend">@foreach (array_values($all) as $i => $label)<span><i class="c{{ $i + 1 }}"></i>{{ $label }}</span>@endforeach</div>
+    @if (count(array_filter($partsTrend, fn ($r) => $r['n'])) > 1)
+      <h3 style="font-size:13px;margin:18px 0 0">Over time, all interactions</h3>
+      <div class="chartbox short"><canvas id="partstrend" data-title="INP phases over time" role="img" aria-label="Average INP phases over time. Use the Table button for the numbers."></canvas></div>
+    @endif
   </section>
 
   <section class="panel">
@@ -168,7 +179,7 @@
 <h2 style="margin:26px 0 12px">Breakdowns</h2>
 <div class="splits">
   @foreach ($splits as $column => $split)
-    @include('perf.partials.split', ['column' => $column, 'label' => $split['label'], 'rows' => $split['rows']])
+    @include('perf.partials.split', ['column' => $column, 'label' => $split['label'], 'rows' => $split['rows'], 'sparks' => $split['sparks']])
   @endforeach
 </div>
 @endsection
@@ -180,7 +191,17 @@
   const rows = {{ \Illuminate\Support\Js::from($trend) }};
   const thresholds = {{ \Illuminate\Support\Js::from($thresholds) }};
   const deploys = {{ \Illuminate\Support\Js::from($deploys->map(fn ($d) => ['t' => $f->bucketLabel($d->deployed_at), 'release' => $d->release])) }};
-  if (rows.length) pw.trend(document.getElementById('trend'), rows, metric, thresholds, deploys);
+  const prev = {{ \Illuminate\Support\Js::from($previousTrend) }};
+  if (rows.length) pw.trend(document.getElementById('trend'), rows, metric, thresholds, deploys, prev.length ? prev : null);
+  const partsTrend = {{ \Illuminate\Support\Js::from($partsTrend ?? []) }};
+  const partsCanvas = document.getElementById('partstrend');
+  if (partsCanvas) {
+    const c = (v) => pw.css(v) || v;
+    if (metric === 'lcp') pw.parts(partsCanvas, partsTrend, ['ttfb', 'load_delay', 'load_time', 'render_delay'],
+      ['Time to first byte', 'Resource load delay', 'Resource load time', 'Element render delay'], ['#6f6f69', c('--accent'), '#8b74d6', '#d08a2c'], deploys);
+    else pw.parts(partsCanvas, partsTrend, ['input_delay', 'processing', 'presentation'],
+      ['Input delay', 'Processing', 'Presentation delay'], ['#6f6f69', c('--accent'), '#8b74d6'], deploys);
+  }
   const hist = {{ \Illuminate\Support\Js::from($histogram) }};
   // A distribution of a handful of views is noise; say so instead of drawing one bar.
   const histTotal = hist.reduce((s, r) => s + Number(r.n), 0);

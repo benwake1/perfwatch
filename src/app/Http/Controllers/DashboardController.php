@@ -49,6 +49,8 @@ class DashboardController extends Controller
             'summary' => $summary,
             'previous' => $previous,
             'trend' => $m->trend(),
+            'previousTrend' => $m->previousTrend(),
+            'heatmap' => $m->heatmap(),
             'pageTypes' => $m->pageTypes(),
             'insights' => Insights::build($summary, $previous, $m->pageTypes(30), $m->scriptHosts(5), $f, $m->cacheSplit()),
         ]);
@@ -66,7 +68,8 @@ class DashboardController extends Controller
         }
         $columns['cacheable'] = 'Full-page cache';
         foreach ($columns as $column => $label) {
-            $splits[$column] = ['label' => $label, 'rows' => $m->byColumn($metric, $column, 10)];
+            $rows = $m->byColumn($metric, $column, 10);
+            $splits[$column] = ['label' => $label, 'rows' => $rows, 'sparks' => $rows ? $m->byColumnTrend($metric, $column, array_column($rows, 'value')) : []];
         }
         // Only sites that send <meta name="page-cacheable"> (e.g. Magento with the PerfWatch module) get this split.
         if (! array_filter($splits['cacheable']['rows'], fn ($r) => $r['value'] !== '(not set)')) {
@@ -74,8 +77,8 @@ class DashboardController extends Controller
         }
 
         $data = match ($metric) {
-            'lcp' => ['parts' => $m->lcpParts(), 'elements' => $m->lcpElements(), 'resources' => $m->lcpResources()],
-            'inp' => ['parts' => $m->inpPhases(), 'elements' => $m->inpElements(), 'scripts' => $m->scriptHosts(10)],
+            'lcp' => ['parts' => $m->lcpParts(), 'partsTrend' => $m->lcpPartsTrend(), 'elements' => $m->lcpElements(), 'resources' => $m->lcpResources()],
+            'inp' => ['parts' => $m->inpPhases(), 'partsTrend' => $m->inpPhasesTrend(), 'elements' => $m->inpElements(), 'scripts' => $m->scriptHosts(10)],
             'cls' => ['elements' => $m->clsElements()],
             default => [],
         };
@@ -85,6 +88,7 @@ class DashboardController extends Controller
             'summary' => $m->summary(),
             'previous' => $m->previousSummary(),
             'trend' => $m->trend(),
+            'previousTrend' => $m->previousTrend(),
             'histogram' => $m->histogram($metric),
             'splits' => $splits,
         ]);
@@ -108,7 +112,13 @@ class DashboardController extends Controller
     {
         [, $m, $common] = $this->setup($request, $site, 'lab');
 
-        return view('perf.lab', $common + ['lab' => $m->labVsField()]);
+        return view('perf.lab', $common + [
+            'lab' => $m->labVsField(),
+            'scores' => $m->labScores(90),
+            // Releases over the whole history shown, not just the dashboard range.
+            'labDeploys' => $site->deploys()->where('deployed_at', '>=', now()->subDays(90))->orderBy('deployed_at')->get(['release', 'deployed_at'])
+                ->map(fn ($d) => ['t' => $d->deployed_at->utc()->format('Y-m-d H:i'), 'release' => $d->release]),
+        ]);
     }
 
     public function crux(Request $request, Site $site)
@@ -151,7 +161,7 @@ class DashboardController extends Controller
         $m = new Metrics(ClickHouse::make(), $site, $f);
 
         $deploys = $site->deploys()
-            ->where('deployed_at', '>=', now()->subHours($f->hours))
+            ->whereBetween('deployed_at', [now()->setTimestamp($f->start()), now()->setTimestamp($f->end())])
             ->orderBy('deployed_at')
             ->get(['release', 'note', 'deployed_at']);
 

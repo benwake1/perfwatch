@@ -77,22 +77,81 @@ class Metrics
             GROUP BY t ORDER BY t
         ", $this->p);
 
+        return $rows ? $this->fill($rows) : [];
+    }
+
+    /**
+     * The same slots for the period just before, shifted forward so slot i of
+     * both lines up. Each row's 'pt' is the real time of that earlier slot.
+     */
+    public function previousTrend(): array
+    {
+        $shift = $this->f->end() - $this->f->start();
+        $bucket = $this->f->bucketSql("(started_at + INTERVAL $shift SECOND)");
+
+        $rows = $this->ch->select("
+            SELECT $bucket AS t, count() AS views, {$this->ratingColumns()}
+            FROM perf.pageviews FINAL WHERE {$this->f->previousWhere()}
+            GROUP BY t ORDER BY t
+        ", $this->p);
         if (! $rows) {
             return [];
         }
 
-        // One row per slot across the whole range, empty ones included, so the
-        // x-axis is a real timeline and release markers sit at their real time.
+        $filled = $this->fill($rows);
+        foreach ($filled as &$r) {
+            $len = strlen($r['t']) > 10 ? 16 : 10;
+            $r['pt'] = substr(gmdate('Y-m-d H:i', strtotime($r['t'].' UTC') - $shift), 0, $len);
+        }
+
+        return $filled;
+    }
+
+    /**
+     * One row per slot across the whole range, empty ones included, so the
+     * x-axis is a real timeline and release markers sit at their real time.
+     */
+    private function fill(array $rows, array $empty = ['views' => 0]): array
+    {
         $byLabel = [];
         foreach ($rows as $r) {
             $byLabel[substr((string) $r['t'], 0, 16)] = $r;
         }
         $filled = [];
         foreach ($this->f->bucketLabels() as $label) {
-            $filled[] = $byLabel[$label] ?? ['t' => $label, 'views' => 0];
+            $filled[] = $byLabel[$label] ?? ['t' => $label] + $empty;
         }
 
         return $filled;
+    }
+
+    /** Average LCP parts per slot, for the parts-over-time chart. */
+    public function lcpPartsTrend(): array
+    {
+        $rows = $this->ch->select("
+            SELECT {$this->f->bucketSql()} AS t, count() AS n,
+                round(avg(lcp_ttfb)) AS ttfb, round(avg(lcp_load_delay)) AS load_delay,
+                round(avg(lcp_load_time)) AS load_time, round(avg(lcp_render_delay)) AS render_delay
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND lcp IS NOT NULL AND lcp_ttfb IS NOT NULL
+            GROUP BY t ORDER BY t
+        ", $this->p);
+
+        return $rows ? $this->fill($rows, ['n' => 0]) : [];
+    }
+
+    /** Average INP phases per slot. */
+    public function inpPhasesTrend(): array
+    {
+        $rows = $this->ch->select("
+            SELECT {$this->f->bucketSql()} AS t, count() AS n,
+                round(avg(inp_input_delay)) AS input_delay, round(avg(inp_processing)) AS processing, round(avg(inp_presentation)) AS presentation
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND inp IS NOT NULL
+            GROUP BY t ORDER BY t
+        ", $this->p);
+
+        return $rows ? $this->fill($rows, ['n' => 0]) : [];
     }
 
     // ----- Breakdowns ---------------------------------------------------
@@ -111,6 +170,51 @@ class Metrics
             FROM perf.pageviews FINAL
             WHERE {$this->f->where()} AND $metric IS NOT NULL
             GROUP BY value ORDER BY views DESC LIMIT $limit
+        ", $this->p);
+    }
+
+    /**
+     * p75 per slot for each value of a breakdown, for the sparklines next to
+     * each row. Returns value => list of p75s (null where there were no views).
+     */
+    public function byColumnTrend(string $metric, string $column, array $values): array
+    {
+        $metric = self::check($metric);
+        $values = array_values(array_filter($values, fn ($v) => $v !== '(not set)'));
+        if (! $values || ! in_array($column, ['template', 'device', 'browser', 'country', 'connection', 'nav_type', 'path', 'release', 'inp_type', 'inp_load_state', 'cacheable'], true)) {
+            return [];
+        }
+
+        $rows = $this->ch->select("
+            SELECT $column AS value, {$this->f->bucketSql()} AS t, quantileTDigest(0.75)($metric) AS p75
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND $metric IS NOT NULL AND $column IN {spark_values:Array(String)}
+            GROUP BY value, t
+        ", $this->p + ['spark_values' => $values]);
+
+        $byValue = [];
+        foreach ($rows as $r) {
+            $byValue[$r['value']][substr((string) $r['t'], 0, 16)] = $r['p75'];
+        }
+        $labels = $this->f->bucketLabels();
+        $out = [];
+        foreach ($byValue as $value => $points) {
+            $out[$value] = array_map(fn ($l) => $points[$l] ?? null, $labels);
+        }
+
+        return $out;
+    }
+
+    /** Core Web Vitals for each page type on each device, for the overview heatmap. */
+    public function heatmap(int $types = 10): array
+    {
+        return $this->ch->select("
+            SELECT template AS type, device, count() AS views, {$this->ratingColumns(self::CORE)}
+            FROM perf.pageviews FINAL
+            WHERE {$this->f->where()} AND template IN (
+                SELECT template FROM perf.pageviews FINAL WHERE {$this->f->where()} GROUP BY template ORDER BY count() DESC LIMIT $types
+            )
+            GROUP BY type, device
         ", $this->p);
     }
 
@@ -169,7 +273,7 @@ class Metrics
                    topK(40)(country) AS country, topK(10)(connection) AS conn, topK(10)(nav_type) AS nav,
                    topK(20)(release) AS release, topK(3)(cacheable) AS cache
             FROM perf.pageviews FINAL
-            WHERE site_id = {site:UInt32} AND started_at >= now() - INTERVAL {hours:UInt32} HOUR
+            WHERE {$this->f->periodWhere()}
         ", $this->p)[0] ?? [];
 
         return array_map(fn ($values) => array_values(array_filter((array) $values, fn ($v) => $v !== '')), $row);
@@ -352,7 +456,7 @@ class Metrics
                 quantileTDigest(0.75)(lcp) AS lcp, quantileTDigest(0.75)(cls) AS cls,
                 quantileTDigest(0.75)(inp) AS inp, quantileTDigest(0.75)(ttfb) AS ttfb
             FROM perf.pageviews FINAL
-            WHERE site_id = {site:UInt32} AND started_at >= now() - INTERVAL {hours:UInt32} HOUR
+            WHERE {$this->f->periodWhere()}
               AND path IN {paths:Array(String)}
             GROUP BY path, device
         ", $this->p + ['paths' => array_values(array_unique(array_column($lab, 'path')))]);
@@ -379,6 +483,30 @@ class Metrics
             WHERE site_id = {site:UInt32} AND url = {url:String} AND device = {device:String} AND source = 'local'
             ORDER BY run_at DESC LIMIT 60
         ", $this->p + ['url' => $url, 'device' => $device]);
+    }
+
+    /**
+     * Score per run for each lab URL and device, from both the lab worker and
+     * Google PSI, for the history chart: "url|device" => [{t, lab, psi}].
+     */
+    public function labScores(int $days = 90): array
+    {
+        $rows = $this->ch->select("
+            SELECT url, device, source, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS t, score
+            FROM perf.lab_runs
+            WHERE site_id = {site:UInt32} AND run_at >= now() - INTERVAL $days DAY AND error = '' AND score IS NOT NULL
+            ORDER BY run_at
+        ", $this->p);
+
+        $out = [];
+        foreach ($rows as $r) {
+            $key = $r['url'].'|'.$r['device'];
+            $col = $r['source'] === 'psi' ? 'psi' : 'lab';
+            $out[$key][$r['t']] ??= ['t' => $r['t'], 'lab' => null, 'psi' => null];
+            $out[$key][$r['t']][$col] = round($r['score']);
+        }
+
+        return array_map('array_values', $out);
     }
 
     /** Latest CrUX 28-day p75 for the origin, lab URLs and competitors. */

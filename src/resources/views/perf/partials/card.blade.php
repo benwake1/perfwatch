@@ -12,6 +12,6 @@
   @else
     <div class="delta" style="color:var(--muted)">{{ ! $n ? 'No data yet' : ($chg === null ? 'Not enough earlier data to compare' : 'No change vs previous period') }}</div>
   @endif
-  <div class="bar"><span class="g" style="width:{{ $g }}%"></span><span class="n" style="width:{{ $ni }}%"></span><span class="p" style="width:{{ $p }}%"></span></div>
+  <div class="bar" aria-hidden="true"><span class="g" style="width:{{ $g }}%"></span><span class="n" style="width:{{ $ni }}%"></span><span class="p" style="width:{{ $p }}%"></span></div>
   <div class="legend">{{ round($g) }}% good · {{ round($ni) }}% need improvement · {{ round($p) }}% poor</div>
 </a>

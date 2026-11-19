@@ -99,4 +99,35 @@ class Fmt
 
         return $b >= 1048576 ? number_format($b / 1048576, 1).' MB' : number_format($b / 1024).' KB';
     }
+
+    /**
+     * Tiny inline SVG line of p75 values over time, with the latest point
+     * coloured by its rating. Empty string when there are fewer than 2 points.
+     */
+    public static function sparkline(string $metric, array $values, int $w = 72, int $h = 20): string
+    {
+        $pts = array_filter($values, fn ($v) => $v !== null);
+        if (count($pts) < 2) {
+            return '';
+        }
+        $min = min($pts);
+        $max = max($pts);
+        $span = $max - $min ?: 1;
+        $n = max(1, count($values) - 1);
+        $xy = [];
+        foreach ($pts as $i => $v) {
+            // Higher value = worse = higher on the line, as in the charts.
+            $xy[] = [round(2 + ($w - 4) * $i / $n, 1), round($h - 3 - ($h - 6) * ($v - $min) / $span, 1)];
+        }
+        [$lx, $ly] = end($xy);
+        $last = end($pts);
+        $label = sprintf('p75 from %s to %s', self::value($metric, reset($pts)), self::value($metric, $last));
+
+        return sprintf(
+            '<svg class="spark" width="%d" height="%d" viewBox="0 0 %d %d" role="img" aria-label="%s"><title>%s</title><polyline points="%s"/><circle cx="%s" cy="%s" r="2.5" fill="var(--%s)"/></svg>',
+            $w, $h, $w, $h, e($label), e($label),
+            implode(' ', array_map(fn ($p) => $p[0].','.$p[1], $xy)),
+            $lx, $ly, ['good' => 'good', 'ni' => 'ni', 'poor' => 'poor'][self::rating($metric, $last)] ?? 'muted',
+        );
+    }
 }

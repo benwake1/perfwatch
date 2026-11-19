@@ -13,7 +13,7 @@
   <table id="pagetable">
     <thead><tr><th>Page</th><th>Page type</th><th class="num">Views</th>
       @foreach (['lcp', 'inp', 'cls', 'ttfb'] as $m)<th class="num">{{ $F::LABELS[$m] }}</th>@endforeach
-      <th class="num">Poor LCP</th></tr></thead>
+      <th>LCP rating split</th></tr></thead>
     <tbody>
     @foreach ($pages as $p)
       <tr class="click" data-href="{{ $f->url('site', [$site], ['path' => $p['path']]) }}" data-search="{{ strtolower($p['path'].' '.$p['template']) }}">
@@ -23,7 +23,8 @@
         @foreach (['lcp', 'inp', 'cls', 'ttfb'] as $m)
           <td class="num"><span class="pill {{ $F::rating($m, $p[$m]) }}">{{ $F::value($m, $p[$m]) }}</span></td>
         @endforeach
-        <td class="num">{{ $F::pct($p['lcp_poor'], $p['lcp_n']) }}</td>
+        @php [$g, $ni, $pp] = $F::split($p, 'lcp'); @endphp
+        <td style="white-space:nowrap">@include('perf.partials.ratingbar', ['p' => $pp]) <span class="hint">{{ $F::pct($p['lcp_poor'], $p['lcp_n']) }} poor</span></td>
       </tr>
     @endforeach
     </tbody>
