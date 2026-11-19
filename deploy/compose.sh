@@ -3,7 +3,7 @@
 # container, so a server behind its own nginx (plain docker-compose.yml) and
 # one using the production override (with Caddy) are both handled.
 compose_files=$(docker ps --filter label=com.docker.compose.project=perfwatch --filter label=com.docker.compose.service=app \
-  --format '{{index .Labels "com.docker.compose.project.config_files"}}' 2>/dev/null | head -1)
+  --format '{{.Label "com.docker.compose.project.config_files"}}' 2>/dev/null | head -1 || true)
 compose=(docker compose)
 if [ -n "$compose_files" ]; then
   IFS=',' read -r -a _files <<< "$compose_files"
