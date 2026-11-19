@@ -58,8 +58,16 @@
   .empty { color: var(--muted); padding: 14px 0; }
   .notice { background: var(--good-bg); border-radius: 8px; padding: 10px 14px; margin: 14px 0 18px; }
   .error { background: var(--poor-bg); border-radius: 8px; padding: 10px 14px; margin-top: 14px; }
-  button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; }
-  button:hover { border-color: var(--accent); }
+  /* Buttons (and links styled as one with .btn) are pills; .sm for row actions, .danger for removing things. */
+  button, .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; font: inherit; line-height: 1.25; padding: 6px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); cursor: pointer; white-space: nowrap; vertical-align: middle; }
+  button:hover, .btn:hover { border-color: var(--accent); text-decoration: none; }
+  button.sm, .btn.sm { padding: 3px 11px; font-size: 12px; font-weight: 600; }
+  .rowactions { display: flex; gap: 6px; justify-content: flex-end; align-items: center; flex-wrap: nowrap; }
+  fieldset.choice { border: 0; padding: 0; margin: 0; display: grid; gap: 6px; }
+  fieldset.choice legend { font-weight: 600; font-size: 13px; margin-bottom: 6px; padding: 0; }
+  [hidden] { display: none !important; }
+  button:disabled { opacity: .6; cursor: default; }
+  .rowactions form { margin: 0; display: inline-flex; }
   .metricbtns button.on { background: var(--ink); color: var(--panel); }
   pre.snippet { background: var(--bg); padding: 10px 12px; border-radius: 8px; overflow-x: auto; }
   .form { display: grid; gap: 14px; max-width: 640px; }
@@ -74,8 +82,8 @@
   .copyrow { display: flex; gap: 8px; align-items: flex-start; }
   .copyrow pre { flex: 1; margin: 0; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button.danger { color: var(--poor); border-color: var(--poor); }
-  button.link { border: 0; background: none; color: var(--poor); padding: 0; }
+  button.danger, .btn.danger { color: var(--poor); border-color: color-mix(in srgb, var(--poor) 40%, var(--line)); }
+  button.danger:hover, .btn.danger:hover { background: var(--poor-bg); border-color: var(--poor); }
   .nav { margin-left: auto; display: flex; gap: 18px; align-items: center; }
   .nav form { margin: 0; }
   button.plain { border: 0; background: none; padding: 0; color: var(--accent); }
@@ -142,10 +150,10 @@
   .stat { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-end; }
   .stat .big { font-size: 34px; font-weight: 700; line-height: 1.1; }
   .tabbar { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 6px 0 14px; flex-wrap: wrap; }
-  .tabbar button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; color: var(--muted); }
+  .tabbar button { display: inline-block; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; color: var(--muted); }
   .tabbar button.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
   .status { display: flex; gap: 12px; align-items: center; padding: 14px 16px; border-radius: 10px; }
-  .status.ok { background: var(--good-bg); } .status.wait { background: var(--ni-bg); }
+  .status.ok { background: var(--good-bg); } .status.wait { background: var(--ni-bg); } .status.bad { background: var(--poor-bg); }
   .pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--good); box-shadow: 0 0 0 0 var(--good); animation: pulse 1.6s infinite; }
   .status.wait .pulse { background: var(--ni); box-shadow: 0 0 0 0 var(--ni); }
   @keyframes pulse { 70% { box-shadow: 0 0 0 8px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }

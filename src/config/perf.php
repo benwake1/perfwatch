@@ -8,6 +8,9 @@ return [
         'password' => env('CLICKHOUSE_PASSWORD', ''),
     ],
 
+    // Where backups are written inside the containers (./backups on the server).
+    'backup_dir' => env('BACKUP_DIR', '/backups'),
+
     // Google CrUX API key (https://developer.chrome.com/docs/crux/guides/crux-api).
     'crux_key' => env('CRUX_API_KEY'),
 

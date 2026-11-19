@@ -21,3 +21,7 @@ Schedule::command('perf:psi --if-requested')->everyMinute()->withoutOverlapping(
 
 // Weekly summary email for people who turned it on (Monday morning, UTC).
 Schedule::command('perf:digest')->weeklyOn(1, '07:30')->withoutOverlapping();
+
+// Nightly backup (skipped if the server's own cron already made one), plus "Back up now".
+Schedule::command('perf:backup --if-stale')->dailyAt('03:47')->withoutOverlapping()->runInBackground();
+Schedule::command('perf:backup --if-requested')->everyMinute()->withoutOverlapping()->runInBackground();

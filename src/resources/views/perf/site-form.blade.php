@@ -106,9 +106,9 @@
           <td><strong>{{ $t->name }}</strong></td>
           <td><code>{{ $t->pattern }}</code></td>
           <td>{{ $t->owner ?: '–' }}</td>
-          <td class="num">
-            <form method="post" action="{{ route('template.destroy', [$site, $t]) }}">@csrf @method('DELETE')<button type="submit" class="link">Remove</button></form>
-          </td>
+          <td class="num"><div class="rowactions">
+            <form method="post" action="{{ route('template.destroy', [$site, $t]) }}">@csrf @method('DELETE')<button type="submit" class="sm danger">Remove</button></form>
+          </div></td>
         </tr>
       @endforeach
       </tbody>
@@ -137,7 +137,7 @@
           <td><strong>{{ $t['type'] === '*' ? 'Whole site' : $t['type'] }}</strong></td>
           <td>{{ $F::NAMES[$t['metric']] ?? $t['metric'] }}</td>
           <td class="num">{{ $F::value($t['metric'], $t['value']) }}</td>
-          <td class="num"><form method="post" action="{{ route('target.destroy', [$site, $i]) }}">@csrf @method('DELETE')<button type="submit" class="link">Remove</button></form></td>
+          <td class="num"><div class="rowactions"><form method="post" action="{{ route('target.destroy', [$site, $i]) }}">@csrf @method('DELETE')<button type="submit" class="sm danger">Remove</button></form></div></td>
         </tr>
       @endforeach
       </tbody>
@@ -180,7 +180,7 @@
           <td>{{ $l->created_at->format('j M Y') }}{{ $l->creator ? ' by '.$l->creator->name : '' }}</td>
           <td>@if (! $l->expires_at) Never @elseif ($l->isActive()) {{ $l->expires_at->format('j M Y') }} @else <span class="hint">Expired</span> @endif</td>
           <td>{{ $l->last_used_at ? $l->last_used_at->diffForHumans() : 'Not yet' }}</td>
-          <td class="num"><form method="post" action="{{ route('share.destroy', [$site, $l]) }}" onsubmit="return confirm('Turn off this link? Anyone using it loses access.')">@csrf @method('DELETE')<button type="submit" class="link">Turn off</button></form></td>
+          <td class="num"><div class="rowactions"><form method="post" action="{{ route('share.destroy', [$site, $l]) }}" onsubmit="return confirm('Turn off this link? Anyone using it loses access.')">@csrf @method('DELETE')<button type="submit" class="sm danger">Turn off</button></form></div></td>
         </tr>
       @endforeach
       </tbody>

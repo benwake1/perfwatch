@@ -29,6 +29,9 @@ class AppServiceProvider extends ServiceProvider
             ]]);
         }
 
+        // SMTP settings saved from the Settings page win over MAIL_* in .env.
+        \App\Support\MailSettings::apply();
+
         // Admins manage sites and users; viewers see dashboards and can run lab tests.
         Gate::define('admin', fn (User $user) => $user->isAdmin());
     }

@@ -4,12 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\Setting;
 use App\Models\Site;
+use App\Support\Backup;
 use App\Support\Crux;
+use App\Support\MailSettings;
 use App\Support\Psi;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-/** App-wide settings (admins only): the default CrUX API key. */
+/** App-wide settings (admins only): the default CrUX API key, backups and outgoing email. */
 class SettingsController extends Controller
 {
     public function show()
@@ -20,6 +24,13 @@ class SettingsController extends Controller
             'cruxSource' => Crux::globalSource(),
             'cruxMasked' => Crux::mask($key),
             'sites' => Site::orderBy('name')->get(),
+            'backup' => Backup::settings(),
+            'backupLast' => Backup::last(),
+            'backupLocal' => Backup::local(),
+            'backupRequested' => Backup::isRequested(),
+            'backupWhere' => Backup::describe(),
+            'mail' => MailSettings::all(),
+            'mailEnv' => ! MailSettings::saved() && ! in_array(config('mail.default'), ['log', 'array', null], true),
         ]);
     }
 
@@ -68,5 +79,95 @@ class SettingsController extends Controller
         Crux::requestPull($siteId);
 
         return back()->with('status', 'CrUX pull queued. Results show on the Google CrUX page within a few minutes.');
+    }
+
+    public function updateBackup(Request $request)
+    {
+        $data = $request->validate([
+            'dest' => ['nullable', Rule::in(['', 's3', 'drive'])],
+            'keep' => ['required', 'integer', 'min:1', 'max:60'],
+            'provider' => ['nullable', Rule::in(['Cloudflare', 'AWS', 'Other'])],
+            'endpoint' => ['nullable', 'url:https', 'max:255'],
+            'region' => ['nullable', 'string', 'max:50'],
+            'bucket' => ['nullable', 'required_if:dest,s3', 'string', 'max:100', 'regex:/^[a-z0-9][a-z0-9.\-]+$/'],
+            'path' => ['nullable', 'string', 'max:200', 'regex:/^[\w\-\/. ]*$/'],
+            'key' => ['nullable', 'required_if:dest,s3', 'string', 'max:200'],
+            'secret' => ['nullable', 'string', 'max:200'],
+            'drive_token' => ['nullable', 'string', 'max:5000'],
+            'drive_folder' => ['nullable', 'string', 'max:200', 'regex:/^[\w\-\/. ]*$/'],
+        ], [
+            'bucket.regex' => 'Bucket names use lower-case letters, numbers, dots and dashes.',
+            'endpoint.url' => 'The endpoint must be an https:// address.',
+        ]);
+        $data['dest'] ??= '';
+        if ($data['dest'] === 's3' && ($data['provider'] ?? '') !== 'AWS' && empty($data['endpoint'])) {
+            return back()->withInput()->withErrors(['endpoint' => 'Add the endpoint, e.g. https://<account id>.r2.cloudflarestorage.com']);
+        }
+        if (! empty($data['drive_token']) && ! is_array(json_decode($data['drive_token'], true))) {
+            return back()->withInput()->withErrors(['drive_token' => 'Paste the whole token rclone printed, from { to }.']);
+        }
+
+        // Check the new details before saving them, so a typo never silently stops off-server copies.
+        $candidate = Backup::settings();
+        foreach ($data as $k => $v) {
+            if (! (in_array($k, ['secret', 'drive_token'], true) && ($v ?? '') === '')) {
+                $candidate[$k] = (string) ($v ?? '');
+            }
+        }
+        if ($data['dest'] !== '') {
+            if (! Backup::remote($candidate)) {
+                return back()->withInput()->withErrors(['dest' => $data['dest'] === 's3' ? 'Add the bucket, access key ID and secret.' : 'Paste the Google Drive token.']);
+            }
+            if ($error = Backup::check($candidate)) {
+                return back()->withInput()->withErrors(['dest' => "Couldn't write to ".Backup::describe($candidate).": $error"]);
+            }
+        }
+
+        Backup::save($candidate);
+
+        return back()->with('status', $data['dest'] === ''
+            ? 'Saved. Backups stay on this server only.'
+            : 'Saved and checked: PerfWatch could write to '.Backup::describe().'. Each nightly backup is copied there.');
+    }
+
+    public function runBackup()
+    {
+        Backup::requestRun();
+
+        return back()->with('status', 'Backup started. It takes a minute or so; refresh this page to see the result.');
+    }
+
+    public function updateMail(Request $request)
+    {
+        if ($request->boolean('remove')) {
+            MailSettings::clear();
+
+            return back()->with('status', 'Email settings removed.');
+        }
+        $data = $request->validate([
+            'host' => ['required', 'string', 'max:255', 'regex:/^[a-z0-9.\-]+$/i'],
+            'port' => ['nullable', 'integer', 'between:1,65535'],
+            'encryption' => ['required', Rule::in(['tls', 'ssl', 'none'])],
+            'username' => ['nullable', 'string', 'max:255'],
+            'password' => ['nullable', 'string', 'max:255'],
+            'from_address' => ['required', 'email', 'max:255'],
+            'from_name' => ['nullable', 'string', 'max:100'],
+        ]);
+        MailSettings::save($data);
+
+        return back()->with('status', 'Email settings saved. Send yourself a test to check them.');
+    }
+
+    public function testMail(Request $request)
+    {
+        MailSettings::apply();
+        try {
+            Mail::raw("This is a test from PerfWatch. If you can read it, email is working and the weekly summary can go out.\n\n".url('/'),
+                fn ($m) => $m->to($request->user()->email)->subject('PerfWatch test email'));
+        } catch (\Throwable $e) {
+            return back()->withErrors(['mail' => 'Sending failed: '.mb_substr($e->getMessage(), 0, 300)]);
+        }
+
+        return back()->with('status', 'Test email sent to '.$request->user()->email.'. Check the inbox (and spam).');
     }
 }

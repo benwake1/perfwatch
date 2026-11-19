@@ -7,6 +7,9 @@ x-app: &app
   image: perfwatch-app:latest
   env_file: .env
   restart: unless-stopped
+  # Backups are written here, so they're on the server's disk, not in a container.
+  volumes:
+    - ./backups:/backups
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }

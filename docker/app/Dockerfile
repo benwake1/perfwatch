@@ -12,11 +12,16 @@ RUN npm run build
 # 2. Laravel skeleton + our code on top.
 FROM dunglas/frankenphp:1-php8.3-bookworm AS app
 
+# pg_dump matching the Postgres 17 server (from the PostgreSQL apt repository), for backups.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git unzip \
+    && apt-get install -y --no-install-recommends git unzip postgresql-common ca-certificates \
+    && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
+    && apt-get install -y --no-install-recommends postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/* \
     && install-php-extensions pdo_pgsql redis pcntl intl zip opcache
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+# rclone copies backups to S3-compatible storage or Google Drive.
+COPY --from=rclone/rclone:1.68.2 /usr/local/bin/rclone /usr/local/bin/rclone
 ENV COMPOSER_ALLOW_SUPERUSER=1
 
 # The FrankenPHP base image ships a placeholder /app/public/index.php, and

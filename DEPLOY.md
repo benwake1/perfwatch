@@ -62,23 +62,18 @@ Data lives in Docker volumes and is kept.
 
 ## Backups
 
+The scheduler container backs up Postgres (sites, users, settings) and ClickHouse (all performance data) every night into `backups/<timestamp>/` on the server, keeping the last 7. No cron needed. **Settings → Backups** shows the last result and has a **Back up now** button. From the command line:
+
 ```bash
-./deploy/backup.sh     # writes backups/<timestamp>/ and keeps the last 7
+./deploy/backup.sh     # same thing, now
 ```
 
-To run it nightly, add it to cron:
+**Off-server copy.** A backup on the same disk doesn't survive losing the server. Under **Settings → Backups**, pick where each backup is copied:
 
-```
-17 3 * * * cd /opt/perfwatch && mkdir -p backups && ./deploy/backup.sh >> backups/backup.log 2>&1
-```
+- **S3-compatible storage**: Cloudflare R2, Backblaze B2, Amazon S3, Wasabi and so on. Create a bucket and an access key limited to it, then enter the endpoint, bucket and key. R2 has 10 GB free.
+- **Google Drive**: run `rclone authorize drive` on your own computer, sign in, and paste the token it prints.
 
-**Off-server copy.** A backup on the same disk doesn't survive losing the server. Set `BACKUP_REMOTE` in the server's `.env` to an rsync-over-SSH destination and every run mirrors `backups/` there:
-
-```
-BACKUP_REMOTE=backup@nas.example.com:/srv/backups/perfwatch/
-```
-
-The server's SSH key (`/root/.ssh/id_ed25519.pub`; create it with `ssh-keygen -t ed25519` if missing) must be allowed on that machine. Run `./deploy/backup.sh` once by hand to accept the host key and check it works. If the copy fails, the script exits with an error, which shows in `backups/backup.log`.
+Saving writes a test file first, so a typo shows straight away. A failed copy shows on the Settings page.
 
 **Restore**, with the stack running:
 
@@ -95,19 +90,7 @@ done
 
 ## Weekly email
 
-People can turn on a Monday summary email from their **Account** page. It needs an SMTP provider in the server's `.env`:
-
-```
-MAIL_MAILER=smtp
-MAIL_HOST=smtp.postmarkapp.com
-MAIL_PORT=587
-MAIL_USERNAME=...
-MAIL_PASSWORD=...
-MAIL_FROM_ADDRESS="perfwatch@yourcompany.com"
-MAIL_FROM_NAME="PerfWatch"
-```
-
-Then `docker compose up -d app scheduler` (with the same `-f` files you use). The Account page has a preview, and `php artisan perf:digest --user=you@yourcompany.com` sends one now.
+People can turn on a Monday summary email from their **Account** page. Set up the SMTP server under **Settings → Email** (Postmark, Mailgun, Amazon SES, Microsoft 365 and so on) and send yourself a test from there. `MAIL_*` values in `.env` work too; the Settings page wins when both are set.
 
 ## Already running a web server on 80/443?
 

@@ -31,7 +31,7 @@
         <td class="num">
           @unless ($u->is(auth()->user()))
             <form method="post" action="{{ route('user.destroy', $u) }}" onsubmit="return confirm('Remove {{ addslashes($u->name) }}?')">
-              @csrf @method('DELETE')<button type="submit" class="link">Remove</button>
+              @csrf @method('DELETE')<button type="submit" class="sm danger">Remove</button>
             </form>
           @endunless
         </td>

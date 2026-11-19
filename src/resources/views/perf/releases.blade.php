@@ -47,14 +47,14 @@
         @else
           <td class="num hint" colspan="4">Older than the latest 25: open it to compare</td>
         @endif
-        <td class="num" style="white-space:nowrap">
-          <a href="{{ $f->url('site.release', [$site, $d]) }}">Compare</a>
+        <td><div class="rowactions">
+          <a class="btn sm" href="{{ $f->url('site.release', [$site, $d]) }}">Compare</a>
           @auth
             @if (auth()->user()->isAdmin() || ($d->isNote() && $d->user_id === auth()->id()))
-              <form method="post" action="{{ route('release.destroy', [$site, $d]) }}" style="display:inline" onsubmit="return confirm('Remove this {{ $d->isNote() ? 'note' : 'release marker' }}?')">@csrf @method('DELETE')<button type="submit" class="link">Remove</button></form>
+              <form method="post" action="{{ route('release.destroy', [$site, $d]) }}" onsubmit="return confirm('Remove this {{ $d->isNote() ? 'note' : 'release marker' }}?')">@csrf @method('DELETE')<button type="submit" class="sm danger">Remove</button></form>
             @endif
           @endauth
-        </td>
+        </div></td>
       </tr>
     @endforeach
     </tbody>
