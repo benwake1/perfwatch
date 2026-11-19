@@ -49,7 +49,8 @@ else
 fi
 
 # Everything below runs on the server.
-"${ssh_cmd[@]}" bash -s -- "$dir" "$rollback" "$label" <<'REMOTE'
+# ssh joins its arguments into one command line, so quote them for the remote shell.
+"${ssh_cmd[@]}" bash -s -- "$(printf %q "$dir")" "$rollback" "$(printf %q "$label")" <<'REMOTE'
 set -euo pipefail
 dir="$1"; rollback="$2"; label="$3"
 cd "$dir"
