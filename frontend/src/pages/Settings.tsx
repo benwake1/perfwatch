@@ -1,0 +1,463 @@
+import { useForm, usePage } from "@inertiajs/react";
+import { CircleAlert, CircleCheck, CircleDashed, ExternalLink } from "lucide-react";
+import { PlainShell } from "@/layouts/PlainShell";
+import { AppLink } from "@/components/app-link";
+import { ErrorBox } from "@/components/flash";
+import { CheckField, Code, ConfirmAction, Field, Hint, NativeSelect, PostButton, Section } from "@/components/kit";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import type { SharedProps } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+type Backup = {
+  dest: "" | "s3" | "drive";
+  keep: number;
+  provider: string;
+  endpoint: string;
+  bucket: string;
+  path: string;
+  region: string;
+  key: string;
+  drive_folder: string;
+  hasSecret: boolean;
+  hasDriveToken: boolean;
+};
+type Mail = { host: string; port: number | string | null; encryption: string; username: string; from_address: string; from_name: string; hasPassword: boolean };
+
+type Props = {
+  cruxSource: "settings" | "env" | null;
+  cruxMasked: string | null;
+  sites: { id: number; name: string; source: string | null; masked: string | null; settingsUrl: string }[];
+  backup: Backup;
+  backupLast: { at: string; ago: string; ok: boolean; size: number; uploaded: string | null; error?: string } | null;
+  backupLocal: { count: number; size: number };
+  backupRequested: boolean;
+  mail: Mail;
+  mailEnv: boolean;
+  urls: { crux: string; cruxPull: string; backup: string; backupRun: string; mail: string; mailTest: string };
+};
+
+const kb = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+const ext = "inline-flex items-center gap-0.5 text-primary hover:underline";
+
+export default function Settings(props: Props) {
+  const { errors } = usePage<SharedProps>().props;
+  return (
+    <PlainShell
+      section="settings"
+      title="Settings"
+      intro={
+        <>
+          Settings that apply to every site:{" "}
+          <a className="text-primary hover:underline" href="#crux">
+            the Google CrUX key
+          </a>
+          ,{" "}
+          <a className="text-primary hover:underline" href="#backups">
+            backups
+          </a>{" "}
+          and{" "}
+          <a className="text-primary hover:underline" href="#email">
+            email
+          </a>
+          .
+        </>
+      }
+    >
+      <ErrorBox errors={[errors.mail, errors.backup, errors.crux]} />
+      <CruxKey {...props} />
+      <Backups {...props} />
+      <Email {...props} />
+      {props.sites.length > 0 && <SiteKeys {...props} />}
+    </PlainShell>
+  );
+}
+
+function CruxKey({ cruxSource, cruxMasked, urls }: Props) {
+  const form = useForm({ crux_key: "", crux_remove: false });
+  return (
+    <Section
+      id="crux"
+      title="Google CrUX API key"
+      description={
+        <>
+          CrUX is Google's field data from Chrome users, the data Search uses for Core Web Vitals. A key is free: create one in a Google Cloud project with the{" "}
+          <a className={ext} href="https://developer.chrome.com/docs/crux/guides/crux-api" target="_blank" rel="noopener">
+            Chrome UX Report API <ExternalLink className="size-3" />
+          </a>{" "}
+          enabled. Data is pulled once a day. Sites with Google PageSpeed Insights turned on use the same key, so it also needs the PageSpeed Insights API allowed. This is the
+          default for every site; to keep a client's usage in their own Google Cloud project, give that site its own key in its settings instead.
+        </>
+      }
+    >
+      <form
+        className="grid max-w-lg gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          form.put(urls.crux, { preserveScroll: true, onSuccess: () => form.reset() });
+        }}
+      >
+        <p className="text-sm">
+          {cruxSource === "settings" ? (
+            <>
+              <strong>Saved key in use</strong> <Code>{cruxMasked}</Code>
+            </>
+          ) : cruxSource === "env" ? (
+            <>
+              <strong>
+                Using <Code>CRUX_API_KEY</Code> from .env
+              </strong>{" "}
+              <Code>{cruxMasked}</Code>. Saving a key here replaces it.
+            </>
+          ) : (
+            <>
+              <strong>No default key.</strong> Only sites with their own key get CrUX data.
+            </>
+          )}
+        </p>
+        <Field label={cruxSource ? "Replace the key" : "API key"} htmlFor="crux-key" hint="It's checked with Google before it's saved, then stored encrypted." error={form.errors.crux_key}>
+          <Input
+            id="crux-key"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={200}
+            placeholder={cruxSource ? "Leave empty to keep the current key" : "AIza…"}
+            value={form.data.crux_key}
+            onChange={(e) => form.setData("crux_key", e.target.value)}
+          />
+        </Field>
+        {cruxSource === "settings" && (
+          <CheckField id="crux-remove" checked={form.data.crux_remove} onChange={(v) => form.setData("crux_remove", v)}>
+            Remove the saved key
+          </CheckField>
+        )}
+        <div>
+          <Button type="submit" disabled={form.processing}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Section>
+  );
+}
+
+function Backups({ backup, backupLast: last, backupLocal, backupRequested, urls }: Props) {
+  const form = useForm({
+    dest: backup.dest ?? "",
+    provider: backup.provider || "Cloudflare",
+    endpoint: backup.endpoint ?? "",
+    bucket: backup.bucket ?? "",
+    path: backup.path ?? "",
+    region: backup.region ?? "",
+    key: backup.key ?? "",
+    secret: "",
+    drive_token: "",
+    drive_folder: backup.drive_folder ?? "",
+    keep: String(backup.keep ?? 7),
+  });
+  const set = (k: keyof typeof form.data) => (e: { target: { value: string } }) => form.setData(k, e.target.value);
+  const state = !last ? "none" : last.ok ? "ok" : "bad";
+  const Icon = state === "ok" ? CircleCheck : state === "bad" ? CircleAlert : CircleDashed;
+
+  return (
+    <Section
+      id="backups"
+      title="Backups"
+      description={`Every night PerfWatch saves the database (sites, users, settings) and all performance data on this server, keeping the last ${backup.keep}. A copy somewhere else means you can recover if the server itself is lost.`}
+    >
+      <div className="grid gap-5">
+        <div
+          className={cn(
+            "flex flex-wrap items-start gap-3 rounded-lg border px-4 py-3 text-sm",
+            state === "ok" ? "border-good/40 bg-good/10" : state === "bad" ? "border-poor/40 bg-poor/10" : "bg-muted/40",
+          )}
+        >
+          <Icon className={cn("mt-0.5 size-4 shrink-0", state === "ok" ? "text-good" : state === "bad" ? "text-poor" : "text-muted-foreground")} aria-hidden />
+          <div className="min-w-0 flex-1">
+            {!last ? (
+              <>
+                <strong>No backup yet.</strong> The first one runs tonight, or now with the button.
+              </>
+            ) : last.ok ? (
+              <>
+                <strong>Last backup {last.ago}</strong>, {kb(last.size)}, {last.uploaded ? `copied to ${last.uploaded}` : "on this server only"}.
+              </>
+            ) : (
+              <>
+                <strong>The last backup failed</strong> ({last.ago}): {last.error}
+              </>
+            )}
+            {backupLocal.count > 0 && (
+              <div className="text-xs text-muted-foreground">
+                {backupLocal.count} on this server, {kb(backupLocal.size)} in all.
+              </div>
+            )}
+          </div>
+          <PostButton url={urls.backupRun} disabled={backupRequested}>
+            {backupRequested ? "Backup running…" : "Back up now"}
+          </PostButton>
+        </div>
+
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.put(urls.backup, { preserveScroll: true, onSuccess: () => form.setData((d) => ({ ...d, secret: "", drive_token: "" })) });
+          }}
+        >
+          <fieldset className="grid gap-2">
+            <legend className="mb-2 text-sm font-medium">Copy each backup to</legend>
+            {(
+              [
+                ["", "Nowhere, keep them on this server"],
+                ["s3", "S3-compatible storage (Cloudflare R2, Backblaze B2, Amazon S3…)"],
+                ["drive", "Google Drive"],
+              ] as const
+            ).map(([v, l]) => (
+              <label key={v} className="flex items-center gap-2 text-sm">
+                <input type="radio" name="dest" value={v} checked={form.data.dest === v} onChange={() => form.setData("dest", v)} className="size-4 accent-primary" />
+                {l}
+              </label>
+            ))}
+            {form.errors.dest && <p className="text-xs text-destructive">{form.errors.dest}</p>}
+          </fieldset>
+
+          {form.data.dest === "s3" && (
+            <div className="grid gap-4 rounded-lg border p-4">
+              <Field label="Provider" htmlFor="b-provider" error={form.errors.provider} className="max-w-sm">
+                <NativeSelect id="b-provider" value={form.data.provider} onChange={set("provider")}>
+                  <option value="Cloudflare">Cloudflare R2</option>
+                  <option value="AWS">Amazon S3</option>
+                  <option value="Other">Other (Backblaze B2, Wasabi, MinIO…)</option>
+                </NativeSelect>
+              </Field>
+              <Field label="Endpoint" htmlFor="b-endpoint" hint="R2: on the bucket's Settings page in Cloudflare. Not needed for Amazon S3." error={form.errors.endpoint}>
+                <Input id="b-endpoint" spellCheck={false} placeholder="https://<account id>.r2.cloudflarestorage.com" value={form.data.endpoint} onChange={set("endpoint")} />
+              </Field>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="Bucket" htmlFor="b-bucket" error={form.errors.bucket}>
+                  <Input id="b-bucket" spellCheck={false} placeholder="perfwatch-backups" value={form.data.bucket} onChange={set("bucket")} />
+                </Field>
+                <Field label="Folder in the bucket" htmlFor="b-path" error={form.errors.path}>
+                  <Input id="b-path" spellCheck={false} placeholder="optional" value={form.data.path} onChange={set("path")} />
+                </Field>
+                <Field label="Region" htmlFor="b-region" error={form.errors.region}>
+                  <Input id="b-region" spellCheck={false} placeholder="R2: auto" value={form.data.region} onChange={set("region")} />
+                </Field>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Access key ID" htmlFor="b-key" error={form.errors.key}>
+                  <Input id="b-key" autoComplete="off" spellCheck={false} value={form.data.key} onChange={set("key")} />
+                </Field>
+                <Field label="Secret access key" htmlFor="b-secret" error={form.errors.secret}>
+                  <Input
+                    id="b-secret"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder={backup.hasSecret ? "Leave empty to keep the saved one" : ""}
+                    value={form.data.secret}
+                    onChange={set("secret")}
+                  />
+                </Field>
+              </div>
+              <Hint>
+                For R2: create the bucket, then <strong>Manage API tokens → Create API token</strong> with <strong>Object Read &amp; Write</strong> on just that bucket.
+              </Hint>
+            </div>
+          )}
+
+          {form.data.dest === "drive" && (
+            <div className="grid gap-4 rounded-lg border p-4">
+              <Field
+                label="Google Drive token"
+                htmlFor="b-drive"
+                error={form.errors.drive_token}
+                hint={
+                  <>
+                    On your own computer, install{" "}
+                    <a className={ext} href="https://rclone.org/install/" target="_blank" rel="noopener">
+                      rclone <ExternalLink className="size-3" />
+                    </a>{" "}
+                    (on a Mac: <Code>brew install rclone</Code>) and run <Code>rclone authorize drive</Code>. Sign in to the Google account the backups should go to, then paste
+                    everything it prints between the lines. This gives PerfWatch access to that Google Drive, so a separate account just for backups is safest.
+                  </>
+                }
+              >
+                <Textarea
+                  id="b-drive"
+                  rows={3}
+                  spellCheck={false}
+                  className="font-mono text-xs"
+                  placeholder={backup.hasDriveToken ? "Saved. Paste a new one only to replace it." : '{"access_token":"…","refresh_token":"…",…}'}
+                  value={form.data.drive_token}
+                  onChange={set("drive_token")}
+                />
+              </Field>
+              <Field label="Folder" htmlFor="b-folder" error={form.errors.drive_folder} className="max-w-sm">
+                <Input id="b-folder" spellCheck={false} placeholder="PerfWatch backups" value={form.data.drive_folder} onChange={set("drive_folder")} />
+              </Field>
+            </div>
+          )}
+
+          <Field label="Keep the last" htmlFor="b-keep" hint="backups (one a night)" error={form.errors.keep} className="max-w-40">
+            <Input id="b-keep" type="number" min={1} max={60} value={form.data.keep} onChange={set("keep")} />
+          </Field>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="submit" disabled={form.processing}>
+              {form.processing ? "Checking…" : "Save and check"}
+            </Button>
+            <Hint>Saving writes a small test file to the destination first, so you know it works.</Hint>
+          </div>
+        </form>
+      </div>
+    </Section>
+  );
+}
+
+function Email({ mail, mailEnv, urls }: Props) {
+  const { auth } = usePage<SharedProps>().props;
+  const form = useForm({
+    host: mail.host ?? "",
+    port: mail.port == null ? "" : String(mail.port),
+    encryption: mail.encryption || "tls",
+    username: mail.username ?? "",
+    password: "",
+    from_address: mail.from_address ?? "",
+    from_name: mail.from_name ?? "",
+  });
+  const set = (k: keyof typeof form.data) => (e: { target: { value: string } }) => form.setData(k, e.target.value);
+  const configured = mail.host !== "" && mail.host != null;
+
+  return (
+    <Section
+      id="email"
+      title="Email"
+      description="Used for the weekly summary people can turn on from their account page. Any SMTP service works, e.g. Postmark, Mailgun, Amazon SES, or your Microsoft 365 or Google Workspace account."
+    >
+      <form
+        className="grid gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          form.put(urls.mail, { preserveScroll: true, onSuccess: () => form.setData("password", "") });
+        }}
+      >
+        {mailEnv ? (
+          <p className="text-sm">
+            <strong>Using the MAIL_ settings from .env.</strong> Saving here replaces them.
+          </p>
+        ) : (
+          !configured && (
+            <p className="text-sm">
+              <strong>Email isn't set up</strong>, so nothing is sent.
+            </p>
+          )
+        )}
+        <div className="grid gap-4 sm:grid-cols-[1fr_7rem_11rem]">
+          <Field label="SMTP server" htmlFor="m-host" error={form.errors.host}>
+            <Input id="m-host" spellCheck={false} placeholder="smtp.postmarkapp.com" value={form.data.host} onChange={set("host")} />
+          </Field>
+          <Field label="Port" htmlFor="m-port" error={form.errors.port}>
+            <Input id="m-port" type="number" placeholder="587" value={form.data.port} onChange={set("port")} />
+          </Field>
+          <Field label="Security" htmlFor="m-enc" error={form.errors.encryption}>
+            <NativeSelect id="m-enc" value={form.data.encryption} onChange={set("encryption")}>
+              <option value="tls">STARTTLS (587)</option>
+              <option value="ssl">SSL/TLS (465)</option>
+              <option value="none">None</option>
+            </NativeSelect>
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Username" htmlFor="m-user" error={form.errors.username}>
+            <Input id="m-user" autoComplete="off" spellCheck={false} value={form.data.username} onChange={set("username")} />
+          </Field>
+          <Field label="Password" htmlFor="m-pass" error={form.errors.password}>
+            <Input
+              id="m-pass"
+              type="password"
+              autoComplete="new-password"
+              placeholder={mail.hasPassword ? "Leave empty to keep the saved one" : ""}
+              value={form.data.password}
+              onChange={set("password")}
+            />
+          </Field>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="From address" htmlFor="m-from" error={form.errors.from_address}>
+            <Input id="m-from" type="email" placeholder="perfwatch@yourcompany.com" value={form.data.from_address} onChange={set("from_address")} />
+          </Field>
+          <Field label="From name" htmlFor="m-name" error={form.errors.from_name}>
+            <Input id="m-name" placeholder="PerfWatch" value={form.data.from_name} onChange={set("from_name")} />
+          </Field>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" disabled={form.processing}>
+            Save
+          </Button>
+          {configured && (
+            <ConfirmAction url={urls.mail} method="put" data={{ remove: 1 }} title="Remove the email settings?" description="The weekly email stops until email is set up again." size="default">
+              Remove
+            </ConfirmAction>
+          )}
+          {(configured || mailEnv) && auth && (
+            <PostButton url={urls.mailTest} size="default">
+              Send a test to {auth.email}
+            </PostButton>
+          )}
+        </div>
+      </form>
+    </Section>
+  );
+}
+
+function SiteKeys({ sites, urls }: Props) {
+  return (
+    <Section title="Which key each site uses">
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Site</TableHead>
+              <TableHead>CrUX key</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {sites.map((s) => (
+              <TableRow key={s.id}>
+                <TableCell className="font-medium">{s.name}</TableCell>
+                <TableCell>
+                  {s.source === "site" ? (
+                    <>
+                      Its own key <Code>{s.masked}</Code>
+                    </>
+                  ) : s.source ? (
+                    "Default"
+                  ) : (
+                    <span className="text-muted-foreground">None, so no CrUX data</span>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center justify-end gap-1">
+                    {s.source && (
+                      <PostButton url={urls.cruxPull} data={{ site: s.id }} variant="ghost">
+                        Pull now
+                      </PostButton>
+                    )}
+                    <Button variant="ghost" size="sm" asChild>
+                      <AppLink href={s.settingsUrl}>Change</AppLink>
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </Section>
+  );
+}
+

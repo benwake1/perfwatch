@@ -1,0 +1,443 @@
+import type { ReactNode } from "react";
+import { useForm, usePage } from "@inertiajs/react";
+import { AppShell } from "@/layouts/AppShell";
+import { PlainShell } from "@/layouts/PlainShell";
+import { AppLink } from "@/components/app-link";
+import { ErrorBox } from "@/components/flash";
+import { CheckField, Code, ConfirmAction, CopyBlock, Field, Hint, NativeSelect, Section } from "@/components/kit";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ALL, LABELS, NAMES, value } from "@/lib/fmt";
+import type { SharedProps, ShellProps } from "@/lib/types";
+
+type Form = {
+  name: string;
+  origin: string;
+  sample_rate: number;
+  lab_urls: string;
+  lab_interval_minutes: number;
+  competitors: string;
+  psi_enabled: boolean;
+};
+
+type Common = { form: Form; exists: boolean; cruxOwn: string | null; cruxGlobal: boolean };
+type Create = Common & { exists: false; storeUrl: string };
+type Edit = Common &
+  ShellProps & {
+    exists: true;
+    snippet: string;
+    deployCmd: string;
+    pageTypes: string[];
+    templates: { id: number; name: string; pattern: string; owner: string | null; destroyUrl: string }[];
+    targets: { type: string; metric: string; value: number; destroyUrl: string }[];
+    shares: { id: number; label: string; created: string; expires: string | null; lastUsed: string; destroyUrl: string }[];
+    shareUrl: string | null;
+    urls: { update: string; destroy: string; template: string; target: string; share: string };
+  };
+
+const INTERVALS: [number, string][] = [
+  [60, "1 hour"],
+  [180, "3 hours"],
+  [360, "6 hours"],
+  [720, "12 hours"],
+  [1440, "day"],
+];
+
+export default function SiteSettings(props: Create | Edit) {
+  const { nav } = usePage<SharedProps>().props;
+  if (!props.exists) {
+    return (
+      <PlainShell
+        section="new"
+        title="Add a site"
+        back={{ href: nav?.sites ?? "/", label: "All sites" }}
+        intro="Enter the site's address. You get a snippet to paste into its pages; data starts arriving with the first visit."
+      >
+        <SettingsForm {...props} action={props.storeUrl} />
+      </PlainShell>
+    );
+  }
+  const p = props;
+  return (
+    <AppShell shell={p} title="Site settings" intro={`Collection, lab tests, page templates, targets and sharing for ${p.site.name}.`}>
+      <Section title="Install" description={<>Paste this just before <Code>&lt;/head&gt;</Code> on every page, or add it once to your site's layout template or tag manager.</>}>
+        <div className="grid gap-3">
+          <CopyBlock text={p.snippet} />
+          <Hint>Optional: mark releases on the charts by calling this from your deploy pipeline.</Hint>
+          <CopyBlock text={p.deployCmd} />
+        </div>
+      </Section>
+      <SettingsForm {...p} action={p.urls.update} />
+      <Templates {...p} />
+      <Targets {...p} />
+      <Sharing {...p} />
+      <Section title="Remove site" description="Stops collecting and removes the site from the dashboard. The snippet on the site will be ignored.">
+        <ConfirmAction url={p.urls.destroy} title={`Remove ${p.site.name}?`} description="This cannot be undone." confirm={`Remove ${p.site.name}`} size="default">
+          Remove {p.site.name}
+        </ConfirmAction>
+      </Section>
+    </AppShell>
+  );
+}
+
+function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, action }: Common & { action: string }) {
+  const { nav } = usePage<SharedProps>().props;
+  const form = useForm({ ...initial, crux_key: "", crux_remove: false });
+  const set = (k: "name" | "origin" | "lab_urls" | "competitors" | "crux_key") => (e: { target: { value: string } }) => form.setData(k, e.target.value);
+  const settings = (text: string): ReactNode =>
+    nav ? (
+      <AppLink className="text-primary hover:underline" href={`${nav.appSettings}#crux`}>
+        {text}
+      </AppLink>
+    ) : (
+      text
+    );
+
+  return (
+    <Section title={exists ? "Settings" : "Site details"}>
+      <form
+        className="grid max-w-2xl gap-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          const opts = { preserveScroll: true, onSuccess: () => form.setData("crux_key", "") };
+          if (exists) form.put(action, opts);
+          else form.post(action, opts);
+        }}
+      >
+        <ErrorBox errors={Object.keys(form.errors).length > 1 ? ["Some fields need fixing, marked below."] : []} />
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Name" htmlFor="s-name" error={form.errors.name}>
+            <Input id="s-name" required maxLength={100} placeholder="Main store" value={form.data.name} onChange={set("name")} />
+          </Field>
+          <Field label="Site address" htmlFor="s-origin" hint="Beacons from other domains are ignored. Subdomains of this address count." error={form.errors.origin}>
+            <Input id="s-origin" type="url" required placeholder="https://www.example.com" value={form.data.origin} onChange={set("origin")} />
+          </Field>
+        </div>
+        <Field
+          label="Collect from this share of page views"
+          htmlFor="s-sample"
+          hint="100% is fine for most sites. Lower it on very busy sites to save storage."
+          error={form.errors.sample_rate}
+        >
+          <div className="flex items-center gap-2">
+            <Input
+              id="s-sample"
+              type="number"
+              min={1}
+              max={100}
+              step={1}
+              required
+              className="w-24"
+              value={form.data.sample_rate}
+              onChange={(e) => form.setData("sample_rate", Number(e.target.value))}
+            />
+            <span className="text-sm text-muted-foreground">%</span>
+          </div>
+        </Field>
+        <Field
+          label="Pages to lab-test"
+          htmlFor="s-lab"
+          hint="One full URL per line. Pick one page per important template. Leave empty to test the home page."
+          error={form.errors.lab_urls}
+        >
+          <Textarea id="s-lab" rows={4} placeholder={"https://www.example.com/\nhttps://www.example.com/products/example"} value={form.data.lab_urls} onChange={set("lab_urls")} />
+        </Field>
+        <Field label="Lab test every" htmlFor="s-interval" error={form.errors.lab_interval_minutes} className="max-w-48">
+          <NativeSelect id="s-interval" value={form.data.lab_interval_minutes} onChange={(e) => form.setData("lab_interval_minutes", Number(e.target.value))}>
+            {INTERVALS.map(([m, l]) => (
+              <option key={m} value={m}>
+                {l}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field
+          label="Competitors to benchmark in CrUX"
+          htmlFor="s-comp"
+          hint="One address per line. Each one adds two CrUX requests a day (mobile and desktop)."
+          error={form.errors.competitors}
+        >
+          <Textarea id="s-comp" rows={3} placeholder="https://www.competitor.com" value={form.data.competitors} onChange={set("competitors")} />
+        </Field>
+        <Field
+          label="CrUX API key for this site"
+          htmlFor="s-crux"
+          error={form.errors.crux_key}
+          hint={
+            <>
+              {cruxOwn ? (
+                "This site uses its own key."
+              ) : cruxGlobal ? (
+                <>Leave empty to use the default key from {settings("Settings")}. Add one to keep this site's CrUX usage in its own Google Cloud project.</>
+              ) : (
+                <>There's no default key in {settings("Settings")}, so this site gets no CrUX data without one.</>
+              )}{" "}
+              It's checked with Google before saving.
+            </>
+          }
+        >
+          <Input
+            id="s-crux"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={200}
+            placeholder={cruxOwn ? `Saved (${cruxOwn}), leave empty to keep it` : cruxGlobal ? "Optional: leave empty to use the default key" : "AIza…"}
+            value={form.data.crux_key}
+            onChange={set("crux_key")}
+          />
+        </Field>
+        {cruxOwn && (
+          <CheckField id="s-crux-remove" checked={form.data.crux_remove} onChange={(v) => form.setData("crux_remove", v)}>
+            Remove this site's key{cruxGlobal ? " and use the default" : ""}
+          </CheckField>
+        )}
+        <CheckField
+          id="s-psi"
+          checked={form.data.psi_enabled}
+          onChange={(v) => form.setData("psi_enabled", v)}
+          hint="Once a day, and with “Run tests now”. A second opinion from Google's own servers, shown next to the lab results. It uses the CrUX key above, which also needs the PageSpeed Insights API allowed in Google Cloud. Each page costs one request per device per day."
+        >
+          Also run Google PageSpeed Insights on the lab pages
+        </CheckField>
+        <div>
+          <Button type="submit" disabled={form.processing}>
+            {exists ? "Save settings" : "Add site and get snippet"}
+          </Button>
+        </div>
+      </form>
+    </Section>
+  );
+}
+
+function Templates({ templates, urls }: Edit) {
+  const form = useForm({ name: "", pattern: "", owner: "" });
+  return (
+    <Section
+      title="Page templates"
+      description="Group URLs into templates (product page, category, checkout) so results show per template and owning team. The first match wins; anything unmatched is “Other”."
+    >
+      <div className="grid gap-4">
+        {templates.length > 0 && (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Template</TableHead>
+                  <TableHead>Pattern</TableHead>
+                  <TableHead>Owner</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {templates.map((t) => (
+                  <TableRow key={t.id}>
+                    <TableCell className="font-medium">{t.name}</TableCell>
+                    <TableCell>
+                      <Code>{t.pattern}</Code>
+                    </TableCell>
+                    <TableCell>{t.owner || "–"}</TableCell>
+                    <TableCell className="text-right">
+                      <ConfirmAction url={t.destroyUrl} title={`Remove the ${t.name} template?`} description="Its pages fall back to the next matching template, or “Other”.">
+                        Remove
+                      </ConfirmAction>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+        <form
+          className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.post(urls.template, { preserveScroll: true, onSuccess: () => form.reset() });
+          }}
+        >
+          <Field label="Name" htmlFor="t-name" error={form.errors.name}>
+            <Input id="t-name" required maxLength={100} placeholder="Product page" value={form.data.name} onChange={(e) => form.setData("name", e.target.value)} />
+          </Field>
+          <Field label="Path pattern" htmlFor="t-pattern" error={form.errors.pattern}>
+            <Input id="t-pattern" required maxLength={255} placeholder="/products/*" value={form.data.pattern} onChange={(e) => form.setData("pattern", e.target.value)} />
+          </Field>
+          <Field label="Owner" htmlFor="t-owner" error={form.errors.owner}>
+            <Input id="t-owner" maxLength={100} placeholder="Team Catalog" value={form.data.owner} onChange={(e) => form.setData("owner", e.target.value)} />
+          </Field>
+          <Button type="submit" variant="outline" disabled={form.processing}>
+            Add template
+          </Button>
+        </form>
+        <Hint>
+          <Code>*</Code> matches one path segment, <Code>**</Code> matches any depth, and a pattern starting with <Code>~</Code> is a regular expression.
+        </Hint>
+      </div>
+    </Section>
+  );
+}
+
+function Targets({ targets, pageTypes, urls }: Edit) {
+  const form = useForm({ type: "*", metric: "lcp", value: "" });
+  return (
+    <Section
+      id="targets"
+      title="Performance targets"
+      description="Your own goals for the 75th percentile, stricter than Google's if you like. They show on the overview, in “What needs attention” when missed, and in the weekly email."
+    >
+      <div className="grid gap-4">
+        {targets.length > 0 && (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Page type</TableHead>
+                  <TableHead>Metric</TableHead>
+                  <TableHead className="text-right">Target p75</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {targets.map((t, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="font-medium">{t.type === "*" ? "Whole site" : t.type}</TableCell>
+                    <TableCell>{NAMES[t.metric as "lcp"] ?? t.metric}</TableCell>
+                    <TableCell className="text-right tabular-nums">{value(t.metric, t.value)}</TableCell>
+                    <TableCell className="text-right">
+                      <ConfirmAction url={t.destroyUrl} title="Remove this target?">
+                        Remove
+                      </ConfirmAction>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+        <form
+          className="grid items-end gap-3 sm:grid-cols-[1fr_10rem_8rem_auto]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.post(urls.target, { preserveScroll: true, onSuccess: () => form.setData("value", "") });
+          }}
+        >
+          <Field label="Page type" htmlFor="g-type" error={form.errors.type}>
+            <NativeSelect id="g-type" value={form.data.type} onChange={(e) => form.setData("type", e.target.value)}>
+              <option value="*">Whole site</option>
+              {pageTypes.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label="Metric" htmlFor="g-metric" error={form.errors.metric}>
+            <NativeSelect id="g-metric" value={form.data.metric} onChange={(e) => form.setData("metric", e.target.value)}>
+              {ALL.map((m) => (
+                <option key={m} value={m}>
+                  {LABELS[m]}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label="Target p75" htmlFor="g-value" error={form.errors.value}>
+            <Input
+              id="g-value"
+              type="number"
+              required
+              min={0}
+              step="any"
+              placeholder={form.data.metric === "cls" ? "0.05" : "2000"}
+              value={form.data.value}
+              onChange={(e) => form.setData("value", e.target.value)}
+            />
+          </Field>
+          <Button type="submit" variant="outline" disabled={form.processing}>
+            Save target
+          </Button>
+        </form>
+        <Hint>
+          Milliseconds for LCP, INP, FCP and TTFB (2000 = 2 s); a plain number for CLS (0.05). Google's “good” limits are LCP 2500, INP 200, CLS 0.1, FCP 1800 and TTFB 800.
+          Saving a target for the same page type and metric replaces it.
+        </Hint>
+      </div>
+    </Section>
+  );
+}
+
+function Sharing({ shares, shareUrl, urls }: Edit) {
+  const form = useForm({ label: "", days: "30" });
+  return (
+    <Section
+      id="sharing"
+      title="Share a read-only view"
+      description="A link anyone can open to see this site's dashboard without an account, for a client or a colleague. It can't change anything, see other sites, the install snippet or settings. Turn a link off at any time."
+    >
+      <div className="grid gap-4">
+        {shareUrl && (
+          <div className="grid gap-1.5">
+            <p className="text-sm font-medium">Your new link. Copy it now: it won't be shown again.</p>
+            <CopyBlock text={shareUrl} />
+          </div>
+        )}
+        {shares.length > 0 && (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>For</TableHead>
+                  <TableHead>Created</TableHead>
+                  <TableHead>Expires</TableHead>
+                  <TableHead>Last opened</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {shares.map((l) => (
+                  <TableRow key={l.id}>
+                    <TableCell className="font-medium">{l.label}</TableCell>
+                    <TableCell>{l.created}</TableCell>
+                    <TableCell>{l.expires ?? <span className="text-muted-foreground">Expired</span>}</TableCell>
+                    <TableCell>{l.lastUsed}</TableCell>
+                    <TableCell className="text-right">
+                      <ConfirmAction url={l.destroyUrl} title={`Turn off the link for ${l.label}?`} description="Anyone using it loses access." confirm="Turn off">
+                        Turn off
+                      </ConfirmAction>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+        <form
+          className="grid items-end gap-3 sm:grid-cols-[1fr_10rem_auto]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.post(urls.share, { preserveScroll: true, onSuccess: () => form.reset() });
+          }}
+        >
+          <Field label="Who it's for" htmlFor="sh-label" error={form.errors.label}>
+            <Input id="sh-label" required maxLength={100} placeholder="Acme marketing team" value={form.data.label} onChange={(e) => form.setData("label", e.target.value)} />
+          </Field>
+          <Field label="Expires" htmlFor="sh-days" error={form.errors.days}>
+            <NativeSelect id="sh-days" value={form.data.days} onChange={(e) => form.setData("days", e.target.value)}>
+              <option value="30">In 30 days</option>
+              <option value="7">In 7 days</option>
+              <option value="90">In 90 days</option>
+              <option value="365">In a year</option>
+              <option value="0">Never</option>
+            </NativeSelect>
+          </Field>
+          <Button type="submit" variant="outline" disabled={form.processing}>
+            Create link
+          </Button>
+        </form>
+        <Hint>
+          The link is shown once, when it's created. PerfWatch keeps only a fingerprint of it, so a lost link can't be shown again: turn it off and make a new one.
+        </Hint>
+      </div>
+    </Section>
+  );
+}

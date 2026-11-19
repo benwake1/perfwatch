@@ -12,6 +12,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Carbon;
+use Inertia\Inertia;
 
 /** App-wide settings (admins only): the default CrUX API key, backups and outgoing email. */
 class SettingsController extends Controller
@@ -20,17 +22,36 @@ class SettingsController extends Controller
     {
         $key = Crux::globalKey();
 
-        return view('perf.settings', [
+        $backup = Backup::settings();
+        $mail = MailSettings::all();
+        $last = Backup::last();
+        $local = Backup::local();
+
+        return Inertia::render('Settings', [
             'cruxSource' => Crux::globalSource(),
             'cruxMasked' => Crux::mask($key),
-            'sites' => Site::orderBy('name')->get(),
-            'backup' => Backup::settings(),
-            'backupLast' => Backup::last(),
-            'backupLocal' => Backup::local(),
+            'sites' => Site::orderBy('name')->get()->map(fn ($s) => [
+                'id' => $s->id, 'name' => $s->name, 'source' => Crux::sourceFor($s),
+                'masked' => $s->crux_key ? Crux::mask($s->crux_key) : null,
+                'settingsUrl' => route('site.settings', $s, false),
+            ])->values(),
+            // Secrets stay on the server: the form only learns whether one is saved.
+            'backup' => array_diff_key($backup, ['secret' => 1, 'drive_token' => 1]) + [
+                'hasSecret' => ($backup['secret'] ?? '') !== '', 'hasDriveToken' => ($backup['drive_token'] ?? '') !== '',
+            ],
+            'backupLast' => $last ? $last + ['ago' => Carbon::parse($last['at'])->diffForHumans()] : null,
+            'backupLocal' => ['count' => count($local), 'size' => array_sum(array_column($local, 'size'))],
             'backupRequested' => Backup::isRequested(),
-            'backupWhere' => Backup::describe(),
-            'mail' => MailSettings::all(),
+            'mail' => array_diff_key($mail, ['password' => 1]) + ['hasPassword' => ($mail['password'] ?? '') !== ''],
             'mailEnv' => ! MailSettings::saved() && ! in_array(config('mail.default'), ['log', 'array', null], true),
+            'urls' => [
+                'crux' => route('settings.update', [], false),
+                'cruxPull' => route('settings.crux.pull', [], false),
+                'backup' => route('settings.backup', [], false),
+                'backupRun' => route('settings.backup.run', [], false),
+                'mail' => route('settings.mail', [], false),
+                'mailTest' => route('settings.mail.test', [], false),
+            ],
         ]);
     }
 

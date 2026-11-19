@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /** Every dashboard page renders with real (synthetic) data, across ranges and filters. */
@@ -42,9 +43,14 @@ class DashboardTest extends TestCase
 
         $this->get(route('site', $site).'?range=28d')
             ->assertOk()
-            ->assertSee('Core Web Vitals assessment')
-            ->assertSee('Product page')
-            ->assertSee('page type × device', false);
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Overview', false)
+                ->where('filters.range', '28d')
+                ->where('summary.lcp_n', fn ($n) => $n > 0)
+                ->has('trend', fn (Assert $t) => $t->etc())
+                ->where('pageTypes', fn ($rows) => collect($rows)->contains('value', 'Product page'))
+                ->where('heatmap', fn ($rows) => count($rows) > 1)
+                ->etc());
     }
 
     public function test_empty_site_renders(): void
@@ -63,5 +69,33 @@ class DashboardTest extends TestCase
         $this->get(route('site', $site))->assertOk();
         $this->get(route('site.settings', $site))->assertForbidden();
         $this->get(route('users'))->assertForbidden();
+    }
+
+    public function test_app_pages_render_their_react_component(): void
+    {
+        $site = $this->demoSite(50);
+        \App\Models\Site::create(['name' => 'Second shop', 'origin' => 'https://second.example']); // two sites, so / lists them
+        $this->actingAs($this->admin());
+
+        $pages = [
+            route('sites') => 'Sites', route('users') => 'Users', route('account') => 'Account', route('settings') => 'Settings',
+            route('site.create') => 'SiteSettings', route('site.settings', $site) => 'SiteSettings',
+            route('site.releases', $site) => 'Releases', route('site.lab', $site) => 'Lab', route('site.crux', $site) => 'Crux',
+            route('site.install', $site) => 'Install', route('site.pages', $site) => 'Pages', route('site.third', $site) => 'ThirdParties',
+        ];
+        foreach ($pages as $url => $component) {
+            $this->get($url)->assertOk()->assertInertia(fn (Assert $page) => $page->component($component)->has('nav'));
+        }
+        // The deploy token is a secret: only admins get it.
+        $this->get(route('site.settings', $site))->assertInertia(fn (Assert $page) => $page->where('exists', true)->has('deployCmd')->has('shares')->etc());
+        $this->actingAs($this->viewer())->get(route('site.install', $site))->assertInertia(fn (Assert $page) => $page->where('deployToken', null)->etc());
+    }
+
+    public function test_sign_in_pages_use_react(): void
+    {
+        $this->get(route('setup'))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Setup'));
+        $this->admin();
+        $this->get(route('setup'))->assertNotFound();
+        $this->get(route('login'))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Login')->has('providers')->where('nav', null));
     }
 }

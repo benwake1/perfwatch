@@ -11,15 +11,25 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Inertia\Inertia;
 
 class UserController extends Controller
 {
     public function index()
     {
-        return view('perf.users', [
-            'users' => User::orderBy('name')->get(),
-            'providers' => Sso::providers(),
+        $me = auth()->user();
+
+        return Inertia::render('Users', [
+            'users' => User::orderBy('name')->get()->map(fn ($u) => [
+                'id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role, 'me' => $u->is($me),
+                'lastLogin' => $u->last_login_at ? $u->last_login_at->diffForHumans() : 'Never',
+                'url' => route('user.update', $u, false),
+            ])->values(),
+            'roles' => User::ROLES,
+            'providers' => array_map(fn ($p) => Sso::LABELS[$p], Sso::providers()),
             'domains' => config('perf.sso.domains', []),
+            'callback' => rtrim(config('app.url'), '/').'/auth/google/callback',
+            'storeUrl' => route('user.store', [], false),
         ]);
     }
 
@@ -69,7 +79,17 @@ class UserController extends Controller
 
     public function account(Request $request)
     {
-        return view('perf.account', ['user' => $request->user()]);
+        $u = $request->user();
+
+        return Inertia::render('Account', [
+            'user' => ['name' => $u->name, 'email' => $u->email, 'role' => User::ROLES[$u->role] ?? $u->role, 'digest' => (bool) $u->digest],
+            'mailReady' => Digest::mailReady(),
+            'urls' => [
+                'digest' => route('account.digest', [], false),
+                'preview' => route('account.digest.preview', [], false),
+                'password' => route('account.password', [], false),
+            ],
+        ]);
     }
 
     public function updatePassword(Request $request)

@@ -1,0 +1,171 @@
+import type { ReactNode } from "react";
+import { AppLink, visit } from "@/components/app-link";
+import { Code, Tag } from "@/components/kit";
+import { RatingBar, RatingPill } from "@/components/rating";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { int, maybe, num, rating, split, value, views, type Thresholds } from "@/lib/fmt";
+import type { Row } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+export const trimUrl = (u: unknown, max = 60) => {
+  const s = String(u ?? "").replace(/^https?:\/\//, "");
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+};
+
+/** A table row that follows a link when clicked anywhere; the first cell holds a real link for keyboards. */
+export function LinkRow({ href, children, className }: { href?: string | null; children: ReactNode; className?: string }) {
+  return (
+    <TableRow
+      className={cn(href && "cursor-pointer", className)}
+      onClick={(e) => {
+        if (!href || (e.target as HTMLElement).closest("a,button")) return;
+        visit(href);
+      }}
+    >
+      {children}
+    </TableRow>
+  );
+}
+
+export function RowLink({ href, children }: { href?: string | null; children: ReactNode }) {
+  if (!href) return <>{children}</>;
+  return (
+    <AppLink href={href} className="hover:underline focus-visible:underline">
+      {children}
+    </AppLink>
+  );
+}
+
+export function Views({ row }: { row: Row }) {
+  const v = views(row);
+  return <span title={v.title}>{v.text}</span>;
+}
+
+/** Tiny p75 line over time; higher is worse, as in the charts. The last point carries the rating shape. */
+export function Sparkline({ m, values, thresholds, w = 72, h = 20 }: { m: string; values: (number | string | null)[]; thresholds: Thresholds; w?: number; h?: number }) {
+  const pts = values.map((v, i) => [i, maybe(v)] as const).filter((p): p is readonly [number, number] => p[1] !== null);
+  if (pts.length < 2) return <span className="text-xs text-muted-foreground">–</span>;
+  const ys = pts.map((p) => p[1]);
+  const min = Math.min(...ys);
+  const span = Math.max(...ys) - min || 1;
+  const n = Math.max(1, values.length - 1);
+  const xy = pts.map(([i, v]) => [2 + ((w - 4) * i) / n, h - 3 - ((h - 6) * (v - min)) / span]);
+  const [lx, ly] = xy[xy.length - 1];
+  const last = ys[ys.length - 1];
+  const r = rating(thresholds, m, last);
+  const label = `p75 from ${value(m, ys[0])} to ${value(m, last)}`;
+  return (
+    <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} className="overflow-visible">
+      <title>{label}</title>
+      <polyline points={xy.map((p) => p.join(",")).join(" ")} fill="none" stroke="var(--muted-foreground)" strokeWidth="1.5" strokeLinejoin="round" />
+      <circle cx={lx} cy={ly} r="2.75" fill={r === "none" ? "var(--muted-foreground)" : `var(--${r})`} stroke="var(--card)" strokeWidth="1" />
+    </svg>
+  );
+}
+
+/** One metric split by a dimension, rows linking to that filter. */
+export function SplitTable({
+  m,
+  label,
+  rows,
+  sparks,
+  thresholds,
+  hrefFor,
+}: {
+  m: string;
+  label: string;
+  rows: Row[];
+  sparks?: Record<string, (number | null)[]>;
+  thresholds: Thresholds;
+  hrefFor?: (value: string) => string | null;
+}) {
+  const showSpark = sparks && Object.keys(sparks).length > 0;
+  return (
+    <div className="overflow-x-auto">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{label}</TableHead>
+            <TableHead className="text-right">Views</TableHead>
+            <TableHead className="text-right">p75</TableHead>
+            {showSpark && <TableHead>Trend</TableHead>}
+            <TableHead className="min-w-28">Rating split</TableHead>
+            <TableHead className="text-right">Poor</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((r) => {
+            const v = String(r.value);
+            const s = split(r, m);
+            const href = hrefFor?.(v) ?? null;
+            return (
+              <LinkRow key={v} href={href}>
+                <TableCell className="max-w-56 truncate font-medium" title={v}>
+                  <RowLink href={href}>{v}</RowLink>
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  <Views row={r} />
+                </TableCell>
+                <TableCell className="text-right">
+                  <RatingPill rating={rating(thresholds, m, r[m])}>{value(m, r[m])}</RatingPill>
+                </TableCell>
+                {showSpark && (
+                  <TableCell>
+                    <Sparkline m={m} values={sparks[v] ?? []} thresholds={thresholds} />
+                  </TableCell>
+                )}
+                <TableCell>
+                  <RatingBar good={s.good} ni={s.ni} poor={s.poor} />
+                </TableCell>
+                <TableCell className="text-right text-muted-foreground tabular-nums">{Math.round(s.poor)}%</TableCell>
+              </LinkRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+/** Script hosts behind INP interactions. */
+export function ScriptsTable({ scripts, thresholds }: { scripts: Row[]; thresholds: Thresholds }) {
+  return (
+    <div className="overflow-x-auto">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Script host</TableHead>
+            <TableHead className="text-right">Interactions</TableHead>
+            <TableHead className="text-right">Slow</TableHead>
+            <TableHead className="text-right">Script time</TableHead>
+            <TableHead className="text-right">Avg per interaction</TableHead>
+            <TableHead className="text-right">INP p75</TableHead>
+            <TableHead className="text-right">Pages</TableHead>
+            <TableHead>Example</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {scripts.map((s, i) => (
+            <TableRow key={i}>
+              <TableCell className="whitespace-nowrap">
+                <span className="font-medium">{s.host}</span> <Tag>{num(s.third_party) ? "3rd party" : "1st party"}</Tag>
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{int(num(s.interactions))}</TableCell>
+              <TableCell className="text-right tabular-nums">{int(num(s.slow))}</TableCell>
+              <TableCell className="text-right tabular-nums">{(num(s.script_ms) / 1000).toFixed(1)} s</TableCell>
+              <TableCell className="text-right tabular-nums">{int(num(s.avg_ms))} ms</TableCell>
+              <TableCell className="text-right">
+                <RatingPill rating={rating(thresholds, "inp", s.inp_p75)}>{value("inp", s.inp_p75)}</RatingPill>
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{int(num(s.pages))}</TableCell>
+              <TableCell className="max-w-72">
+                <Code>{trimUrl(s.example_url, 50)}</Code>
+                {s.invoker && <div className="mt-0.5 truncate text-xs text-muted-foreground">{trimUrl(s.invoker, 50)}</div>}
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}

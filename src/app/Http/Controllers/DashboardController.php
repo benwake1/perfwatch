@@ -3,6 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Console\Commands\QueueLabTests;
+use App\Http\Controllers\Concerns\SiteShell;
+use App\Support\Crux;
+use App\Support\Fmt;
 use App\Models\Site;
 use App\Support\ClickHouse;
 use App\Support\Psi;
@@ -10,11 +13,14 @@ use App\Support\Filters;
 use App\Support\Insights;
 use App\Support\Metrics;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Throwable;
 
 /** The per-site dashboard: overview, one page per metric, pages, third parties, lab, CrUX, install. */
 class DashboardController extends Controller
 {
+    use SiteShell;
+
     public const METRIC_PAGES = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'];
 
     public function index()
@@ -36,7 +42,13 @@ class DashboardController extends Controller
             $error = $e->getMessage();
         }
 
-        return view('perf.sites', compact('sites', 'summaries', 'error'));
+        return Inertia::render('Sites', [
+            'sites' => $sites->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'origin' => $s->origin,
+                'href' => route('site', $s, false), 'summary' => $summaries[$s->id] ?? null])->values(),
+            'error' => $error,
+            'createUrl' => auth()->user()->isAdmin() ? route('site.create', [], false) : null,
+            'thresholds' => config('perf.thresholds'),
+        ]);
     }
 
     public function overview(Request $request, Site $site)
@@ -46,7 +58,7 @@ class DashboardController extends Controller
         $previous = $m->previousSummary();
         $targets = $m->targetStatus($site->targetList());
 
-        return view('perf.overview', $common + [
+        return Inertia::render('Overview', $this->shell($f, $common) + [
             'targets' => $targets,
             'summary' => $summary,
             'previous' => $previous,
@@ -71,7 +83,8 @@ class DashboardController extends Controller
         $columns['cacheable'] = 'Full-page cache';
         foreach ($columns as $column => $label) {
             $rows = $m->byColumn($metric, $column, 10);
-            $splits[$column] = ['label' => $label, 'rows' => $rows, 'sparks' => $rows ? $m->byColumnTrend($metric, $column, array_column($rows, 'value')) : []];
+            $splits[$column] = ['label' => $label, 'key' => Filters::keyFor($column), 'rows' => $rows,
+                'sparks' => $rows ? (object) $m->byColumnTrend($metric, $column, array_column($rows, 'value')) : (object) []];
         }
         // Only sites that send <meta name="page-cacheable"> (e.g. Magento with the PerfWatch module) get this split.
         if (! array_filter($splits['cacheable']['rows'], fn ($r) => $r['value'] !== '(not set)')) {
@@ -85,59 +98,87 @@ class DashboardController extends Controller
             default => [],
         };
 
-        return view('perf.metric', $common + $data + [
+        return Inertia::render('Metric', $this->shell($f, $common) + $data + [
             'metric' => $metric,
+            'about' => Fmt::ABOUT[$metric],
             'summary' => $m->summary(),
             'previous' => $m->previousSummary(),
             'trend' => $m->trend(),
             'previousTrend' => $m->previousTrend(),
             'histogram' => $m->histogram($metric),
-            'splits' => $splits,
+            'splits' => array_values($splits),
         ]);
     }
 
     public function pages(Request $request, Site $site)
     {
-        [, $m, $common] = $this->setup($request, $site, 'pages');
+        [$f, $m, $common] = $this->setup($request, $site, 'pages');
 
-        return view('perf.pages', $common + ['pages' => $m->pages()]);
+        return Inertia::render('Pages', $this->shell($f, $common) + ['pages' => $m->pages()]);
     }
 
     public function thirdParties(Request $request, Site $site)
     {
-        [, $m, $common] = $this->setup($request, $site, 'third');
+        [$f, $m, $common] = $this->setup($request, $site, 'third');
 
-        return view('perf.third-parties', $common + ['scripts' => $m->scriptHosts(50), 'phases' => $m->inpPhases()]);
+        return Inertia::render('ThirdParties', $this->shell($f, $common) + ['scripts' => $m->scriptHosts(50)]);
     }
 
     public function lab(Request $request, Site $site)
     {
-        [, $m, $common] = $this->setup($request, $site, 'lab');
+        [$f, $m, $common] = $this->setup($request, $site, 'lab', options: false);
+        $mins = $site->lab_interval_minutes;
 
-        return view('perf.lab', $common + [
+        return Inertia::render('Lab', $this->shell($f, $common) + [
             'lab' => $m->labVsField(),
-            'scores' => $m->labScores(90),
+            'scores' => (object) $m->labScores(90),
             // Releases over the whole history shown, not just the dashboard range.
             'labDeploys' => $site->deploys()->where('deployed_at', '>=', now()->subDays(90))->orderBy('deployed_at')->get(['release', 'kind', 'deployed_at'])
                 ->map(fn ($d) => ['t' => $d->deployed_at->utc()->format('Y-m-d H:i'), 'release' => $d->release, 'kind' => $d->kind]),
+            'interval' => $mins >= 60 ? ($mins / 60).' hours' : $mins.' minutes',
+            'psiEnabled' => (bool) $site->psi_enabled,
+            'runUrl' => auth()->check() ? route('site.lab.run', $site, false) : null,
         ]);
     }
 
     public function crux(Request $request, Site $site)
     {
-        [$f, $m, $common] = $this->setup($request, $site, 'crux');
+        [$f, $m, $common] = $this->setup($request, $site, 'crux', options: false);
+        $device = ($f->active['device'] ?? 'mobile') === 'desktop' ? 'desktop' : 'mobile';
+        $crux = $m->cruxLatest();
+        $source = Crux::sourceFor($site);
+        $last = $source && ! $crux ? Crux::lastPull($site->id) : null;
 
-        return view('perf.crux', $common + [
-            'crux' => $m->cruxLatest(),
-            'history' => $m->cruxHistory($f->active['device'] ?? 'mobile'),
+        return Inertia::render('Crux', $this->shell($f, $common) + [
+            'crux' => $crux,
+            'history' => $m->cruxHistory($device),
+            'device' => $device,
+            'origin' => $site->origin,
+            'hasKey' => (bool) $source,
+            'lastPull' => $last ? $last + ['ago' => \Illuminate\Support\Carbon::parse($last['at'])->diffForHumans()] : null,
+            'pullUrl' => $source && auth()->user()?->isAdmin() ? route('settings.crux.pull', [], false) : null,
         ]);
     }
 
     public function install(Request $request, Site $site)
     {
-        [, $m, $common] = $this->setup($request, $site, 'install');
+        [$f, $m, $common] = $this->setup($request, $site, 'install', options: false);
+        $base = rtrim(config('app.url'), '/');
+        $status = $m->installStatus();
 
-        return view('perf.install', $common + ['status' => $m->installStatus()]);
+        return Inertia::render('Install', $this->shell($f, $common) + [
+            'status' => $status + ['ago' => ! empty($status['last_seen']) && ($status['views_24h'] ?? 0)
+                ? \Illuminate\Support\Carbon::parse($status['last_seen'], 'UTC')->diffForHumans() : null],
+            'statusUrl' => route('site.install.status', $site, false),
+            'snippet' => $site->snippet($base),
+            'src' => $base.'/rum.js?key='.$site->public_key,
+            'base' => $base,
+            'host' => $site->host(),
+            'appHost' => parse_url($base, PHP_URL_HOST),
+            'samplePct' => round($site->sample_rate * 100),
+            // The deploy token is a secret: only admins see the pipeline command.
+            'deployToken' => $request->user()->isAdmin() ? $site->deploy_token : null,
+        ]);
     }
 
     /** Polled by the install page to show "receiving data". */
@@ -156,25 +197,4 @@ class DashboardController extends Controller
         return back()->with('status', "Queued $count lab tests".($site->psi_enabled ? ' and Google PageSpeed Insights' : '').'. Results appear here in a few minutes.');
     }
 
-    /** Filters, query layer and the data every page in the shell needs. */
-    private function setup(Request $request, Site $site, string $section): array
-    {
-        $f = Filters::fromRequest($request);
-        $m = new Metrics(ClickHouse::make(), $site, $f);
-
-        $deploys = $site->deploys()
-            ->whereBetween('deployed_at', [now()->setTimestamp($f->start()), now()->setTimestamp($f->end())])
-            ->orderBy('deployed_at')
-            ->get(['id', 'release', 'note', 'kind', 'deployed_at']);
-
-        return [$f, $m, [
-            'site' => $site,
-            'sites' => Site::orderBy('name')->get(['id', 'name']),
-            'section' => $section,
-            'f' => $f,
-            'options' => $m->filterOptions(),
-            'deploys' => $deploys,
-            'thresholds' => config('perf.thresholds'),
-        ]];
-    }
 }

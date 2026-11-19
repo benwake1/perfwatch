@@ -248,6 +248,24 @@ class Filters
         return array_values(array_unique($labels));
     }
 
+    /** Everything the React filter bar needs; it rebuilds links itself the same way query() does. */
+    public function props(array $options): array
+    {
+        $q = $this->query();
+
+        return [
+            'range' => $this->range,
+            'defaultRange' => self::DEFAULT_RANGE,
+            'label' => $this->rangeLabel(),
+            'ranges' => array_map(fn ($k) => ['value' => $k, 'label' => self::RANGES[$k][1]], array_keys(self::RANGES)),
+            'window' => $this->isWindow() ? ['from' => $q['from'], 'to' => $q['to']] : null,
+            'active' => (object) $this->active,
+            'labels' => array_map(fn ($d) => $d[1], self::DIMENSIONS),
+            'options' => (object) $options,
+            'bucketMinutes' => $this->bucketMinutes(),
+        ];
+    }
+
     public function label(string $key): string
     {
         return self::DIMENSIONS[$key][1] ?? $key;

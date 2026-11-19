@@ -1,0 +1,58 @@
+import { useForm, usePage } from "@inertiajs/react";
+import type { SharedProps } from "@/lib/types";
+import { AuthLayout } from "@/layouts/AuthLayout";
+import { ErrorBox } from "@/components/flash";
+import { CheckField, Field, Hint } from "@/components/kit";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+
+type Props = { providers: { label: string; href: string }[] };
+
+export default function Login({ providers }: Props) {
+  // Page errors, not just the form's: a failed SSO sign-in lands here with one too.
+  const { errors } = usePage<SharedProps>().props;
+  const form = useForm({ email: "", password: "", remember: true });
+  return (
+    <AuthLayout title="Sign in" description="Real-user, lab and CrUX performance for your sites.">
+      <div className="grid gap-5">
+        {providers.length > 0 && (
+          <>
+            <div className="grid gap-2">
+              {providers.map((p) => (
+                // SSO goes through the provider's own pages, so a full page load.
+                <Button key={p.href} variant="outline" className="w-full" asChild>
+                  <a href={p.href}>Continue with {p.label}</a>
+                </Button>
+              ))}
+            </div>
+            <div className="relative text-center text-xs text-muted-foreground after:absolute after:inset-x-0 after:top-1/2 after:border-t">
+              <span className="relative z-10 bg-card px-2">or use your email</span>
+            </div>
+          </>
+        )}
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.post("/login", { onFinish: () => form.reset("password") });
+          }}
+        >
+          <ErrorBox errors={[errors.email, errors.password]} />
+          <Field label="Email" htmlFor="email">
+            <Input id="email" type="email" required autoFocus autoComplete="username" value={form.data.email} onChange={(e) => form.setData("email", e.target.value)} />
+          </Field>
+          <Field label="Password" htmlFor="password">
+            <Input id="password" type="password" required autoComplete="current-password" value={form.data.password} onChange={(e) => form.setData("password", e.target.value)} />
+          </Field>
+          <CheckField id="remember" checked={form.data.remember} onChange={(v) => form.setData("remember", v)}>
+            Keep me signed in
+          </CheckField>
+          <Button type="submit" className="w-full" disabled={form.processing}>
+            Sign in
+          </Button>
+        </form>
+        <Hint className="text-center">No account? Ask a PerfWatch admin to add you.</Hint>
+      </div>
+    </AuthLayout>
+  );
+}

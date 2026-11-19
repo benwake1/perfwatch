@@ -1,0 +1,118 @@
+import { useState } from "react";
+import { Link, router } from "@inertiajs/react";
+import { Check, Link2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { filterQuery, withFilters } from "@/lib/filters";
+import type { FilterProps } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+const ALL = "__all__";
+const DIMENSIONS: [string, string][] = [
+  ["device", "All devices"],
+  ["type", "All page types"],
+  ["browser", "All browsers"],
+  ["country", "All countries"],
+  ["conn", "All connections"],
+  ["nav", "All navigations"],
+  ["release", "All releases"],
+  ["cache", "Any cache state"],
+];
+
+/** Range and dimension dropdowns; active filters show as removable chips. Every change is a new, shareable URL. */
+export function FilterBar({ filters: f, path }: { filters: FilterProps; path: string }) {
+  const [copied, setCopied] = useState(false);
+  const go = (changes: Record<string, string | null>) =>
+    router.get(path, filterQuery(f, changes), { preserveScroll: true, preserveState: false });
+
+  const active = Object.entries(f.active);
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={f.window ? "__window__" : f.range} onValueChange={(v) => go({ range: v })}>
+          <SelectTrigger size="sm" aria-label="Date range" className="min-w-36 border-primary/40 font-medium">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {f.window && (
+              <SelectItem value="__window__" disabled>
+                {f.label}
+              </SelectItem>
+            )}
+            {f.ranges.map((r) => (
+              <SelectItem key={r.value} value={r.value}>
+                {r.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        {DIMENSIONS.map(([key, all]) => {
+          const values = f.options[key] ?? [];
+          const current = f.active[key];
+          if (values.length < 2 && current === undefined) return null;
+          const list = current !== undefined && !values.includes(current) ? [...values, current] : values;
+          return (
+            <Select key={key} value={current ?? ALL} onValueChange={(v) => go({ [key]: v === ALL ? null : v })}>
+              <SelectTrigger size="sm" aria-label={f.labels[key]} className={cn(current !== undefined && "border-primary/40 font-medium")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={ALL}>{all}</SelectItem>
+                {list.map((v) => (
+                  <SelectItem key={v} value={v}>
+                    {v}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          );
+        })}
+
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto text-muted-foreground"
+          title="Copy a link to this exact view, filters included"
+          onClick={() =>
+            navigator.clipboard.writeText(location.href).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1800);
+            })
+          }
+        >
+          {copied ? <Check /> : <Link2 />}
+          {copied ? "Link copied" : "Copy link"}
+        </Button>
+      </div>
+
+      {(active.length > 0 || f.window) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          {f.window && (
+            <Chip label="Time" value={f.label} href={withFilters(path, f, { range: f.range })} remove={`Back to ${f.ranges.find((r) => r.value === f.range)?.label.toLowerCase()}`} />
+          )}
+          {active.map(([k, v]) => (
+            <Chip key={k} label={f.labels[k] ?? k} value={v} href={withFilters(path, f, { [k]: null })} remove={`Remove ${f.labels[k] ?? k} filter`} />
+          ))}
+          {active.length > 1 && (
+            <Link href={withFilters(path, { ...f, active: {}, window: null })} className="px-1 text-xs text-muted-foreground underline-offset-2 hover:underline" preserveScroll>
+              Clear all
+            </Link>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Chip({ label, value, href, remove }: { label: string; value: string; href: string; remove: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border bg-secondary/60 py-0.5 pr-1 pl-2.5 text-xs">
+      <span className="text-muted-foreground">{label}:</span>
+      <strong className="font-medium">{value}</strong>
+      <Link href={href} preserveScroll aria-label={remove} title={remove} className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+        <X className="size-3" />
+      </Link>
+    </span>
+  );
+}

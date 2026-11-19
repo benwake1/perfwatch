@@ -9,7 +9,15 @@ RUN npm ci
 COPY rum/src ./src
 RUN npm run build
 
-# 2. Laravel skeleton + our code on top.
+# 2. Build the dashboard frontend (React, shadcn/ui, Evil Charts).
+FROM node:22-bookworm-slim AS frontend
+WORKDIR /frontend
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+RUN npm run build
+
+# 3. Laravel skeleton + our code on top.
 FROM dunglas/frankenphp:1-php8.3-bookworm AS app
 
 # pg_dump matching the Postgres 17 server (from the PostgreSQL apt repository), for backups.
@@ -36,11 +44,12 @@ RUN composer create-project "laravel/laravel:${LARAVEL_VERSION}" /tmp/laravel \
 WORKDIR /app
 
 # Google / GitHub sign-in.
-RUN composer require "laravel/socialite:^5.0" --update-no-dev --no-scripts --no-interaction --no-progress
+RUN composer require "laravel/socialite:^5.0" "inertiajs/inertia-laravel:^3.0" --update-no-dev --no-scripts --no-interaction --no-progress
 
 # Our application code overlays the skeleton (routes, bootstrap, app/, views, migrations).
 COPY src/ /app/
 COPY --from=rum /rum/dist/rum.js /app/public/rum.js
+COPY --from=frontend /frontend/dist /app/public/build
 
 RUN composer dump-autoload --optimize --no-dev \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \

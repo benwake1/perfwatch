@@ -1,0 +1,60 @@
+<?php
+
+namespace App\Http\Controllers\Concerns;
+
+use App\Models\Site;
+use App\Support\ClickHouse;
+use App\Support\Filters;
+use App\Support\Metrics;
+use Illuminate\Http\Request;
+
+/** Filters, query layer and the props every page inside a site's React shell needs. */
+trait SiteShell
+{
+    /** @return array{0: Filters, 1: Metrics, 2: array} */
+    protected function setup(Request $request, Site $site, string $section, bool $options = true): array
+    {
+        $f = Filters::fromRequest($request);
+        $m = new Metrics(ClickHouse::make(), $site, $f);
+
+        $deploys = $site->deploys()
+            ->whereBetween('deployed_at', [now()->setTimestamp($f->start()), now()->setTimestamp($f->end())])
+            ->orderBy('deployed_at')
+            ->get(['id', 'release', 'note', 'kind', 'deployed_at']);
+
+        return [$f, $m, [
+            'site' => $site,
+            'section' => $section,
+            'options' => $options ? $m->filterOptions() : [],
+            'deploys' => $deploys,
+        ]];
+    }
+
+    /** Props for the React app shell: site switcher, navigation targets, filter bar, release markers. */
+    protected function shell(Filters $f, array $common): array
+    {
+        $site = $common['site'];
+
+        return [
+            'site' => ['id' => $site->id, 'name' => $site->name],
+            // A share-link visitor sees only the site they were given, not the names of the others.
+            'sites' => (auth()->check() ? Site::orderBy('name')->get(['id', 'name']) : collect([$site]))
+                ->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'href' => route('site', $s, false)])->values(),
+            'section' => $common['section'],
+            'routes' => [
+                'overview' => route('site', $site, false),
+                'metric' => route('site.metric', [$site, 'metric' => '__m__'], false),
+                'pages' => route('site.pages', $site, false),
+                'third' => route('site.third', $site, false),
+                'releases' => route('site.releases', $site, false),
+                'lab' => route('site.lab', $site, false),
+                'crux' => route('site.crux', $site, false),
+                'install' => route('site.install', $site, false),
+                'settings' => route('site.settings', $site, false),
+            ],
+            'filters' => $f->props($common['options']),
+            'deploys' => $common['deploys']->map(fn ($d) => $d->marker($f))->values(),
+            'thresholds' => config('perf.thresholds'),
+        ];
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Inertia\Testing\AssertableInertia as Assert;
 use App\Support\Backup;
 use App\Support\MailSettings;
 use Illuminate\Process\PendingProcess;
@@ -40,8 +41,9 @@ class SettingsTest extends TestCase
         $this->put(route('settings.backup'), $this->r2())->assertSessionHasNoErrors();
 
         $this->get(route('settings'))->assertOk()
-            ->assertSee('Backups')->assertSee('Back up now')->assertSee('Email')
-            ->assertSee('perf-backups')->assertDontSee('top-secret-value');
+            ->assertInertia(fn (Assert $page) => $page->component('Settings')
+                ->where('backup.bucket', 'perf-backups')->where('backup.hasSecret', true)->missing('backup.secret')->etc())
+            ->assertDontSee('top-secret-value');
 
         $this->actingAs($this->viewer())->get(route('settings'))->assertForbidden();
     }
@@ -116,7 +118,8 @@ class SettingsTest extends TestCase
         $this->artisan('perf:backup')->assertFailed();
         $this->assertFalse(Backup::last()['ok']);
 
-        $this->actingAs($this->admin())->get(route('settings'))->assertSee('The last backup failed')->assertSee('connection refused');
+        $this->actingAs($this->admin())->get(route('settings'))->assertInertia(fn (Assert $page) => $page
+            ->where('backupLast.ok', false)->where('backupLast.error', fn ($e) => str_contains($e, 'connection refused'))->etc());
     }
 
     public function test_back_up_now_is_picked_up_by_the_scheduler(): void
@@ -124,7 +127,7 @@ class SettingsTest extends TestCase
         Process::fake();
         $this->actingAs($this->admin())->post(route('settings.backup.run'))->assertRedirect();
         $this->assertTrue(Backup::isRequested());
-        $this->get(route('settings'))->assertSee('Backup running');
+        $this->get(route('settings'))->assertInertia(fn (Assert $page) => $page->where('backupRequested', true)->etc());
 
         $this->artisan('perf:backup --if-requested')->assertSuccessful();
         $this->assertFalse(Backup::isRequested());
@@ -143,7 +146,9 @@ class SettingsTest extends TestCase
         $this->assertSame('smtps', config('mail.mailers.smtp.scheme'));
         $this->assertSame('smtp-secret', config('mail.mailers.smtp.password'));
         $this->assertSame('perf@example.test', config('mail.from.address'));
-        $this->get(route('settings'))->assertSee('smtp.example.test')->assertDontSee('smtp-secret');
+        $this->get(route('settings'))->assertInertia(fn (Assert $page) => $page
+            ->where('mail.host', 'smtp.example.test')->where('mail.hasPassword', true)->missing('mail.password')->etc())
+            ->assertDontSee('smtp-secret');
 
         // Saving again without a password keeps it.
         $this->put(route('settings.mail'), ['host' => 'smtp.example.test', 'encryption' => 'tls', 'from_address' => 'perf@example.test'])->assertSessionHasNoErrors();

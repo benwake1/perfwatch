@@ -11,6 +11,7 @@ use App\Support\Metrics;
 use App\Support\Psi;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /** Releases and notes, targets, share links, the weekly email, accessibility and estimated views. */
@@ -22,8 +23,10 @@ class FeaturesTest extends TestCase
         $this->actingAs($this->admin());
         $deploy = $site->deploys()->firstOrFail();
 
-        $this->get(route('site.releases', $site))->assertOk()->assertSee('v2.3.0');
-        $this->get(route('site.release', [$site, $deploy]))->assertOk()->assertSee('v2.3.0')->assertSee('Product page');
+        $this->get(route('site.releases', $site))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Releases')
+            ->where('markers', fn ($m) => collect($m)->contains('release', 'v2.3.0'))->etc());
+        $this->get(route('site.release', [$site, $deploy]))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Release')
+            ->where('deploy.release', 'v2.3.0')->where('types', fn ($t) => collect($t)->contains('type', 'Product page'))->etc());
 
         $other = Site::create(['name' => 'Other', 'origin' => 'https://other.example']);
         $this->get(route('site.release', [$other, $deploy]))->assertNotFound();
@@ -62,7 +65,8 @@ class FeaturesTest extends TestCase
         $this->assertSame('note', $note->kind);
         $this->assertSame($viewer->id, $note->user_id);
 
-        $this->get(route('site.metric', [$site, 'metric' => 'lcp']))->assertOk()->assertSee('Black Friday');
+        $this->get(route('site.metric', [$site, 'metric' => 'lcp']))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Metric')
+            ->where('deploys', fn ($d) => collect($d)->contains('release', 'Black Friday'))->etc());
 
         $release = $site->deploys()->where('release', 'v2.3.0')->firstOrFail();
         $this->delete(route('release.destroy', [$site, $release]))->assertForbidden();
@@ -89,7 +93,10 @@ class FeaturesTest extends TestCase
         $this->assertSame(0.123, $targets[1]['value']);
 
         // 2 ms is impossible to meet, so the overview flags it.
-        $this->get(route('site', $site).'?range=28d')->assertOk()->assertSee('Targets')->assertSee('Product page: LCP is over its', false);
+        $this->get(route('site', $site).'?range=28d')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('targets.0.met', false)
+            ->where('insights', fn ($i) => collect($i)->contains(fn ($x) => str_starts_with($x['title'], 'Product page: LCP is over its')))
+            ->etc());
 
         $this->delete(route('target.destroy', [$site, 0]))->assertRedirect();
         $this->assertCount(1, $site->fresh()->targetList());
@@ -113,7 +120,11 @@ class FeaturesTest extends TestCase
         $this->flushSession();
 
         $this->get($url)->assertRedirect(route('site', $site));
-        $this->get(route('site', $site))->assertOk()->assertSee('Read-only view')->assertDontSee('Settings');
+        $this->get(route('site', $site))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('auth', null)
+            ->where('shareLink.site', $site->id)
+            ->has('sites', 1) // other sites' names aren't sent to a share link
+            ->etc());
         $this->get(route('site.metric', [$site, 'metric' => 'lcp']))->assertOk();
         $this->get(route('site.releases', $site))->assertOk();
         $this->get(route('site', $other))->assertForbidden();
@@ -198,7 +209,8 @@ class FeaturesTest extends TestCase
         $this->assertSame(10, (int) $s['views']);
         $this->assertSame(40, (int) $s['est_views']);
 
-        $this->actingAs($this->admin())->get(route('site', $site))->assertOk()->assertSee('~40');
+        $this->actingAs($this->admin())->get(route('site', $site))->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->where('summary.views', 10)->where('summary.est_views', 40)->etc());
     }
 
     public function test_crux_key_setting_still_reads_from_config(): void

@@ -7,6 +7,7 @@ use App\Support\Sso;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rules\Password;
+use Inertia\Inertia;
 
 class AuthController extends Controller
 {
@@ -17,7 +18,9 @@ class AuthController extends Controller
             return redirect()->route('setup');
         }
 
-        return view('perf.auth.login', ['providers' => Sso::providers()]);
+        return Inertia::render('Login', [
+            'providers' => array_map(fn ($p) => ['label' => Sso::LABELS[$p], 'href' => route('sso.redirect', $p, false)], Sso::providers()),
+        ]);
     }
 
     public function login(Request $request)
@@ -50,7 +53,7 @@ class AuthController extends Controller
     {
         abort_if(User::query()->exists(), 404);
 
-        return view('perf.auth.setup');
+        return Inertia::render('Setup');
     }
 
     public function setup(Request $request)

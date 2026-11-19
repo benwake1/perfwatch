@@ -2,24 +2,28 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\SiteShell;
 use App\Models\Site;
 use App\Models\Template;
-use App\Support\ClickHouse;
 use App\Support\Crux;
-use App\Support\Filters;
 use App\Support\Metrics;
 use App\Support\Psi;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Inertia\Inertia;
 
 /** Add, edit and remove sites and their page templates from the dashboard. */
 class SiteController extends Controller
 {
+    use SiteShell;
+
     public function create()
     {
-        return view('perf.site-form', ['site' => new Site(['sample_rate' => 1, 'lab_interval_minutes' => 360])]);
+        return Inertia::render('SiteSettings', $this->formProps(new Site(['sample_rate' => 1, 'lab_interval_minutes' => 360])) + [
+            'storeUrl' => route('site.store', [], false),
+        ]);
     }
 
     public function store(Request $request)
@@ -32,15 +36,58 @@ class SiteController extends Controller
             ->with('status', "Added {$site->name}. Add the snippet below to the site; this page shows when data starts arriving.");
     }
 
-    public function edit(Site $site)
+    public function edit(Request $request, Site $site)
     {
+        [$f, $m, $common] = $this->setup($request, $site, 'settings', options: false);
         try {
-            $types = (new Metrics(ClickHouse::make(), $site, new Filters))->knownPageTypes();
+            $types = $m->knownPageTypes();
         } catch (\Throwable) {
             $types = [];
         }
+        $base = rtrim(config('app.url'), '/');
 
-        return view('perf.site-form', ['site' => $site, 'pageTypes' => $types, 'shares' => $site->shareLinks()->with('creator:id,name')->get()]);
+        return Inertia::render('SiteSettings', $this->shell($f, $common) + $this->formProps($site) + [
+            'snippet' => $site->snippet($base),
+            'deployCmd' => "curl -X POST $base/api/deploys -H \"Authorization: Bearer {$site->deploy_token}\" -d release=\$GIT_SHA",
+            'pageTypes' => $types,
+            'templates' => $site->templates->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'pattern' => $t->pattern, 'owner' => $t->owner,
+                'destroyUrl' => route('template.destroy', [$site, $t], false)])->values(),
+            'targets' => collect($site->targetList())->map(fn ($t, $i) => $t + ['destroyUrl' => route('target.destroy', [$site, $i], false)])->values(),
+            'shares' => $site->shareLinks()->with('creator:id,name')->get()->map(fn ($l) => [
+                'id' => $l->id, 'label' => $l->label,
+                'created' => $l->created_at->format('j M Y').($l->creator ? ' by '.$l->creator->name : ''),
+                'expires' => ! $l->expires_at ? 'Never' : ($l->isActive() ? $l->expires_at->format('j M Y') : null),
+                'lastUsed' => $l->last_used_at ? $l->last_used_at->diffForHumans() : 'Not yet',
+                'destroyUrl' => route('share.destroy', [$site, $l], false),
+            ])->values(),
+            'shareUrl' => session('share_url'),
+            'urls' => [
+                'update' => route('site.update', $site, false),
+                'destroy' => route('site.destroy', $site, false),
+                'template' => route('template.store', $site, false),
+                'target' => route('target.store', $site, false),
+                'share' => route('share.store', $site, false),
+            ],
+        ]);
+    }
+
+    /** The settings form's starting values. Keys are never sent back, only whether one is saved. */
+    private function formProps(Site $site): array
+    {
+        return [
+            'form' => [
+                'name' => $site->name ?? '',
+                'origin' => $site->origin ?? '',
+                'sample_rate' => (int) round(($site->sample_rate ?? 1) * 100),
+                'lab_urls' => implode("\n", $site->lab_urls ?? []),
+                'lab_interval_minutes' => (int) ($site->lab_interval_minutes ?? 360),
+                'competitors' => implode("\n", $site->competitors ?? []),
+                'psi_enabled' => (bool) $site->psi_enabled,
+            ],
+            'exists' => $site->exists,
+            'cruxOwn' => $site->exists && $site->crux_key ? Crux::mask($site->crux_key) : null,
+            'cruxGlobal' => (bool) Crux::globalSource(),
+        ];
     }
 
     /** Add a performance target: a p75 a page type (or the whole site) should stay under. */
