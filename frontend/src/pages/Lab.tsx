@@ -1,5 +1,6 @@
 import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Film } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
 import { usePage } from "@inertiajs/react";
 import { AppShell } from "@/layouts/AppShell";
 import { ChartFrame, TipBox, TipRow, markerLines } from "@/components/chart-kit";
@@ -130,20 +131,18 @@ function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Scor
             {r.path}
           </a>
           <Tag>{r.device}</Tag>
+          {r.debugUrl && (
+            <AppLink href={String(r.debugUrl)} className={buttonVariants({ variant: "outline", size: "sm" })}>
+              <Film />
+              Filmstrip, waterfall &amp; console
+            </AppLink>
+          )}
         </span>
       }
       description={
         <>
           {num(r.runs_total) ? `Last tested ${r.last_run} UTC · ${r.runs_total} tests so far` : "Not lab-tested yet"}
           {p && ` · PSI ${p.last_run} UTC`}
-          {r.debugUrl && (
-            <>
-              {" · "}
-              <AppLink className="text-primary hover:underline" href={String(r.debugUrl)}>
-                Filmstrip, waterfall &amp; console
-              </AppLink>
-            </>
-          )}
         </>
       }
       action={
