@@ -18,6 +18,16 @@ const MAX_RUNS = Number(env('LAB_MAX_RUNS', '5'));
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
+// Filmstrip: the page loads unthrottled, so it often finishes well inside
+// Lighthouse's default 3 s span and 8 frames miss it. 20 frames over at least
+// 1 s puts a frame every ~50 ms on a fast page; repeated frames are stored once.
+export const FILMSTRIP = { numberOfThumbnails: 20, minimumTimelineDuration: 1000 };
+
+export function labConfig(device) {
+  const base = device === 'desktop' ? desktopConfig : { extends: 'lighthouse:default' };
+  return { ...base, audits: [...(base.audits ?? []), { path: 'screenshot-thumbnails', options: FILMSTRIP }] };
+}
+
 export async function runOnce(url, device) {
   const chrome = await chromeLauncher.launch({
     chromePath: process.env.CHROME_PATH || undefined,
@@ -26,7 +36,7 @@ export async function runOnce(url, device) {
   try {
     // Best practices brings the console, deprecation and browser-issue audits.
     const flags = { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices'], throttlingMethod: THROTTLING };
-    const config = device === 'desktop' ? desktopConfig : undefined;
+    const config = labConfig(device);
     const result = await lighthouse(url, flags, config);
     // Console messages of every level live in the artifacts, not the report.
     result.lhr.__console = result.artifacts?.ConsoleMessages ?? [];
