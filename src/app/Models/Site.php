@@ -27,6 +27,7 @@ class Site extends Model
             'targets' => 'array',
             'query_params' => 'array',
             'conversions_enabled' => 'boolean',
+            'capture_console' => 'boolean',
             'lab_last_queued_at' => 'datetime',
         ];
     }
@@ -77,6 +78,9 @@ class Site extends Model
         }
         if ($this->conversions_enabled) {
             $query .= '&conv=1';
+        }
+        if ($this->capture_console) {
+            $query .= '&console=1';
         }
 
         return sprintf('<script async src="%s/rum.js?%s"></script>', rtrim($baseUrl, '/'), $query);

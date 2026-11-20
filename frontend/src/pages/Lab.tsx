@@ -136,6 +136,14 @@ function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Scor
         <>
           {num(r.runs_total) ? `Last tested ${r.last_run} UTC · ${r.runs_total} tests so far` : "Not lab-tested yet"}
           {p && ` · PSI ${p.last_run} UTC`}
+          {r.debugUrl && (
+            <>
+              {" · "}
+              <AppLink className="text-primary hover:underline" href={String(r.debugUrl)}>
+                Filmstrip, waterfall &amp; console
+              </AppLink>
+            </>
+          )}
         </>
       }
       action={

@@ -22,6 +22,7 @@ type Form = {
   psi_enabled: boolean;
   query_params: string;
   conversions_enabled: boolean;
+  capture_console: boolean;
 };
 
 type Common = { form: Form; exists: boolean; cruxOwn: string | null; cruxGlobal: boolean; defaultQueryParams: string };
@@ -166,6 +167,14 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
           hint="Links each visit's pages together so the Conversions page can compare how fast pages were for visitors who bought or signed up with those who didn't. It uses a random ID kept in the browser tab's session storage, deleted when the tab closes. No cookies, and nothing that identifies a person. The snippet changes when you turn this on, so update it on the site."
         >
           Track conversions
+        </CheckField>
+        <CheckField
+          id="s-console"
+          checked={form.data.capture_console}
+          onChange={(v) => form.setData("capture_console", v)}
+          hint="Also records console.error and console.warn calls on the Errors page, not just uncaught errors. Messages are cleaned of emails, long numbers and tokens before they're stored, but check your own logging doesn't print personal data. The snippet changes when you turn this on, so update it on the site."
+        >
+          Capture console errors and warnings
         </CheckField>
         <Field
           label="Pages to lab-test"

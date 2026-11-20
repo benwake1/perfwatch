@@ -22,6 +22,12 @@
 // window.PERFWATCH.currency) on every page says what the visitor is shopping
 // in, for the Currency filter. A conversion without its own currency uses it.
 // Page views in one browser tab are linked by a random id in sessionStorage.
+// Errors: uncaught errors and promise rejections, failed scripts, images and
+// stylesheets, Content Security Policy blocks and the browser's deprecation and
+// intervention reports are sent with the page view (at most 10 distinct ones).
+// With &console=1 (a site setting) console.error and console.warn calls are
+// sent too. Messages are cleaned of emails, numbers and tokens on the server.
+// Web fonts: when each font the page used started and finished loading.
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
 
 (function () {
@@ -38,6 +44,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
 
   const sample = parseFloat(opt('sample') || '1');
   const conv = opt('conv') === '1';
+  const captureConsole = opt('console') === '1';
   let data;
   // Callable before or after sampling; it only records anything on sampled page views.
   window.PerfWatch = window.PerfWatch || {};
@@ -46,7 +53,6 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.cv = String(name || 'conversion').slice(0, 60);
     data.cvv = typeof value === 'number' && isFinite(value) ? value : null;
     data.cvc = currency ? String(currency).slice(0, 3) : '';
-    lastSent = '';
     maybeFlush();
   };
 
@@ -135,8 +141,113 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     return best ? best.sel : '';
   }
 
-  addEventListener('error', () => { data.errors++; });
-  addEventListener('unhandledrejection', () => { data.errors++; });
+  // Distinct problems on this page view, keyed by kind + message + file + line.
+  const MAX_ERRS = 10;
+  const errs = new Map();
+  const cut = (v, n) => String(v == null ? '' : v).slice(0, n);
+  function record(k, m, f, l, c, st, quiet) {
+    m = cut(m, 400);
+    if (!m) return;
+    const id = k + '|' + m + '|' + (f || '') + '|' + (l || '');
+    const e = errs.get(id);
+    if (e) { if (e.n < 999) e.n++; return; }
+    if (errs.size >= MAX_ERRS) return;
+    errs.set(id, { k, m, f: cut(f, 500), l: l || 0, c: c || 0, s: cut(st, 1500), n: 1 });
+    if (!quiet) maybeFlush();
+  }
+  // "at fn (https://x/app.js:12:3)" or "fn@https://x/app.js:12:3": the first frame that isn't rum.js.
+  function caller(stack) {
+    const lines = String(stack || '').split('\n');
+    for (const line of lines) {
+      const m = line.match(/(https?:\/\/[^\s)]+?):(\d+):(\d+)/);
+      if (m && !/\/rum\.js/.test(m[1])) return { f: m[1], l: +m[2], c: +m[3] };
+    }
+    return {};
+  }
+
+  addEventListener('error', (e) => {
+    const t = e.target;
+    // Failed <script>, <img>, <link> etc: these don't bubble, so this listener runs in the capture phase.
+    if (t && t !== window && t.nodeType === 1) {
+      const url = t.currentSrc || t.src || t.href || '';
+      if (url && !String(url).startsWith('data:')) record('resource', 'Failed to load ' + t.tagName.toLowerCase(), url);
+      return;
+    }
+    data.errors++;
+    const err = e.error;
+    record('error', (err && err.name && err.message ? err.name + ': ' + err.message : e.message) || 'Error',
+      e.filename, e.lineno, e.colno, err && err.stack);
+  }, true);
+  addEventListener('unhandledrejection', (e) => {
+    data.errors++;
+    const r = e.reason;
+    const msg = r instanceof Error ? (r.name + ': ' + r.message) : typeof r === 'string' ? r : 'Unhandled rejection' + (r && r.constructor ? ' (' + r.constructor.name + ')' : '');
+    const at = r instanceof Error ? caller(r.stack) : {};
+    record('rejection', msg, at.f, at.l, at.c, r instanceof Error ? r.stack : '');
+  });
+  // Content Security Policy blocks: the directive and the blocked host only.
+  addEventListener('securitypolicyviolation', (e) => {
+    let blocked = e.blockedURI || '';
+    try { blocked = /^https?:/.test(blocked) ? new URL(blocked).host : blocked; } catch (x) { /* keep it */ }
+    record('csp', 'Blocked ' + (e.effectiveDirective || e.violatedDirective || '') + (blocked ? ' ' + blocked : ''), e.sourceFile, e.lineNumber, e.columnNumber);
+  });
+  // Deprecations and interventions the browser reports (Chromium).
+  try {
+    if (window.ReportingObserver) {
+      new ReportingObserver((reports) => {
+        for (const r of reports) {
+          const b = r.body || {};
+          record(r.type, b.message || b.id || r.type, b.sourceFile, b.lineNumber, b.columnNumber);
+        }
+      }, { types: ['deprecation', 'intervention'], buffered: true }).observe();
+    }
+  } catch (e) { /* not supported */ }
+  // The site's own console.error / console.warn, only when the site turns it on.
+  if (captureConsole && window.console) {
+    const text = (args) => Array.prototype.map.call(args, (a) =>
+      a instanceof Error ? a.name + ': ' + a.message
+        : typeof a === 'string' ? a
+          : typeof a === 'number' || typeof a === 'boolean' ? String(a)
+            : a == null ? String(a) : '[' + (a.constructor && a.constructor.name || typeof a) + ']'
+    ).join(' ');
+    [['error', 'console'], ['warn', 'warning']].forEach(([fn, kind]) => {
+      const orig = console[fn];
+      if (typeof orig !== 'function') return;
+      console[fn] = function () {
+        try {
+          const err = Array.prototype.find.call(arguments, (a) => a instanceof Error);
+          const stack = err ? err.stack : new Error().stack;
+          const at = caller(stack);
+          record(kind, text(arguments), at.f, at.l, at.c, err ? err.stack : '');
+        } catch (e) { /* never break the page's logging */ }
+        return orig.apply(this, arguments);
+      };
+    });
+  }
+
+  // Requests that came back 4xx/5xx (Chromium reports the status for same-origin and CORS resources),
+  // and the web fonts the page loaded. Read when the beacon is sent.
+  const FONT = /\.(woff2?|ttf|otf|eot)(\?|#|$)/i;
+  const seenHttp = new Set();
+  function resources() {
+    let entries = [];
+    try { entries = performance.getEntriesByType('resource'); } catch (e) { return; }
+    const fonts = [];
+    for (const r of entries) {
+      if (r.responseStatus >= 400 && !seenHttp.has(r.name)) {
+        seenHttp.add(r.name);
+        // A failed <img> or <script> was already recorded with its tag; this adds the status.
+        let dup = null;
+        errs.forEach((e) => { if (e.k === 'resource' && e.f === cut(r.name, 500)) dup = e; });
+        if (dup) dup.m += ' (HTTP ' + r.responseStatus + ')';
+        else record('http', 'HTTP ' + r.responseStatus, r.name, 0, 0, '', true);
+      }
+      if (FONT.test(r.name) && fonts.length < 8) {
+        fonts.push({ u: cut(r.name, 500), s: round(r.startTime), e: round(r.responseEnd), z: r.transferSize || 0 });
+      }
+    }
+    data.fonts = fonts;
+  }
 
   // Keep the latest value of every metric; we only send when the page is hidden.
   const opts = { reportAllChanges: true };
@@ -236,6 +347,8 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.pc = cacheable();
     data.cur = currency();
     conversion();
+    resources();
+    data.errs = Array.from(errs.values());
     const body = JSON.stringify(data);
     if (body === lastSent) return;
     lastSent = body;
@@ -259,6 +372,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.started = Date.now();
     data.url = location.href;
     data.errors = 0;
+    errs.clear();
     data.nav = 'back-forward-cache';
     if (session) data.land = 0;
     lastSent = '';

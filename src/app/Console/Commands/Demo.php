@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Site;
 use App\Support\BeaconRow;
 use App\Support\ClickHouse;
+use App\Support\DemoLab;
 use Illuminate\Console\Command;
 
 class Demo extends Command
@@ -20,9 +21,10 @@ class Demo extends Command
             'lab_urls' => [],
             'competitors' => [],
             'conversions_enabled' => true,
+            'capture_console' => true,
         ]);
-        // Sites made by older versions of this command didn't track conversions.
-        $site->update(['conversions_enabled' => true]);
+        // Sites made by older versions of this command didn't track conversions or console messages.
+        $site->update(['conversions_enabled' => true, 'capture_console' => true]);
         if ($site->templates()->doesntExist()) {
             $site->templates()->create(['name' => 'Checkout', 'pattern' => '/checkout/**', 'owner' => 'Team Payments', 'position' => 0]);
         }
@@ -47,12 +49,26 @@ class Demo extends Command
         ];
         $now = (int) (microtime(true) * 1000);
 
+        $ch = ClickHouse::make();
         $rows = [];
+        $errors = [];
+        $made = 0;
+        // Inserted in batches as they're made, to keep memory down.
+        $save = function () use ($ch, &$rows, &$errors, &$made) {
+            $ch->insert('pageviews', $rows);
+            $ch->insert('errors', $errors);
+            $made += count($rows);
+            $rows = [];
+            $errors = [];
+        };
         $total = (int) $this->option('views');
         // Varnish caches most pages; checkout always goes to the server. The CDN passes HTML through.
         $hitRate = fn (string $path) => str_starts_with($path, '/checkout') ? 0 : (str_starts_with($path, '/products') ? 0.7 : 0.9);
         $i = 0;
-        while (count($rows) < $total) {
+        while ($made + count($rows) < $total) {
+            if (count($rows) >= 2000) {
+                $save();
+            }
             // One visit: 1-5 page views a few seconds to minutes apart, in one tab session.
             $visitAge = mt_rand(0, 28 * 86_400_000);
             $mobile = mt_rand(1, 10) <= 6;
@@ -96,6 +112,10 @@ class Demo extends Command
                 if ($v === 0) {
                     $landingLcp = $b['lcp'];
                 }
+                if (! $instant) {
+                    $b['fonts'] = $this->fonts($base, $b['fcp'], $mobile);
+                    $b['errs'] = $this->errors($base, $path, $release, $mobile, $b['pt'] ?: $path);
+                }
                 if (mt_rand(1, 3) > 1) {
                     $b += [
                         'inp' => mt_rand(40, $mobile ? 800 : 350), 'inp_el' => $elements[array_rand($elements)],
@@ -108,6 +128,7 @@ class Demo extends Command
                 $row = BeaconRow::build($b, $info, $countries[array_rand($countries)], $uas[array_rand($uas)], $now - $age);
                 if ($row) {
                     $rows[] = $row;
+                    array_push($errors, ...BeaconRow::errors($b, $row, $info));
                 }
             }
             // Faster first pages convert more often: about 6% good, 3.5% needs improvement, 1.8% poor.
@@ -128,13 +149,69 @@ class Demo extends Command
             $i++;
         }
 
-        $ch = ClickHouse::make();
-        foreach (array_chunk($rows, 5000) as $chunk) {
-            $ch->insert('pageviews', $chunk);
-        }
+        $save();
+        [$labRuns, $labDebug] = DemoLab::rows($site->id, $base, (int) ($now / 1000));
+        $ch->insert('lab_runs', $labRuns);
+        $ch->insert('lab_debug', $labDebug);
 
-        $this->info(sprintf('Demo shop (site #%d) now has %d page views over 28 days. Open the dashboard to explore.', $site->id, count($rows)));
+        $this->info(sprintf('Demo shop (site #%d) now has %d page views over 28 days. Open the dashboard to explore.', $site->id, $made));
 
         return self::SUCCESS;
+    }
+
+    /** Two brand fonts; the bold one has no preload so it often lands after the first paint. */
+    private function fonts(string $base, int $fcp, bool $mobile): array
+    {
+        $slow = $mobile ? 2 : 1;
+        $s = mt_rand(150, 400) * $slow;
+        $regular = ['u' => "$base/static/fonts/brand-regular.woff2", 's' => $s, 'e' => $s + mt_rand(60, 250) * $slow, 'z' => 24_100];
+        $s2 = $fcp - mt_rand(-200, 300);
+        $bold = ['u' => "$base/static/fonts/brand-bold.woff2", 's' => max(100, $s2), 'e' => max(100, $s2) + mt_rand(80, 500) * $slow, 'z' => mt_rand(0, 3) ? 26_300 : 0];
+
+        return [$regular, $bold];
+    }
+
+    /** A mix of errors a real shop sees: some ongoing, one brought in by v2.3.0, one by v2.3.1. */
+    private function errors(string $base, string $path, string $release, bool $mobile, string $type): array
+    {
+        $out = [];
+        $roll = fn (int $perMille) => mt_rand(0, 999) < $perMille;
+        $isProduct = str_starts_with($path, '/products');
+        $hash = $release === 'v2.2.4' ? '1d0e7a42' : ($release === 'v2.3.0' ? '3f9a2b1c' : '8c41de07');
+        if ($isProduct && $release !== 'v2.2.4' && $roll($release === 'v2.3.0' ? 140 : 25)) {
+            $out[] = ['k' => 'error', 'm' => "TypeError: Cannot read properties of undefined (reading 'width')", 'f' => "$base/static/js/gallery.$hash.js", 'l' => 212, 'c' => 18,
+                's' => "TypeError: Cannot read properties of undefined (reading 'width')\n    at Gallery.measure ($base/static/js/gallery.$hash.js:212:18)\n    at Gallery.init ($base/static/js/gallery.$hash.js:88:10)\n    at HTMLDocument.<anonymous> ($base/static/js/app.$hash.js:14:3)"];
+        }
+        if ($release === 'v2.3.1' && $isProduct && $roll(60)) {
+            $out[] = ['k' => 'error', 'm' => 'ReferenceError: lazySizes is not defined', 'f' => "$base/static/js/gallery.$hash.js", 'l' => 40, 'c' => 5,
+                's' => "ReferenceError: lazySizes is not defined\n    at loadNext ($base/static/js/gallery.$hash.js:40:5)\n    at IntersectionObserver.<anonymous> ($base/static/js/gallery.$hash.js:31:9)"];
+        }
+        if ($roll(str_starts_with($path, '/checkout') ? 90 : 15)) {
+            $out[] = ['k' => 'rejection', 'm' => 'TypeError: Failed to fetch', 'f' => "$base/static/js/app.$hash.js", 'l' => 301, 'c' => 12,
+                's' => "TypeError: Failed to fetch\n    at refreshBasket ($base/static/js/app.$hash.js:301:12)"];
+        }
+        if ($roll(40)) {
+            $out[] = ['k' => 'error', 'm' => 'Script error.', 'f' => '', 'l' => 0, 'c' => 0];
+        }
+        if ($path === '/' && $roll(500)) {
+            $out[] = ['k' => 'http', 'm' => "HTTP 404 $base/media/banner-old.webp", 'f' => "$base/media/banner-old.webp"];
+        }
+        if ($roll(20)) {
+            $out[] = ['k' => 'resource', 'm' => 'Failed to load script https://tags.ab-test.example/t.js', 'f' => 'https://tags.ab-test.example/t.js'];
+        }
+        if ($roll(30)) {
+            $out[] = ['k' => 'csp', 'm' => 'Blocked script-src widget.chat-vendor.example', 'f' => "$base$path"];
+        }
+        if (! $mobile && $roll(250)) {
+            $out[] = ['k' => 'deprecation', 'm' => 'Unload event listeners are deprecated and will be removed.', 'f' => 'https://cdn.consent-vendor.example/cmp.js', 'l' => 1, 'c' => 9020];
+        }
+        if (str_starts_with($path, '/checkout') && $roll(70)) {
+            $out[] = ['k' => 'console', 'm' => 'Payment form error for jane.doe@example.com order 100004417: card declined', 'f' => "$base/static/js/checkout.$hash.js", 'l' => 77, 'c' => 3, 'n' => mt_rand(1, 3)];
+        }
+        if ($isProduct && $roll(80)) {
+            $out[] = ['k' => 'warning', 'm' => "Image $type is missing width and height attributes", 'f' => "$base/static/js/app.$hash.js", 'l' => 120, 'c' => 7];
+        }
+
+        return $out;
     }
 }

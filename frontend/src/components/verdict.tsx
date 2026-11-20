@@ -41,6 +41,12 @@ export type Review = {
   after: Row;
   window: { before_h: number; after_h: number };
   closed: boolean;
+  /** JavaScript errors either side; shown next to the verdict, never part of it. */
+  errors?: {
+    before: { views: number; js_views: number; share: number | null };
+    after: { views: number; js_views: number; share: number | null };
+    new: { fingerprint: string; kind: string; message: string; source: string; views: number }[];
+  };
 };
 
 export type Reviewed = { at: string; by: string | null; note: string | null } | null;

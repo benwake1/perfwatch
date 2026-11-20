@@ -107,9 +107,127 @@ class BeaconRow
             'conversion_value' => $conversion !== '' && $num('cvv') !== null && abs($num('cvv')) < 1e12 ? $num('cvv') : null,
             // The value's currency; the page's currency when the page didn't say.
             'conversion_currency' => $conversion !== '' && $num('cvv') !== null ? (self::currency($b['cvc'] ?? null) ?: self::currency($b['cur'] ?? null)) : '',
-        ];
+        ] + self::fonts($b['fonts'] ?? null);
 
         return $row;
+    }
+
+    /** Web fonts from the beacon as parallel arrays for the font_* columns. */
+    public static function fonts(mixed $raw): array
+    {
+        $out = ['font_urls' => [], 'font_start' => [], 'font_end' => [], 'font_bytes' => []];
+        foreach (is_array($raw) ? array_slice($raw, 0, 8) : [] as $f) {
+            if (! is_array($f) || ! is_string($f['u'] ?? null) || ! preg_match('#^https?://#', $f['u'])
+                || ! is_numeric($f['s'] ?? null) || ! is_numeric($f['e'] ?? null)) {
+                continue;
+            }
+            $out['font_urls'][] = mb_substr(self::withoutQuery($f['u']), 0, 500);
+            $out['font_start'][] = max(0, (float) $f['s']);
+            $out['font_end'][] = max(0, (float) $f['e']);
+            $out['font_bytes'][] = is_numeric($f['z'] ?? null) ? (int) max(0, min(4_000_000_000, $f['z'])) : 0;
+        }
+
+        return $out;
+    }
+
+    /** Kinds of problem rum.js reports, in the order the Errors page groups them. */
+    public const ERROR_KINDS = [
+        'error' => 'JavaScript error', 'rejection' => 'Unhandled promise rejection', 'console' => 'console.error',
+        'warning' => 'console.warn', 'resource' => 'Failed to load', 'http' => 'HTTP error',
+        'csp' => 'Blocked by CSP', 'deprecation' => 'Deprecation', 'intervention' => 'Browser intervention',
+    ];
+
+    /** JavaScript errors proper, as opposed to failed requests and browser reports. */
+    public const JS_KINDS = ['error', 'rejection', 'console'];
+
+    /**
+     * errors rows for a page view: one per distinct problem the beacon carried.
+     * Messages and stacks are cleaned (see scrub()), URLs lose their query
+     * strings, and the fingerprint ignores line numbers and build hashes so the
+     * same error groups together across releases.
+     */
+    public static function errors(array $b, array $row, array $site): array
+    {
+        if (! is_array($b['errs'] ?? null)) {
+            return [];
+        }
+        $out = [];
+        foreach (array_slice($b['errs'], 0, 10) as $e) {
+            if (! is_array($e) || ! isset(self::ERROR_KINDS[$e['k'] ?? ''])) {
+                continue;
+            }
+            $kind = $e['k'];
+            $message = self::scrub(is_scalar($e['m'] ?? null) ? (string) $e['m'] : '', 300);
+            if ($message === '') {
+                continue;
+            }
+            $source = is_string($e['f'] ?? null) && preg_match('#^https?://#', $e['f']) ? mb_substr(self::withoutQuery($e['f']), 0, 500) : '';
+            $stack = implode("\n", array_slice(array_map(fn ($l) => self::scrub($l, 300), explode("\n", is_string($e['s'] ?? null) ? $e['s'] : '')), 0, 8));
+            $srcHost = (string) (parse_url($source, PHP_URL_HOST) ?? '');
+            $own = $srcHost === '' || $srcHost === $site['host'] || str_ends_with($srcHost, '.'.$site['host']);
+
+            $fingerprint = self::fingerprint($kind, $message, $source);
+            $count = is_numeric($e['n'] ?? null) ? (int) max(1, min(65535, $e['n'])) : 1;
+            // One row per problem per page view (the table keeps one): the same error from two lines adds up.
+            if (isset($out[$fingerprint])) {
+                $out[$fingerprint]['count'] = min(65535, $out[$fingerprint]['count'] + $count);
+
+                continue;
+            }
+            $out[$fingerprint] = [
+                'site_id' => $row['site_id'],
+                'pv_id' => $row['pv_id'],
+                'at' => $row['started_at'],
+                'received_at' => $row['received_at'],
+                'fingerprint' => $fingerprint,
+                'kind' => $kind,
+                'message' => $message,
+                'source' => $source,
+                'line' => is_numeric($e['l'] ?? null) ? (int) max(0, min(4_000_000_000, $e['l'])) : 0,
+                'col' => is_numeric($e['c'] ?? null) ? (int) max(0, min(4_000_000_000, $e['c'])) : 0,
+                'stack' => mb_substr(trim($stack), 0, 1500),
+                'third_party' => $own ? 0 : 1,
+                'count' => $count,
+                'path' => $row['path'],
+                'template' => $row['template'],
+                'release' => $row['release'],
+                'device' => $row['device'],
+                'browser' => $row['browser'],
+            ];
+        }
+
+        return array_values($out);
+    }
+
+    /**
+     * Remove what could identify a person from an error message: query strings,
+     * emails, long numbers (order ids, card and phone numbers), UUIDs and long
+     * tokens. Whitespace is collapsed and the text cut short.
+     */
+    public static function scrub(string $text, int $max = 300): string
+    {
+        $t = preg_replace('~(https?://[^\s?#"\'<>()]+)[?#][^\s"\'<>()]*~u', '$1', $text);
+        $t = preg_replace('/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/iu', '<email>', $t);
+        $t = preg_replace('/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i', '<id>', $t);
+        $t = preg_replace('/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9._-]+/', '<token>', $t);
+        // Long runs of letters and digits mixed (API keys, session ids), but not file names or words.
+        $t = preg_replace('/(?<![\w.\/-])(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}(?![\w.\/-])/', '<token>', $t);
+        // Five or more digits, possibly split by spaces or dashes (card, phone and order numbers).
+        $t = preg_replace('/(?<![\w.:])\+?\d(?:[ -]?\d){4,}(?![\w.])/', '<number>', $t);
+        $t = trim(preg_replace('/\s+/u', ' ', (string) $t));
+
+        return mb_substr($t, 0, $max);
+    }
+
+    /** The same problem across page views and releases: numbers, quoted values and build hashes don't count. */
+    public static function fingerprint(string $kind, string $message, string $source): string
+    {
+        $m = preg_replace(['/\d+/', '/"[^"]*"|\'[^\']*\'/'], ['N', '""'], $message);
+        $file = preg_replace('/[.-][0-9a-f]{6,}(?=\.\w+$)/i', '', preg_replace('#^https?://#', '', $source));
+        // Failed requests group by the file; errors by message and the file they came from.
+        $key = in_array($kind, ['resource', 'http'], true) ? "$kind|$m|$file" : "$kind|$m|".($kind === 'csp' ? '' : $file);
+
+        return substr(hash('xxh128', $key), 0, 16);
     }
 
     /**

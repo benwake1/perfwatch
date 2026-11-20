@@ -671,6 +671,172 @@ class Metrics
         ", $this->p), 'template');
     }
 
+    // ----- Errors -------------------------------------------------------
+
+    /** Kinds in each tab of the Errors page. */
+    public const ERROR_GROUPS = [
+        'js' => ['error', 'rejection', 'console'],
+        'requests' => ['resource', 'http'],
+        'reports' => ['warning', 'csp', 'deprecation', 'intervention'],
+    ];
+
+    /**
+     * WHERE for the errors table: this period, and when dimension filters are
+     * on, only page views that match them (the filter columns live on pageviews).
+     */
+    private function errorsWhere(string $group = ''): string
+    {
+        $where = str_replace('started_at', 'at', $this->f->periodWhere());
+        if ($this->f->dimensionSql() !== '') {
+            $where .= " AND pv_id IN (SELECT pv_id FROM pageviews WHERE {$this->f->where()})";
+        }
+        if (isset(self::ERROR_GROUPS[$group])) {
+            $where .= " AND kind IN ('".implode("','", self::ERROR_GROUPS[$group])."')";
+        }
+
+        return $where;
+    }
+
+    private function kindsSql(string $group): string
+    {
+        return "('".implode("','", self::ERROR_GROUPS[$group])."')";
+    }
+
+    /** Page views, and how many of them hit each kind of problem. */
+    public function errorSummary(): array
+    {
+        $views = (int) ($this->ch->select("SELECT count() AS n FROM pageviews FINAL WHERE {$this->f->where()}", $this->p)[0]['n'] ?? 0);
+        $e = $this->ch->select("
+            SELECT uniqExactIf(pv_id, kind IN {$this->kindsSql('js')}) AS js_views,
+                uniqExactIf(pv_id, kind IN {$this->kindsSql('requests')}) AS request_views,
+                uniqExactIf(pv_id, kind IN {$this->kindsSql('reports')}) AS report_views,
+                uniqExactIf(fingerprint, kind IN {$this->kindsSql('js')}) AS js_issues,
+                uniqExactIf(fingerprint, kind IN {$this->kindsSql('requests')}) AS request_issues,
+                uniqExactIf(fingerprint, kind IN {$this->kindsSql('reports')}) AS report_issues
+            FROM errors FINAL WHERE {$this->errorsWhere()}
+        ", $this->p)[0] ?? [];
+
+        return ['views' => $views] + array_map('intval', $e);
+    }
+
+    /** Share of page views with a JavaScript error, per chart slot. */
+    public function errorTrend(): array
+    {
+        $views = $this->ch->select("
+            SELECT {$this->f->bucketSql()} AS t, count() AS views FROM pageviews FINAL WHERE {$this->f->where()} GROUP BY t
+        ", $this->p);
+        $errs = $this->ch->select("
+            SELECT {$this->f->bucketSql('at')} AS t, uniqExactIf(pv_id, kind IN {$this->kindsSql('js')}) AS js_views,
+                uniqExactIf(pv_id, kind IN {$this->kindsSql('requests')}) AS request_views
+            FROM errors FINAL WHERE {$this->errorsWhere()} GROUP BY t
+        ", $this->p);
+        $byT = [];
+        foreach ($errs as $r) {
+            $byT[substr((string) $r['t'], 0, 16)] = $r;
+        }
+        $rows = [];
+        foreach ($views as $v) {
+            $k = substr((string) $v['t'], 0, 16);
+            $n = (int) $v['views'];
+            $rows[] = ['t' => $v['t'], 'views' => $n,
+                'js' => $n ? round(100 * ($byT[$k]['js_views'] ?? 0) / $n, 2) : null,
+                'requests' => $n ? round(100 * ($byT[$k]['request_views'] ?? 0) / $n, 2) : null];
+        }
+
+        return $rows ? $this->fill($rows, ['views' => 0, 'js' => null, 'requests' => null]) : [];
+    }
+
+    /** Each distinct problem in the period, most page views affected first, with when it first appeared. */
+    public function errorGroups(string $group = '', int $limit = 100): array
+    {
+        $rows = $this->ch->select("
+            SELECT fingerprint, any(kind) AS kind, argMax(message, at) AS message, argMax(source, at) AS source,
+                argMax(line, at) AS line, argMax(col, at) AS col, argMaxIf(stack, at, stack != '') AS stack,
+                max(third_party) AS third_party, uniqExact(pv_id) AS views, sum(count) AS occurrences,
+                formatDateTime(max(at), '%Y-%m-%d %H:%i') AS last_seen,
+                topK(4)(browser) AS browsers, topK(4)(template) AS types, topK(4)(release) AS releases,
+                topK(5)(path) AS paths, topK(3)(device) AS devices
+            FROM errors FINAL WHERE {$this->errorsWhere($group)}
+            GROUP BY fingerprint ORDER BY views DESC, occurrences DESC LIMIT $limit
+        ", $this->p);
+        if (! $rows) {
+            return [];
+        }
+        $first = [];
+        foreach ($this->ch->select("
+            SELECT fingerprint, min(at) AS first_at, formatDateTime(min(at), '%Y-%m-%d %H:%i') AS first_seen, argMin(release, at) AS first_release
+            FROM errors WHERE site_id = {site:UInt32} AND fingerprint IN {fps:Array(String)}
+            GROUP BY fingerprint
+        ", $this->p + ['fps' => array_column($rows, 'fingerprint')]) as $f) {
+            $first[$f['fingerprint']] = $f;
+        }
+        foreach ($rows as &$r) {
+            $r['first_seen'] = $first[$r['fingerprint']]['first_seen'] ?? null;
+            $r['first_ts'] = isset($first[$r['fingerprint']]) ? strtotime($first[$r['fingerprint']]['first_at'].' UTC') : null;
+            $r['first_release'] = $first[$r['fingerprint']]['first_release'] ?? '';
+        }
+        unset($r);
+
+        return $rows;
+    }
+
+    /**
+     * Errors either side of a release marker: the share of page views with a
+     * JavaScript error before and after, and problems never seen before it.
+     */
+    public function markerErrors(int $start, int $at, int $end): array
+    {
+        $params = $this->p + ['m_start' => gmdate('Y-m-d H:i:s', $start), 'm_at' => gmdate('Y-m-d H:i:s', $at), 'm_end' => gmdate('Y-m-d H:i:s', max($end, $at))];
+        $dims = $this->f->dimensionSql() !== ''
+            ? " AND pv_id IN (SELECT pv_id FROM pageviews WHERE site_id = {site:UInt32} AND started_at >= {m_start:DateTime} AND started_at < {m_end:DateTime}{$this->f->dimensionSql()})" : '';
+        $sides = ['before' => ['views' => 0, 'js_views' => 0], 'after' => ['views' => 0, 'js_views' => 0]];
+        foreach ($this->ch->select("
+            SELECT if(started_at >= {m_at:DateTime}, 'after', 'before') AS side, count() AS views
+            FROM pageviews FINAL WHERE site_id = {site:UInt32} AND started_at >= {m_start:DateTime} AND started_at < {m_end:DateTime}{$this->f->dimensionSql()}
+            GROUP BY side
+        ", $params) as $r) {
+            $sides[$r['side']]['views'] = (int) $r['views'];
+        }
+        foreach ($this->ch->select("
+            SELECT if(at >= {m_at:DateTime}, 'after', 'before') AS side, uniqExact(pv_id) AS js_views
+            FROM errors FINAL WHERE site_id = {site:UInt32} AND at >= {m_start:DateTime} AND at < {m_end:DateTime}
+              AND kind IN {$this->kindsSql('js')}$dims
+            GROUP BY side
+        ", $params) as $r) {
+            $sides[$r['side']]['js_views'] = (int) $r['js_views'];
+        }
+        foreach ($sides as &$side) {
+            $side['share'] = $side['views'] ? round(100 * $side['js_views'] / $side['views'], 2) : null;
+        }
+        unset($side);
+
+        $new = $this->ch->select("
+            SELECT fingerprint, any(kind) AS kind, argMax(message, at) AS message, argMax(source, at) AS source, uniqExact(pv_id) AS views
+            FROM errors FINAL
+            WHERE site_id = {site:UInt32} AND at >= {m_at:DateTime} AND at < {m_end:DateTime}$dims
+              AND fingerprint NOT IN (SELECT fingerprint FROM errors WHERE site_id = {site:UInt32} AND at < {m_at:DateTime})
+            GROUP BY fingerprint ORDER BY views DESC LIMIT 10
+        ", $params);
+
+        return $sides + ['new' => array_map(fn ($r) => $r + ['views' => (int) $r['views']], $new)];
+    }
+
+    /** Web fonts real visitors loaded: how long each took and when it arrived, p75. */
+    public function fontTimings(int $limit = 20): array
+    {
+        return $this->ch->select("
+            SELECT url, count() AS views, quantileTDigest(0.75)(dur) AS dur_p75, quantileTDigest(0.75)(arrived) AS end_p75,
+                quantileTDigest(0.75)(fcp) AS fcp_p75, countIf(arrived > fcp) AS after_fcp, avgIf(bytes, bytes > 0) AS bytes
+            FROM (
+                SELECT u AS url, e - s AS dur, e AS arrived, fcp, b AS bytes
+                FROM pageviews FINAL
+                ARRAY JOIN font_urls AS u, font_start AS s, font_end AS e, font_bytes AS b
+                WHERE {$this->f->where()} AND fcp IS NOT NULL
+            )
+            GROUP BY url ORDER BY views DESC LIMIT $limit
+        ", $this->p);
+    }
+
     // ----- Lab and CrUX -------------------------------------------------
 
     /**
@@ -689,7 +855,8 @@ class Metrics
                 argMax(page_bytes, run_at) AS page_bytes, argMax(requests, run_at) AS requests,
                 argMax(lcp_element, run_at) AS lcp_element,
                 argMax(opportunities, run_at) AS opportunities, argMax(a11y_issues, run_at) AS a11y_issues,
-                argMax(error, run_at) AS error
+                argMax(error, run_at) AS error,
+                argMaxIf(run_id, run_at, run_id != '' AND run_id IN (SELECT run_id FROM lab_debug WHERE site_id = {site:UInt32})) AS run_id
             FROM lab_runs
             WHERE site_id = {site:UInt32}
             GROUP BY source, url, path, device ORDER BY url, device
@@ -741,6 +908,64 @@ class Metrics
         unset($row);
 
         return $lab;
+    }
+
+    /** One lab run with its timeline, or null when it's unknown or the timeline has expired. */
+    public function labRun(string $runId): ?array
+    {
+        $run = $this->ch->select("
+            SELECT url, path, device, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS run_at, score, a11y_score,
+                fcp, lcp, cls, tbt, ttfb, speed_index, page_bytes, requests, lcp_element, opportunities
+            FROM lab_runs
+            WHERE site_id = {site:UInt32} AND run_id = {run:String}
+            LIMIT 1
+        ", $this->p + ['run' => $runId])[0] ?? null;
+        $data = $this->ch->select('
+            SELECT data, notEmpty(report) AS has_report FROM lab_debug WHERE site_id = {site:UInt32} AND run_id = {run:String} LIMIT 1
+        ', $this->p + ['run' => $runId])[0] ?? null;
+        if (! $run || ! $data) {
+            return null;
+        }
+        $run['opportunities'] = json_decode($run['opportunities'] ?: '[]', true) ?: [];
+        $run['debug'] = json_decode($data['data'], true);
+        $run['has_report'] = (bool) $data['has_report'];
+
+        return $run;
+    }
+
+    /** Earlier runs of the same URL and device that still have a timeline, newest first. */
+    public function labRunsWithTimeline(string $url, string $device, int $limit = 30): array
+    {
+        return $this->ch->select("
+            SELECT r.run_id AS run_id, formatDateTime(r.run_at, '%Y-%m-%d %H:%i') AS run_at, r.score AS score, r.lcp AS lcp
+            FROM lab_runs AS r
+            WHERE r.site_id = {site:UInt32} AND r.url = {url:String} AND r.device = {device:String} AND r.run_id != ''
+              AND r.run_id IN (SELECT run_id FROM lab_debug WHERE site_id = {site:UInt32})
+            ORDER BY r.run_at DESC LIMIT $limit
+        ", $this->p + ['url' => $url, 'device' => $device]);
+    }
+
+    /** The Lighthouse report for a run, with its screenshots put back, as JSON; null when gone. */
+    public function labReport(string $runId): ?string
+    {
+        $row = $this->ch->select('
+            SELECT data, report FROM lab_debug WHERE site_id = {site:UInt32} AND run_id = {run:String} LIMIT 1
+        ', $this->p + ['run' => $runId])[0] ?? null;
+        $report = $row ? json_decode($row['report'], true) : null;
+        if (! is_array($report)) {
+            return null;
+        }
+        $debug = json_decode($row['data'], true) ?: [];
+        $images = $debug['images'] ?? [];
+        foreach ($report['audits']['screenshot-thumbnails']['details']['items'] ?? [] as $i => $frame) {
+            $img = $debug['frames'][$i]['img'] ?? null;
+            $report['audits']['screenshot-thumbnails']['details']['items'][$i]['data'] = $img !== null ? ($images[$img] ?? '') : '';
+        }
+        if (isset($report['audits']['final-screenshot']['details']) && isset($debug['final'])) {
+            $report['audits']['final-screenshot']['details']['data'] = $images[$debug['final']] ?? '';
+        }
+
+        return json_encode($report, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 
     /** Lab score and LCP over time for one URL and device. */

@@ -26,6 +26,7 @@ export type Routes = {
   releases: string;
   cache: string;
   conversions: string;
+  errors: string;
   lab: string;
   crux: string;
   install: string;

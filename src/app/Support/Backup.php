@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Process;
  */
 class Backup
 {
-    public const TABLES = ['pageviews', 'lab_runs', 'crux'];
+    public const TABLES = ['pageviews', 'lab_runs', 'crux', 'errors'];
 
     /** Setting keys. Secrets are only ever written, never sent back to the page. */
     public const FIELDS = [

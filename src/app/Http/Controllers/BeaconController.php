@@ -61,6 +61,8 @@ class BeaconController extends Controller
         if ($row === null) {
             return $done;
         }
+        // perf:flush splits these off into the errors table.
+        $row['_errors'] = BeaconRow::errors($b, $row, $site);
 
         Redis::rpush(config('perf.beacon_queue'), json_encode($row, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
 

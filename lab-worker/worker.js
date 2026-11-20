@@ -4,6 +4,8 @@
 import lighthouse, { desktopConfig } from 'lighthouse';
 import * as chromeLauncher from 'chrome-launcher';
 import { createClient } from 'redis';
+import { randomUUID } from 'node:crypto';
+import { debugData, slimReport } from './extract.js';
 
 const env = (k, d) => process.env[k] ?? d;
 const QUEUE = env('LAB_QUEUE', 'perf:lab_jobs');
@@ -22,9 +24,12 @@ export async function runOnce(url, device) {
     chromeFlags: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
   try {
-    const flags = { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility'], throttlingMethod: THROTTLING };
+    // Best practices brings the console, deprecation and browser-issue audits.
+    const flags = { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices'], throttlingMethod: THROTTLING };
     const config = device === 'desktop' ? desktopConfig : undefined;
     const result = await lighthouse(url, flags, config);
+    // Console messages of every level live in the artifacts, not the report.
+    result.lhr.__console = result.artifacts?.ConsoleMessages ?? [];
     return result.lhr;
   } finally {
     await chrome.kill();
@@ -68,7 +73,7 @@ export function a11yIssues(lhr) {
   return out.sort((x, y) => y.weight - x.weight || y.count - x.count).slice(0, 12).map(({ weight, ...rest }) => rest);
 }
 
-export function toRow(job, lhr, runs, error = '') {
+export function toRow(job, lhr, runs, error = '', runId = '') {
   const a = lhr?.audits ?? {};
   const num = (id) => (typeof a[id]?.numericValue === 'number' ? a[id].numericValue : null);
   const items = a['network-requests']?.details?.items ?? [];
@@ -97,11 +102,27 @@ export function toRow(job, lhr, runs, error = '') {
     opportunities: JSON.stringify(lhr ? opportunities(lhr) : []),
     a11y_issues: JSON.stringify(lhr ? a11yIssues(lhr) : []),
     error: String(error || lhr?.runtimeError?.message || '').slice(0, 1000),
+    source: 'local',
+    run_id: runId,
   };
 }
 
-async function insert(row) {
-  const qs = new URLSearchParams({ query: 'INSERT INTO lab_runs FORMAT JSONEachRow', database: CH_DB });
+/** The timeline behind a run, for the lab debug page; null when the run failed. */
+export function toDebugRow(job, lhr, runId, runAt) {
+  if (!lhr || lhr.runtimeError) return null;
+  const consoleMessages = lhr.__console;
+  delete lhr.__console;
+  return {
+    site_id: job.site_id,
+    run_id: runId,
+    run_at: runAt,
+    data: JSON.stringify(debugData(lhr, { ConsoleMessages: consoleMessages })),
+    report: JSON.stringify(slimReport(lhr)),
+  };
+}
+
+async function insert(row, table = 'lab_runs') {
+  const qs = new URLSearchParams({ query: `INSERT INTO ${table} FORMAT JSONEachRow`, database: CH_DB });
   const res = await fetch(`${CH_URL}/?${qs}`, {
     method: 'POST',
     headers: { 'X-ClickHouse-User': CH_USER, 'X-ClickHouse-Key': CH_PASS, 'Content-Type': 'application/x-ndjson' },
@@ -123,7 +144,10 @@ export async function handle(job) {
     }
   }
   const lhr = lhrs.length ? medianRun(lhrs) : null;
-  return toRow(job, lhr, lhrs.length, lhr ? '' : lastError || 'All runs failed');
+  const runId = lhr && !lhr.runtimeError ? randomUUID() : '';
+  const row = toRow(job, lhr, lhrs.length, lhr ? '' : lastError || 'All runs failed', runId);
+  const debug = runId ? toDebugRow(job, lhr, runId, row.run_at) : null;
+  return { row, debug };
 }
 
 async function main() {
@@ -142,8 +166,12 @@ async function main() {
     try { job = JSON.parse(item.element); } catch { log('bad job', item.element); continue; }
     const t0 = Date.now();
     log('testing', job.device, job.url);
-    const row = await handle(job);
+    const { row, debug } = await handle(job);
     try {
+      // The timeline first, so a run never links to one that isn't there.
+      if (debug) {
+        try { await insert(debug, 'lab_debug'); } catch (e) { log('timeline not saved', e.message); row.run_id = ''; }
+      }
       await insert(row);
       log('done', job.url, `score=${row.score} lcp=${Math.round(row.lcp ?? 0)}ms in ${Math.round((Date.now() - t0) / 1000)}s`, row.error);
     } catch (e) {

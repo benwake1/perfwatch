@@ -4,6 +4,7 @@ import { AppLink } from "@/components/app-link";
 import {
   Activity,
   BookMarked,
+  Bug,
   ChevronsUpDown,
   FlaskConical,
   Gauge,
@@ -103,6 +104,7 @@ export function AppShell({
         { key: "third", label: "Scripts & third parties", href: keep(routes.third), icon: Puzzle },
         { key: "cache", label: "Cache", href: keep(routes.cache), icon: DatabaseZap },
         { key: "conversions", label: "Conversions", href: keep(routes.conversions), icon: ShoppingCart },
+        { key: "errors", label: "Errors & console", href: keep(routes.errors), icon: Bug },
         { key: "releases", label: "Releases & review", href: keep(routes.releases), icon: BookMarked },
       ],
     },

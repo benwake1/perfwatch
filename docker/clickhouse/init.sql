@@ -66,7 +66,13 @@ CREATE TABLE IF NOT EXISTS perf.pageviews
     landing           UInt8 DEFAULT 0,                    -- first page view of that session
     conversion        LowCardinality(String) DEFAULT '',  -- 'order', 'signup'... when this page view converted
     conversion_value  Nullable(Float64),
-    conversion_currency LowCardinality(String) DEFAULT ''  -- ISO code of conversion_value
+    conversion_currency LowCardinality(String) DEFAULT '', -- ISO code of conversion_value
+
+    -- Web fonts the page loaded, in parallel arrays: URL without query, start and end (ms from navigation), bytes (0 = cached or not reported).
+    font_urls         Array(String) DEFAULT [],
+    font_start        Array(Float32) DEFAULT [],
+    font_end          Array(Float32) DEFAULT [],
+    font_bytes        Array(UInt32) DEFAULT []
 )
 ENGINE = ReplacingMergeTree(received_at)
 PARTITION BY toYYYYMM(started_at)
@@ -96,11 +102,57 @@ CREATE TABLE IF NOT EXISTS perf.lab_runs
     opportunities String,
     a11y_issues   String DEFAULT '',  -- JSON: failing accessibility checks [{id, title, count}]
     error         String,
-    source        LowCardinality(String) DEFAULT 'local'  -- 'local' (lab worker) or 'psi' (PageSpeed Insights)
+    source        LowCardinality(String) DEFAULT 'local',  -- 'local' (lab worker) or 'psi' (PageSpeed Insights)
+    run_id        String DEFAULT ''  -- links to lab_debug, empty when there's no timeline (PSI, older runs)
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(run_at)
 ORDER BY (site_id, url, device, run_at);
+
+-- The timeline behind a lab run: filmstrip, final screenshot, LCP element,
+-- every request, fonts and console messages (data, JSON), plus the Lighthouse
+-- report without its images (report, JSON) for opening in Lighthouse's viewer.
+CREATE TABLE IF NOT EXISTS perf.lab_debug
+(
+    site_id   UInt32,
+    run_id    String,
+    run_at    DateTime,
+    data      String CODEC(ZSTD(3)),
+    report    String CODEC(ZSTD(6))
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(run_at)
+ORDER BY (site_id, run_id)
+TTL run_at + INTERVAL 30 DAY;
+
+-- JavaScript errors, failed requests and browser reports from real visitors:
+-- one row per page view and distinct problem (fingerprint). Re-sent page views
+-- replace their rows. Messages are scrubbed of emails, numbers and tokens.
+CREATE TABLE IF NOT EXISTS perf.errors
+(
+    site_id      UInt32,
+    pv_id        String,
+    at           DateTime64(3),
+    received_at  DateTime64(3),
+    fingerprint  String,
+    kind         LowCardinality(String),  -- error / rejection / console / warning / resource / http / csp / deprecation / intervention
+    message      String,
+    source       String,                  -- script or resource URL without query string
+    line         UInt32,
+    col          UInt32,
+    stack        String,
+    third_party  UInt8,
+    count        UInt16,
+    path         String,
+    template     LowCardinality(String),
+    release      LowCardinality(String),
+    device       LowCardinality(String),
+    browser      LowCardinality(String)
+)
+ENGINE = ReplacingMergeTree(received_at)
+PARTITION BY toYYYYMM(at)
+ORDER BY (site_id, toDate(at), fingerprint, pv_id)
+TTL toDateTime(at) + INTERVAL 90 DAY;
 
 -- CrUX history: one row per site, target (your origin or a competitor), form
 -- factor, metric and 28-day collection window. Re-pulling the same window

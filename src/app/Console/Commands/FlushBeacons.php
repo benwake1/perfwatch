@@ -28,8 +28,17 @@ class FlushBeacons extends Command
             }
 
             $rows = array_values(array_filter(array_map(fn ($j) => json_decode($j, true), $items)));
+            // Each page view carries its errors along; they have a table of their own.
+            $errors = [];
+            foreach ($rows as &$row) {
+                array_push($errors, ...($row['_errors'] ?? []));
+                unset($row['_errors']);
+            }
+            unset($row);
 
             try {
+                // Errors first: if the page views then fail, both are retried and the errors replace themselves.
+                $ch->insert('errors', $errors);
                 $ch->insert('pageviews', $rows);
             } catch (Throwable $e) {
                 // Leave the items in Redis and try again on the next run.

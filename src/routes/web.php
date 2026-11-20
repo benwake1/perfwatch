@@ -77,6 +77,9 @@ Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}/pages', [DashboardController::class, 'pages'])->name('site.pages');
     Route::get('/sites/{site}/third-parties', [DashboardController::class, 'thirdParties'])->name('site.third');
     Route::get('/sites/{site}/lab', [DashboardController::class, 'lab'])->name('site.lab');
+    Route::get('/sites/{site}/lab/runs/{run}', [DashboardController::class, 'labRun'])->where('run', '[A-Za-z0-9-]{8,64}')->name('site.lab.debug');
+    Route::get('/sites/{site}/lab/runs/{run}/report', [DashboardController::class, 'labReport'])->where('run', '[A-Za-z0-9-]{8,64}')->name('site.lab.report');
+    Route::get('/sites/{site}/errors', [DashboardController::class, 'errors'])->name('site.errors');
     Route::get('/sites/{site}/cache', [DashboardController::class, 'cache'])->name('site.cache');
     Route::get('/sites/{site}/conversions', [DashboardController::class, 'conversions'])->name('site.conversions');
     Route::get('/sites/{site}/crux', [DashboardController::class, 'crux'])->name('site.crux');

@@ -154,13 +154,32 @@ class DashboardController extends Controller
         ]);
     }
 
+    /** JavaScript errors, failed requests and browser reports from real visitors, grouped. */
+    public function errors(Request $request, Site $site)
+    {
+        [$f, $m, $common] = $this->setup($request, $site, 'errors');
+        $groups = $m->errorGroups('', 150);
+        $latest = $common['deploys']->where('kind', '!=', 'note')->last();
+        $since = $latest ? $latest->deployed_at->getTimestamp() : null;
+
+        return Inertia::render('Errors', $this->shell($f, $common) + [
+            'summary' => $m->errorSummary(),
+            'trend' => $m->errorTrend(),
+            'groups' => array_map(fn ($g) => $g + ['new' => $since !== null && $g['first_ts'] !== null && $g['first_ts'] >= $since], $groups),
+            'latestRelease' => $latest ? ['release' => $latest->release, 't' => $latest->deployed_at->utc()->format('Y-m-d H:i')] : null,
+            'fonts' => $m->fontTimings(),
+            'consoleEnabled' => (bool) $site->capture_console,
+            'settingsUrl' => auth()->user()?->isAdmin() ? route('site.settings', $site, false) : null,
+        ]);
+    }
+
     public function lab(Request $request, Site $site)
     {
         [$f, $m, $common] = $this->setup($request, $site, 'lab', options: false);
         $mins = $site->lab_interval_minutes;
 
         return Inertia::render('Lab', $this->shell($f, $common) + [
-            'lab' => $m->labVsField(),
+            'lab' => array_map(fn ($r) => $r + ['debugUrl' => ($r['run_id'] ?? '') !== '' ? route('site.lab.debug', [$site, $r['run_id']], false) : null], $m->labVsField()),
             'scores' => (object) $m->labScores(90),
             // Releases over the whole history shown, not just the dashboard range.
             'labDeploys' => $site->deploys()->where('deployed_at', '>=', now()->subDays(90))->orderBy('deployed_at')->get(['release', 'kind', 'deployed_at'])
@@ -168,6 +187,36 @@ class DashboardController extends Controller
             'interval' => $mins >= 60 ? ($mins / 60).' hours' : $mins.' minutes',
             'psiEnabled' => (bool) $site->psi_enabled,
             'runUrl' => auth()->check() ? route('site.lab.run', $site, false) : null,
+        ]);
+    }
+
+    /** One lab run's timeline: filmstrip, screenshot, waterfall, fonts and console. */
+    public function labRun(Request $request, Site $site, string $run)
+    {
+        [$f, $m, $common] = $this->setup($request, $site, 'lab', options: false);
+        $r = $m->labRun($run) ?? abort(404);
+
+        return Inertia::render('LabRun', $this->shell($f, $common) + [
+            'run' => $r,
+            'others' => array_map(fn ($o) => $o + ['href' => route('site.lab.debug', [$site, $o['run_id']], false)],
+                $m->labRunsWithTimeline($r['url'], $r['device'])),
+            'reportUrl' => $r['has_report'] ? route('site.lab.report', [$site, $run], false) : null,
+            'currentUrl' => route('site.lab.debug', [$site, $run], false),
+        ]);
+    }
+
+    /** The full Lighthouse report for a run, to open in Lighthouse's own viewer. */
+    public function labReport(Site $site, string $run)
+    {
+        $m = new Metrics(ClickHouse::make(), $site, new Filters);
+        $json = $m->labReport($run) ?? abort(404);
+        $meta = $m->labRun($run);
+        $name = 'lighthouse-'.trim(preg_replace('/[^a-z0-9]+/', '-', strtolower(($meta['path'] ?? 'page').'-'.($meta['device'] ?? ''))), '-')
+            .'-'.str_replace([' ', ':'], ['-', ''], $meta['run_at'] ?? 'run').'.json';
+
+        return response($json, 200, [
+            'Content-Type' => 'application/json',
+            'Content-Disposition' => 'attachment; filename="'.$name.'"',
         ]);
     }
 

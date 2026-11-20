@@ -1,0 +1,452 @@
+{
+ "lighthouseVersion": "13.6.0",
+ "configSettings": {
+  "throttlingMethod": "simulate",
+  "screenEmulation": {
+   "mobile": true,
+   "width": 412,
+   "height": 823,
+   "deviceScaleFactor": 1.75,
+   "disabled": false
+  }
+ },
+ "entities": [
+  {
+   "name": "example.com",
+   "origins": [
+    "https://www.example.com"
+   ],
+   "isFirstParty": true,
+   "isUnrecognized": true
+  }
+ ],
+ "audits": {
+  "screenshot-thumbnails": {
+   "id": "screenshot-thumbnails",
+   "score": 1,
+   "details": {
+    "type": "filmstrip",
+    "scale": 3000,
+    "items": [
+     {
+      "timing": 375,
+      "timestamp": 942650786314,
+      "data": "data:image/jpeg;base64,AAA"
+     },
+     {
+      "timing": 750,
+      "timestamp": 942651161314,
+      "data": "data:image/jpeg;base64,AAA"
+     },
+     {
+      "timing": 1125,
+      "timestamp": 942651536314,
+      "data": "data:image/jpeg;base64,AAA"
+     },
+     {
+      "timing": 1500,
+      "timestamp": 942651911314,
+      "data": "data:image/jpeg;base64,AAA"
+     },
+     {
+      "timing": 1875,
+      "timestamp": 942652286314,
+      "data": "data:image/jpeg;base64,BBB"
+     },
+     {
+      "timing": 2250,
+      "timestamp": 942652661314,
+      "data": "data:image/jpeg;base64,BBB"
+     },
+     {
+      "timing": 2625,
+      "timestamp": 942653036314,
+      "data": "data:image/jpeg;base64,BBB"
+     },
+     {
+      "timing": 3000,
+      "timestamp": 942653411314,
+      "data": "data:image/jpeg;base64,BBB"
+     }
+    ]
+   }
+  },
+  "final-screenshot": {
+   "id": "final-screenshot",
+   "score": 1,
+   "details": {
+    "type": "screenshot",
+    "timing": 803,
+    "timestamp": 942651213856,
+    "data": "data:image/jpeg;base64,BBB"
+   }
+  },
+  "network-requests": {
+   "id": "network-requests",
+   "score": 1,
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "url",
+      "valueType": "url",
+      "label": "URL"
+     },
+     {
+      "key": "protocol",
+      "valueType": "text",
+      "label": "Protocol"
+     },
+     {
+      "key": "networkRequestTime",
+      "valueType": "ms",
+      "granularity": 1,
+      "label": "Network Request Time"
+     },
+     {
+      "key": "networkEndTime",
+      "valueType": "ms",
+      "granularity": 1,
+      "label": "Network End Time"
+     },
+     {
+      "key": "transferSize",
+      "valueType": "bytes",
+      "displayUnit": "kb",
+      "granularity": 1,
+      "label": "Transfer Size"
+     },
+     {
+      "key": "resourceSize",
+      "valueType": "bytes",
+      "displayUnit": "kb",
+      "granularity": 1,
+      "label": "Resource Size"
+     },
+     {
+      "key": "statusCode",
+      "valueType": "text",
+      "label": "Status Code"
+     },
+     {
+      "key": "mimeType",
+      "valueType": "text",
+      "label": "MIME Type"
+     },
+     {
+      "key": "resourceType",
+      "valueType": "text",
+      "label": "Resource Type"
+     }
+    ],
+    "items": [
+     {
+      "url": "https://www.example.com/",
+      "sessionTargetType": "page",
+      "protocol": "h3",
+      "cache": "none",
+      "rendererStartTime": 0,
+      "networkRequestTime": 1.1389999389648438,
+      "networkEndTime": 165.24000000953674,
+      "finished": true,
+      "transferSize": 548,
+      "resourceSize": 577,
+      "statusCode": 200,
+      "mimeType": "text/html",
+      "resourceType": "Document",
+      "priority": "VeryHigh",
+      "experimentalFromMainFrame": true,
+      "entity": "example.com"
+     },
+     {
+      "url": "https://www.example.com/s.js",
+      "sessionTargetType": "page",
+      "protocol": "h3",
+      "cache": "none",
+      "rendererStartTime": 176.5479999780655,
+      "networkRequestTime": 181.32400000095367,
+      "networkEndTime": 203.19200003147125,
+      "finished": true,
+      "transferSize": 1600,
+      "resourceSize": 1963,
+      "statusCode": 200,
+      "mimeType": "text/javascript",
+      "resourceType": "Script",
+      "priority": "High",
+      "experimentalFromMainFrame": true,
+      "entity": "example.com"
+     }
+    ]
+   }
+  },
+  "lcp-breakdown-insight": {
+   "id": "lcp-breakdown-insight",
+   "score": 1,
+   "details": {
+    "type": "list",
+    "items": [
+     {
+      "type": "table",
+      "headings": [
+       {
+        "key": "label",
+        "valueType": "text",
+        "label": "Subpart"
+       },
+       {
+        "key": "duration",
+        "valueType": "ms",
+        "label": "Duration"
+       }
+      ],
+      "items": [
+       {
+        "subpart": "timeToFirstByte",
+        "label": "Time to first byte",
+        "duration": 165.319
+       },
+       {
+        "subpart": "elementRenderDelay",
+        "label": "Element render delay",
+        "duration": 53.722
+       }
+      ]
+     },
+     {
+      "type": "node",
+      "lhId": "page-0-P",
+      "path": "1,HTML,1,BODY,6,P",
+      "selector": "body > p",
+      "boundingRect": {
+       "top": 632,
+       "bottom": 766,
+       "left": 32,
+       "right": 380,
+       "width": 348,
+       "height": 134
+      },
+      "snippet": "<p lang=\"ru\">",
+      "nodeLabel": "Данный домен предназначен для использования в примерах документации без необход…"
+     }
+    ]
+   }
+  },
+  "font-display-insight": {
+   "id": "font-display-insight",
+   "score": 1,
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "url",
+      "valueType": "url",
+      "label": "URL"
+     },
+     {
+      "key": "wastedMs",
+      "valueType": "ms",
+      "label": "Est Savings"
+     }
+    ],
+    "items": [],
+    "skipSumming": [
+     "wastedMs"
+    ]
+   }
+  },
+  "errors-in-console": {
+   "id": "errors-in-console",
+   "score": 1,
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "sourceLocation",
+      "valueType": "source-location",
+      "label": "Source"
+     },
+     {
+      "key": "description",
+      "valueType": "code",
+      "label": "Description"
+     }
+    ],
+    "items": []
+   }
+  },
+  "deprecations": {
+   "id": "deprecations",
+   "score": 1,
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "value",
+      "valueType": "text",
+      "label": "Deprecation / Warning"
+     },
+     {
+      "key": "source",
+      "valueType": "source-location",
+      "label": "Source"
+     }
+    ],
+    "items": []
+   }
+  },
+  "inspector-issues": {
+   "id": "inspector-issues",
+   "score": 1,
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "issueType",
+      "valueType": "text",
+      "subItemsHeading": {
+       "key": "url",
+       "valueType": "url"
+      },
+      "label": "Issue type"
+     }
+    ],
+    "items": []
+   }
+  },
+  "render-blocking-insight": {
+   "id": "render-blocking-insight",
+   "score": 1,
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "url",
+      "valueType": "url",
+      "label": "URL"
+     },
+     {
+      "key": "totalBytes",
+      "valueType": "bytes",
+      "label": "Transfer Size"
+     },
+     {
+      "key": "wastedMs",
+      "valueType": "timespanMs",
+      "label": "Duration"
+     }
+    ],
+    "items": []
+   }
+  },
+  "main-thread-tasks": {
+   "id": "main-thread-tasks",
+   "score": 1,
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "startTime",
+      "valueType": "ms",
+      "granularity": 1,
+      "label": "Start Time"
+     },
+     {
+      "key": "duration",
+      "valueType": "ms",
+      "granularity": 1,
+      "label": "End Time"
+     }
+    ],
+    "items": [
+     {
+      "duration": 7.239,
+      "startTime": 170.767
+     },
+     {
+      "duration": 6.491,
+      "startTime": 206.419
+     }
+    ]
+   }
+  },
+  "layout-shifts": {
+   "id": "layout-shifts",
+   "score": null,
+   "details": {
+    "type": "table",
+    "headings": [
+     {
+      "key": "node",
+      "valueType": "node",
+      "subItemsHeading": {
+       "key": "extra"
+      },
+      "label": "Element"
+     },
+     {
+      "key": "score",
+      "valueType": "numeric",
+      "subItemsHeading": {
+       "key": "cause",
+       "valueType": "text"
+      },
+      "granularity": 0.001,
+      "label": "Layout shift score"
+     }
+    ],
+    "items": []
+   }
+  },
+  "metrics": {
+   "id": "metrics",
+   "score": 1,
+   "details": {
+    "type": "debugdata",
+    "items": [
+     {
+      "firstContentfulPaint": 752,
+      "largestContentfulPaint": 752,
+      "interactive": 752,
+      "speedIndex": 752,
+      "totalBlockingTime": 0,
+      "maxPotentialFID": 16,
+      "cumulativeLayoutShift": 0,
+      "cumulativeLayoutShiftMainFrame": 0,
+      "timeToFirstByte": 450,
+      "observedTimeOrigin": 0,
+      "observedTimeOriginTs": 942650411314,
+      "observedNavigationStart": 0,
+      "observedNavigationStartTs": 942650411314,
+      "observedFirstPaint": 189,
+      "observedFirstPaintTs": 942650600512,
+      "observedFirstContentfulPaint": 189,
+      "observedFirstContentfulPaintTs": 942650600512,
+      "observedFirstContentfulPaintAllFrames": 189,
+      "observedFirstContentfulPaintAllFramesTs": 942650600512,
+      "observedLargestContentfulPaint": 219,
+      "observedLargestContentfulPaintTs": 942650630355,
+      "observedLargestContentfulPaintAllFrames": 219,
+      "observedLargestContentfulPaintAllFramesTs": 942650630355,
+      "observedTraceEnd": 2531,
+      "observedTraceEndTs": 942652942323,
+      "observedLoad": 207,
+      "observedLoadTs": 942650618371,
+      "observedDomContentLoaded": 0,
+      "observedDomContentLoadedTs": 942650411338,
+      "observedCumulativeLayoutShift": 0,
+      "observedCumulativeLayoutShiftMainFrame": 0,
+      "observedFirstVisualChange": 189,
+      "observedFirstVisualChangeTs": 942650600314,
+      "observedLastVisualChange": 219,
+      "observedLastVisualChangeTs": 942650630314,
+      "observedSpeedIndex": 208,
+      "observedSpeedIndexTs": 942650619081
+     },
+     {
+      "lcpInvalidated": false
+     }
+    ]
+   }
+  }
+ }
+}

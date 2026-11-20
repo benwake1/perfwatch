@@ -85,6 +85,7 @@ class SiteController extends Controller
                 'psi_enabled' => (bool) $site->psi_enabled,
                 'query_params' => implode(', ', $site->query_params ?? Site::DEFAULT_QUERY_PARAMS),
                 'conversions_enabled' => (bool) $site->conversions_enabled,
+                'capture_console' => (bool) $site->capture_console,
             ],
             'defaultQueryParams' => implode(', ', Site::DEFAULT_QUERY_PARAMS),
             'exists' => $site->exists,
@@ -180,6 +181,7 @@ class SiteController extends Controller
             'psi_enabled' => ['nullable', 'boolean'],
             'query_params' => ['nullable', 'string', 'max:1000'],
             'conversions_enabled' => ['nullable', 'boolean'],
+            'capture_console' => ['nullable', 'boolean'],
         ]);
 
         // Parameter names to keep, separated by commas, spaces or new lines. * is a wildcard.
@@ -210,6 +212,7 @@ class SiteController extends Controller
             'psi_enabled' => $request->boolean('psi_enabled'),
             'query_params' => $params,
             'conversions_enabled' => $request->boolean('conversions_enabled'),
+            'capture_console' => $request->boolean('capture_console'),
         ];
 
         // CrUX key: an empty field keeps the current one; only a new key is checked and saved.

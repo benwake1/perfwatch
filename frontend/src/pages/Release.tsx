@@ -8,6 +8,7 @@ import { MetricChange, ReviewButton, ReviewedLine, VerdictBadge, windowText, typ
 import { LABELS, NAMES, int, num } from "@/lib/fmt";
 import type { Metric, Row, ShellProps } from "@/lib/types";
 import { KindTag, type MarkerRow } from "./Releases";
+import { KindTag as ErrorKind } from "./Errors";
 
 type Props = ShellProps & {
   deploy: Omit<MarkerRow, "review">;
@@ -87,6 +88,8 @@ export default function Release(props: Props) {
         })}
       </div>
 
+      {review.errors && <ReleaseErrors errors={review.errors} href={routes.errors + spanUrl.slice(Math.max(0, spanUrl.indexOf("?")))} />}
+
       <Section title="By page type" description="Where the change landed. Click a row to see that page type across these days.">
         {types.length === 0 ? (
           <Empty>No page views either side of this marker.</Empty>
@@ -130,5 +133,49 @@ export default function Release(props: Props) {
         )}
       </Section>
     </AppShell>
+  );
+}
+
+function ReleaseErrors({ errors: e, href }: { errors: NonNullable<Review["errors"]>; href: string }) {
+  const share = (x: number | null) => (x === null ? "–" : `${x}%`);
+  const up = e.before.share !== null && e.after.share !== null && e.after.share > e.before.share * 1.25 && e.after.share - e.before.share >= 0.5;
+  return (
+    <Section
+      title="Errors"
+      description="Share of page views with a JavaScript error either side of this marker, and problems never seen before it. Shown for context; it doesn't change the verdict."
+      action={
+        <AppLink href={href} className="text-sm text-primary underline-offset-4 hover:underline">
+          All errors for these days
+        </AppLink>
+      }
+    >
+      <div className="grid gap-4">
+        <div className={up ? "text-poor" : undefined}>
+          <span className="text-2xl font-semibold tabular-nums">
+            {share(e.before.share)} → {share(e.after.share)}
+          </span>{" "}
+          <span className="text-sm text-muted-foreground">
+            of page views ({int(e.before.js_views)} of {int(e.before.views)} → {int(e.after.js_views)} of {int(e.after.views)})
+          </span>
+          {up && <span className="ml-2 text-sm">▲ up</span>}
+        </div>
+        {e.new.length === 0 ? (
+          <Hint>No new errors since this marker.</Hint>
+        ) : (
+          <ul className="grid gap-2">
+            {e.new.map((n) => (
+              <li key={n.fingerprint} className="flex flex-wrap items-baseline gap-2 text-sm">
+                <ErrorKind kind={n.kind} />
+                <span className="font-medium break-all">{n.message || "(no message)"}</span>
+                <span className="text-xs text-muted-foreground">
+                  {n.source ? `${n.source.replace(/^https?:\/\//, "")} · ` : ""}
+                  {int(n.views)} page view{n.views === 1 ? "" : "s"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Section>
   );
 }

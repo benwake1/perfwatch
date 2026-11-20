@@ -121,6 +121,11 @@ export default function Releases(props: Props) {
                       <>
                         <TableCell>
                           <VerdictBadge verdict={d.review.verdict} />
+                          {(d.review.errors?.new.length ?? 0) > 0 && (
+                            <div className="mt-1 text-xs whitespace-nowrap text-poor">
+                              {d.review.errors!.new.length} new error{d.review.errors!.new.length === 1 ? "" : "s"}
+                            </div>
+                          )}
                         </TableCell>
                         {(["lcp", "inp", "cls"] as const).map((m) => (
                           <TableCell key={m}>

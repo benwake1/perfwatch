@@ -11,7 +11,7 @@ ENV CHROME_PATH=/usr/bin/chromium \
 WORKDIR /worker
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
-COPY worker.js ./
+COPY worker.js extract.js ./
 
 USER node
 CMD ["node", "worker.js"]
