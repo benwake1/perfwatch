@@ -21,7 +21,7 @@ class FeaturesTest extends TestCase
     {
         $site = $this->demoSite();
         $this->actingAs($this->admin());
-        $deploy = $site->deploys()->firstOrFail();
+        $deploy = $site->deploys()->where('release', 'v2.3.0')->firstOrFail();
 
         $this->get(route('site.releases', $site))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Releases')
             ->where('markers', fn ($m) => collect($m)->contains('release', 'v2.3.0'))->etc());

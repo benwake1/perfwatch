@@ -23,6 +23,8 @@ CREATE TABLE IF NOT EXISTS perf.pageviews
     browser           LowCardinality(String),
     nav_type          LowCardinality(String),
     cacheable         LowCardinality(String) DEFAULT '',  -- 'cacheable' / 'not cacheable' from <meta name="page-cacheable">, '' when not sent
+    cdn_cache         LowCardinality(String) DEFAULT '',  -- hit / stale / miss / bypass from a CDN Server-Timing entry, '' when not sent
+    server_cache      LowCardinality(String) DEFAULT '',  -- the same from Varnish or the app's full-page cache
     sample_rate       Float32,
     js_errors         UInt16,
 
@@ -57,7 +59,12 @@ CREATE TABLE IF NOT EXISTS perf.pageviews
     inp_script_subpart LowCardinality(String),
     inp_third_party   UInt8,
 
-    server_timing     String
+    server_timing     String,
+
+    session_id        String DEFAULT '',                  -- random per browser tab, only when the site tracks conversions
+    landing           UInt8 DEFAULT 0,                    -- first page view of that session
+    conversion        LowCardinality(String) DEFAULT '',  -- 'order', 'signup'... when this page view converted
+    conversion_value  Nullable(Float64)
 )
 ENGINE = ReplacingMergeTree(received_at)
 PARTITION BY toYYYYMM(started_at)

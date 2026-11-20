@@ -63,6 +63,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->name('site.lab.run');
     Route::post('/sites/{site}/notes', [ReleaseController::class, 'storeNote'])->name('note.store');
     Route::delete('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'destroy'])->name('release.destroy');
+    Route::put('/sites/{site}/releases/{deploy}/review', [ReleaseController::class, 'review'])->name('release.review');
+    Route::delete('/sites/{site}/releases/{deploy}/review', [ReleaseController::class, 'reopen'])->name('release.reopen');
     Route::get('/sites/{site}/install', [DashboardController::class, 'install'])->name('site.install');
     Route::get('/sites/{site}/install/status', [DashboardController::class, 'installStatus'])->name('site.install.status');
 });
@@ -75,6 +77,8 @@ Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}/pages', [DashboardController::class, 'pages'])->name('site.pages');
     Route::get('/sites/{site}/third-parties', [DashboardController::class, 'thirdParties'])->name('site.third');
     Route::get('/sites/{site}/lab', [DashboardController::class, 'lab'])->name('site.lab');
+    Route::get('/sites/{site}/cache', [DashboardController::class, 'cache'])->name('site.cache');
+    Route::get('/sites/{site}/conversions', [DashboardController::class, 'conversions'])->name('site.conversions');
     Route::get('/sites/{site}/crux', [DashboardController::class, 'crux'])->name('site.crux');
     Route::get('/sites/{site}/releases', [ReleaseController::class, 'index'])->name('site.releases');
     Route::get('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'show'])->name('site.release');

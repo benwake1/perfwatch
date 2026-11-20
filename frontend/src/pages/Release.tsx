@@ -1,24 +1,31 @@
 import { AppShell } from "@/layouts/AppShell";
-import { Change, CHANGE_HINT } from "@/components/change";
 import { Empty, Hint, Section } from "@/components/kit";
 import { LinkRow, RowLink } from "@/components/tables";
 import { AppLink } from "@/components/app-link";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ALL, LABELS, NAMES, int, num } from "@/lib/fmt";
-import type { Row, ShellProps } from "@/lib/types";
-import { KindTag } from "./Releases";
+import { MetricChange, ReviewButton, ReviewedLine, VerdictBadge, windowText, type MetricReview, type Review } from "@/components/verdict";
+import { LABELS, NAMES, int, num } from "@/lib/fmt";
+import type { Metric, Row, ShellProps } from "@/lib/types";
+import { KindTag, type MarkerRow } from "./Releases";
 
 type Props = ShellProps & {
-  deploy: { release: string; note: string | null; kind: string; at: string };
-  total: { before: Row; after: Row; window: { before_h: number; after_h: number } };
-  types: { type: string; before: Row; after: Row; href: string }[];
+  deploy: Omit<MarkerRow, "review">;
+  review: Review;
+  types: { type: string; before: Row; after: Row; verdicts: Record<string, MetricReview>; href: string }[];
   spanUrl: string;
+  minSamples: number;
+};
+
+const SUMMARY: Record<string, string> = {
+  worse: "Something got measurably slower for real visitors after this.",
+  better: "Real visitors got a measurably faster site after this, and nothing got worse.",
+  same: "No change big and clear enough to call either way.",
+  collecting: "Not enough visits yet on one side to call it. The verdict updates as data arrives.",
 };
 
 export default function Release(props: Props) {
-  const { deploy, total, types, thresholds, routes, spanUrl } = props;
-  const w = total.window;
+  const { deploy, review, types, routes, spanUrl, minSamples } = props;
   const link = "text-primary underline-offset-4 hover:underline";
   return (
     <AppShell
@@ -26,33 +33,61 @@ export default function Release(props: Props) {
       title={deploy.release}
       intro={
         <>
-          <KindTag kind={deploy.kind} /> {deploy.at} UTC.{deploy.note ? ` ${deploy.note}.` : ""} Comparing {+w.before_h} hours before with {+w.after_h} hours after, all
-          visitors.{" "}
+          <KindTag kind={deploy.kind} /> {deploy.at} UTC.{deploy.note ? ` ${deploy.note}.` : ""} Comparing {windowText(review.window, review.closed)}.{" "}
           <AppLink className={link} href={routes.releases}>
-            All releases &amp; notes
+            All releases
           </AppLink>{" "}
           ·{" "}
           <AppLink className={link} href={spanUrl}>
-            See these hours on the overview
+            See these days on the overview
           </AppLink>
         </>
       }
     >
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        {ALL.map((m) => (
-          <Card key={m} className="gap-2 px-4 py-4">
-            <div className="text-xs text-muted-foreground">
-              <span className="font-semibold text-foreground">{LABELS[m]}</span> · {NAMES[m]}
-            </div>
-            <Change m={m} before={total.before} after={total.after} thresholds={thresholds} />
-            <div className="text-xs text-muted-foreground tabular-nums">
-              {int(num(total.before[`${m}_n`]))} → {int(num(total.after[`${m}_n`]))} measurements
-            </div>
-          </Card>
-        ))}
+      <Section
+        title={
+          <span className="flex flex-wrap items-center gap-2">
+            Verdict <VerdictBadge verdict={review.verdict} />
+          </span>
+        }
+        description={SUMMARY[review.verdict]}
+        action={deploy.reviewUrl ? <ReviewButton url={deploy.reviewUrl} reviewed={deploy.reviewed} release={deploy.release} /> : undefined}
+      >
+        <div className="grid gap-3">
+          <ReviewedLine reviewed={deploy.reviewed} />
+          {review.flags.length > 0 && (
+            <ul className="grid gap-0.5 text-sm">
+              {review.flags.map((f, i) => (
+                <li key={i} className={f.verdict === "worse" ? "text-poor" : "text-good"}>
+                  <span aria-hidden>{f.verdict === "worse" ? "▲" : "▼"}</span> {f.type}: {LABELS[f.metric]} {f.verdict} by {Math.abs(f.change)}%
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Section>
+
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {(["lcp", "inp", "cls", "ttfb"] as Metric[]).map((m) => {
+          const r = review.metrics[m];
+          return (
+            <Card key={m} className="gap-2 px-4 py-4">
+              <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  <span className="font-semibold text-foreground">{LABELS[m]}</span> · {NAMES[m]}
+                </span>
+                <VerdictBadge verdict={r.verdict} />
+              </div>
+              <MetricChange m={m} r={r} minSamples={minSamples} compact />
+              <div className="text-xs text-muted-foreground tabular-nums">
+                Good: {r.good_before ?? "–"}% → {r.good_after ?? "–"}% · {int(r.n_before)} → {int(r.n_after)} measurements
+              </div>
+            </Card>
+          );
+        })}
       </div>
 
-      <Section title="By page type" description="Where the change landed. Click a row to see that page type around this time.">
+      <Section title="By page type" description="Where the change landed. Click a row to see that page type across these days.">
         {types.length === 0 ? (
           <Empty>No page views either side of this marker.</Empty>
         ) : (
@@ -79,7 +114,7 @@ export default function Release(props: Props) {
                       </TableCell>
                       {(["lcp", "inp", "cls"] as const).map((m) => (
                         <TableCell key={m}>
-                          <Change m={m} before={t.before} after={t.after} thresholds={thresholds} />
+                          <MetricChange m={m} r={t.verdicts[m]} minSamples={minSamples} compact />
                         </TableCell>
                       ))}
                     </LinkRow>
@@ -87,7 +122,10 @@ export default function Release(props: Props) {
                 </TableBody>
               </Table>
             </div>
-            <Hint className="mt-3">{CHANGE_HINT}</Hint>
+            <Hint className="mt-3">
+              ▲ worse and ▼ better only when the change is 10% or more and very unlikely to be chance (stricter than the site-wide check, because many page types are tested at once). A fraction such as 40/{minSamples} means there aren't enough measurements yet to
+              call it.
+            </Hint>
           </>
         )}
       </Section>

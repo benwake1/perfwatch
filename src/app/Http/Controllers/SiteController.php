@@ -83,7 +83,10 @@ class SiteController extends Controller
                 'lab_interval_minutes' => (int) ($site->lab_interval_minutes ?? 360),
                 'competitors' => implode("\n", $site->competitors ?? []),
                 'psi_enabled' => (bool) $site->psi_enabled,
+                'query_params' => implode(', ', $site->query_params ?? Site::DEFAULT_QUERY_PARAMS),
+                'conversions_enabled' => (bool) $site->conversions_enabled,
             ],
+            'defaultQueryParams' => implode(', ', Site::DEFAULT_QUERY_PARAMS),
             'exists' => $site->exists,
             'cruxOwn' => $site->exists && $site->crux_key ? Crux::mask($site->crux_key) : null,
             'cruxGlobal' => (bool) Crux::globalSource(),
@@ -175,7 +178,17 @@ class SiteController extends Controller
             'crux_key' => ['nullable', 'string', 'max:200'],
             'crux_remove' => ['nullable', 'boolean'],
             'psi_enabled' => ['nullable', 'boolean'],
+            'query_params' => ['nullable', 'string', 'max:1000'],
+            'conversions_enabled' => ['nullable', 'boolean'],
         ]);
+
+        // Parameter names to keep, separated by commas, spaces or new lines. * is a wildcard.
+        $params = array_values(array_unique(array_filter(preg_split('/[\s,]+/', strtolower((string) ($data['query_params'] ?? ''))))));
+        foreach ($params as $p) {
+            if (! preg_match('/^[a-z0-9_.*\[\]-]{1,60}$/', $p)) {
+                throw ValidationException::withMessages(['query_params' => "\"$p\" isn't a parameter name. Use names like utm_source, or utm_* for all that start with utm_."]);
+            }
+        }
 
         $lines = fn ($text) => array_values(array_filter(array_map('trim', preg_split('/\r?\n/', (string) $text))));
 
@@ -195,6 +208,8 @@ class SiteController extends Controller
             'competitors' => $competitors,
             'lab_interval_minutes' => (int) $data['lab_interval_minutes'],
             'psi_enabled' => $request->boolean('psi_enabled'),
+            'query_params' => $params,
+            'conversions_enabled' => $request->boolean('conversions_enabled'),
         ];
 
         // CrUX key: an empty field keeps the current one; only a new key is checked and saved.

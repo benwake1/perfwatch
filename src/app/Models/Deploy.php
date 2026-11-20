@@ -12,12 +12,17 @@ class Deploy extends Model
 
     protected function casts(): array
     {
-        return ['deployed_at' => 'datetime'];
+        return ['deployed_at' => 'datetime', 'reviewed_at' => 'datetime'];
     }
 
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function reviewer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'reviewed_by');
     }
 
     public function isNote(): bool

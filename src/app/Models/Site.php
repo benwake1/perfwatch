@@ -10,6 +10,9 @@ class Site extends Model
 {
     protected $guarded = [];
 
+    /** Query-string parameters kept on stored URLs for new sites: campaign tags and pagination. */
+    public const DEFAULT_QUERY_PARAMS = ['utm_*', 'page', 'p'];
+
     protected $hidden = ['deploy_token', 'crux_key'];
 
     protected function casts(): array
@@ -22,6 +25,8 @@ class Site extends Model
             'competitors' => 'array',
             'psi_enabled' => 'boolean',
             'targets' => 'array',
+            'query_params' => 'array',
+            'conversions_enabled' => 'boolean',
             'lab_last_queued_at' => 'datetime',
         ];
     }
@@ -32,6 +37,7 @@ class Site extends Model
             $site->public_key ??= Str::lower(Str::random(20));
             $site->deploy_token ??= Str::random(48);
             $site->lab_devices ??= ['mobile', 'desktop'];
+            $site->query_params ??= self::DEFAULT_QUERY_PARAMS;
             $site->origin = rtrim($site->origin, '/');
         });
     }
@@ -68,6 +74,9 @@ class Site extends Model
         $query = 'key='.$this->public_key;
         if ($this->sample_rate < 1) {
             $query .= '&sample='.rtrim(rtrim(number_format($this->sample_rate, 3, '.', ''), '0'), '.');
+        }
+        if ($this->conversions_enabled) {
+            $query .= '&conv=1';
         }
 
         return sprintf('<script async src="%s/rum.js?%s"></script>', rtrim($baseUrl, '/'), $query);

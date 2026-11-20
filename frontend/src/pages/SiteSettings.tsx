@@ -20,9 +20,11 @@ type Form = {
   lab_interval_minutes: number;
   competitors: string;
   psi_enabled: boolean;
+  query_params: string;
+  conversions_enabled: boolean;
 };
 
-type Common = { form: Form; exists: boolean; cruxOwn: string | null; cruxGlobal: boolean };
+type Common = { form: Form; exists: boolean; cruxOwn: string | null; cruxGlobal: boolean; defaultQueryParams: string };
 type Create = Common & { exists: false; storeUrl: string };
 type Edit = Common &
   ShellProps & {
@@ -82,10 +84,10 @@ export default function SiteSettings(props: Create | Edit) {
   );
 }
 
-function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, action }: Common & { action: string }) {
+function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQueryParams, action }: Common & { action: string }) {
   const { nav } = usePage<SharedProps>().props;
   const form = useForm({ ...initial, crux_key: "", crux_remove: false });
-  const set = (k: "name" | "origin" | "lab_urls" | "competitors" | "crux_key") => (e: { target: { value: string } }) => form.setData(k, e.target.value);
+  const set = (k: "name" | "origin" | "lab_urls" | "competitors" | "crux_key" | "query_params") => (e: { target: { value: string } }) => form.setData(k, e.target.value);
   const settings = (text: string): ReactNode =>
     nav ? (
       <AppLink className="text-primary hover:underline" href={`${nav.appSettings}#crux`}>
@@ -136,6 +138,35 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, action }: Co
             <span className="text-sm text-muted-foreground">%</span>
           </div>
         </Field>
+        <Field
+          label="Query parameters to keep"
+          htmlFor="s-params"
+          error={form.errors.query_params}
+          hint={
+            <>
+              Every other parameter is removed from page URLs before they're stored, so things like email addresses, reset tokens and order numbers in links never
+              reach the database. Separate names with commas; <Code>*</Code> is a wildcard, so <Code>utm_*</Code> keeps all campaign tags. Leave empty to keep none.
+              {form.data.query_params !== defaultQueryParams && (
+                <>
+                  {" "}
+                  <button type="button" className="text-primary hover:underline" onClick={() => form.setData("query_params", defaultQueryParams)}>
+                    Use the default ({defaultQueryParams})
+                  </button>
+                </>
+              )}
+            </>
+          }
+        >
+          <Input id="s-params" maxLength={1000} spellCheck={false} placeholder="utm_*, page" value={form.data.query_params} onChange={set("query_params")} />
+        </Field>
+        <CheckField
+          id="s-conv"
+          checked={form.data.conversions_enabled}
+          onChange={(v) => form.setData("conversions_enabled", v)}
+          hint="Links each visit's pages together so the Conversions page can compare how fast pages were for visitors who bought or signed up with those who didn't. It uses a random ID kept in the browser tab's session storage, deleted when the tab closes. No cookies, and nothing that identifies a person. The snippet changes when you turn this on, so update it on the site."
+        >
+          Track conversions
+        </CheckField>
         <Field
           label="Pages to lab-test"
           htmlFor="s-lab"

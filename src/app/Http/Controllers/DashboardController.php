@@ -124,6 +124,36 @@ class DashboardController extends Controller
         return Inertia::render('ThirdParties', $this->shell($f, $common) + ['scripts' => $m->scriptHosts(50)]);
     }
 
+    /** How often pages come from the CDN or the server's page cache, and what a miss costs. */
+    public function cache(Request $request, Site $site)
+    {
+        [$f, $m, $common] = $this->setup($request, $site, 'cache');
+
+        return Inertia::render('Cache', $this->shell($f, $common) + [
+            'summary' => $m->cacheSummary(),
+            'trend' => $m->cacheTrend(),
+            'types' => $m->cacheByType(),
+            'misses' => $m->cacheMisses(),
+        ]);
+    }
+
+    /** Conversion rate against how fast the landing page was. */
+    public function conversions(Request $request, Site $site)
+    {
+        [$f, $m, $common] = $this->setup($request, $site, 'conversions');
+        $summary = $m->conversionSummary();
+        $has = $summary['sessions'] > 0;
+
+        return Inertia::render('Conversions', $this->shell($f, $common) + [
+            'enabled' => (bool) $site->conversions_enabled,
+            'summary' => $summary,
+            'byRating' => $has ? (object) $m->conversionByRating() : (object) [],
+            'buckets' => $has ? collect(['lcp', 'inp', 'cls', 'ttfb'])->mapWithKeys(fn ($x) => [$x => $m->conversionBuckets($x)]) : (object) [],
+            'types' => $has ? $m->conversionByType() : [],
+            'settingsUrl' => auth()->user()?->isAdmin() ? route('site.settings', $site, false) : null,
+        ]);
+    }
+
     public function lab(Request $request, Site $site)
     {
         [$f, $m, $common] = $this->setup($request, $site, 'lab', options: false);

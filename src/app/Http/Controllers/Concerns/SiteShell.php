@@ -47,6 +47,8 @@ trait SiteShell
                 'pages' => route('site.pages', $site, false),
                 'third' => route('site.third', $site, false),
                 'releases' => route('site.releases', $site, false),
+                'cache' => route('site.cache', $site, false),
+                'conversions' => route('site.conversions', $site, false),
                 'lab' => route('site.lab', $site, false),
                 'crux' => route('site.crux', $site, false),
                 'install' => route('site.install', $site, false),

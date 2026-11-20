@@ -11,6 +11,13 @@
 // Whether the page can be served from a full-page cache comes from
 // <meta name="page-cacheable" content="true|false"> (the PerfWatch Magento
 // module adds it), data-cacheable or window.PERFWATCH = { cacheable }.
+// Cache hits: add a Server-Timing header such as `cdn-cache;desc=HIT` or
+// `varnish;desc=MISS` to the page response; its description is sent along.
+// Conversions (when the site turns them on, the snippet carries &conv=1):
+// mark the page that converts with <meta name="perfwatch-conversion"
+// content="order" data-value="49.99">, window.PERFWATCH = { conversion:
+// 'order', conversionValue: 49.99 }, or call PerfWatch.conversion('order', 49.99).
+// Page views in one browser tab are linked by a random id in sessionStorage.
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
 
 (function () {
@@ -26,14 +33,29 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
   if (!key || !navigator.sendBeacon) return;
 
   const sample = parseFloat(opt('sample') || '1');
-  if (!(Math.random() < sample)) return;
+  const conv = opt('conv') === '1';
+  let data;
+  // Callable before or after sampling; it only records anything on sampled page views.
+  window.PerfWatch = window.PerfWatch || {};
+  window.PerfWatch.conversion = (name, value) => {
+    if (!data) return;
+    data.cv = String(name || 'conversion').slice(0, 60);
+    data.cvv = typeof value === 'number' && isFinite(value) ? value : null;
+    lastSent = '';
+    maybeFlush();
+  };
+
+  // With conversions on, sampling is decided once per tab session, so a sampled
+  // visit keeps all its page views and the conversion isn't lost.
+  const session = conv ? sessionInfo() : null;
+  if (!(session ? session.in : Math.random() < sample)) return;
 
   const endpoint = opt('endpoint') || (src ? new URL('/api/beacon', src).href : '');
   if (!endpoint) return;
   const round = (n, d = 0) => (typeof n === 'number' && isFinite(n) ? Number(n.toFixed(d)) : null);
   const conn = navigator.connection || {};
 
-  const data = {
+  data = {
     v: 1,
     key,
     pv: (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2),
@@ -49,6 +71,26 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     sample,
     errors: 0,
   };
+  if (session) {
+    data.sid = session.id;
+    data.land = session.landing ? 1 : 0;
+  }
+
+  function sessionInfo() {
+    try {
+      const ss = window.sessionStorage;
+      let id = ss.getItem('perfwatch_sid');
+      const landing = !id;
+      if (!id) {
+        id = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2);
+        ss.setItem('perfwatch_sid', id);
+        ss.setItem('perfwatch_in', Math.random() < sample ? '1' : '0');
+      }
+      return { id, landing, in: ss.getItem('perfwatch_in') === '1' };
+    } catch (e) {
+      return null; // storage blocked: fall back to per-page sampling, no session
+    }
+  }
 
   function deviceType() {
     if (navigator.userAgentData && typeof navigator.userAgentData.mobile === 'boolean') {
@@ -99,7 +141,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.nav = m.navigationType;
     const t = m.attribution.navigationEntry;
     if (t && t.serverTiming && t.serverTiming.length) {
-      data.server_timing = t.serverTiming.slice(0, 10).map((s) => ({ n: s.name, d: round(s.duration, 1) }));
+      data.server_timing = t.serverTiming.slice(0, 10).map((s) => ({ n: s.name, d: round(s.duration, 1), s: (s.description || '').slice(0, 40) }));
     }
     maybeFlush();
   }, opts);
@@ -166,9 +208,21 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     return ['true', '1', 'yes'].includes(v) ? '1' : ['false', '0', 'no'].includes(v) ? '0' : '';
   }
 
+  // A conversion declared on the page; one recorded with PerfWatch.conversion() wins.
+  function conversion() {
+    if (data.cv) return;
+    const meta = document.querySelector('meta[name="perfwatch-conversion"]');
+    const name = cfg.conversion || (meta && meta.content) || '';
+    if (!name) return;
+    const v = parseFloat(cfg.conversionValue != null ? cfg.conversionValue : meta && meta.dataset.value);
+    data.cv = String(name).slice(0, 60);
+    data.cvv = isFinite(v) ? v : null;
+  }
+
   function flush() {
     data.pt = pageType();
     data.pc = cacheable();
+    conversion();
     const body = JSON.stringify(data);
     if (body === lastSent) return;
     lastSent = body;
@@ -193,6 +247,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.url = location.href;
     data.errors = 0;
     data.nav = 'back-forward-cache';
+    if (session) data.land = 0;
     lastSent = '';
   }, true);
 })();

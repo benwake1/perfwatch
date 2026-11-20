@@ -265,13 +265,188 @@ class Metrics
         ", $this->p);
     }
 
+    // ----- Cache --------------------------------------------------------
+
+    /** Served from a cache layer: a hit, or a stale copy served while it refreshes. */
+    private const CACHED = "(cdn_cache IN ('hit', 'stale') OR server_cache IN ('hit', 'stale'))";
+
+    private const REPORTED = "(cdn_cache != '' OR server_cache != '')";
+
+    /** Hit rates per layer, plus the browser's own back/forward cache and prerendering. */
+    public function cacheSummary(): array
+    {
+        $c = self::CACHED;
+        $r = self::REPORTED;
+
+        return $this->ch->select("
+            SELECT count() AS views, countIf($r) AS reported, countIf($c) AS cached,
+                countIf(cdn_cache != '') AS cdn_n, countIf(cdn_cache IN ('hit', 'stale')) AS cdn_hit,
+                countIf(cdn_cache = 'miss') AS cdn_miss, countIf(cdn_cache = 'bypass') AS cdn_bypass, countIf(cdn_cache = 'stale') AS cdn_stale,
+                countIf(server_cache != '') AS server_n, countIf(server_cache IN ('hit', 'stale')) AS server_hit,
+                countIf(server_cache = 'miss') AS server_miss, countIf(server_cache = 'bypass') AS server_bypass, countIf(server_cache = 'stale') AS server_stale,
+                countIf(nav_type = 'back-forward-cache') AS bfcache, countIf(nav_type IN ('prerender', 'restore')) AS prerender,
+                countIf(cacheable = 'cacheable') AS cacheable_n, countIf(cacheable = 'cacheable' AND $r AND NOT $c) AS cacheable_missed,
+                quantileTDigestIf(0.75)(ttfb, $c) AS ttfb_hit, quantileTDigestIf(0.75)(ttfb, $r AND NOT $c) AS ttfb_miss,
+                quantileTDigestIf(0.75)(lcp, $c) AS lcp_hit, quantileTDigestIf(0.75)(lcp, $r AND NOT $c) AS lcp_miss
+            FROM pageviews FINAL WHERE {$this->f->where()}
+        ", $this->p)[0] ?? ['views' => 0];
+    }
+
+    /** Hit rate per slot for each layer, over page views that reported one. */
+    public function cacheTrend(): array
+    {
+        $rows = $this->ch->select("
+            SELECT {$this->f->bucketSql()} AS t, countIf(".self::REPORTED.") AS reported,
+                round(100 * countIf(".self::CACHED.') / nullIf(countIf('.self::REPORTED."), 0), 1) AS any,
+                round(100 * countIf(cdn_cache IN ('hit', 'stale')) / nullIf(countIf(cdn_cache != ''), 0), 1) AS cdn,
+                round(100 * countIf(server_cache IN ('hit', 'stale')) / nullIf(countIf(server_cache != ''), 0), 1) AS server
+            FROM pageviews FINAL WHERE {$this->f->where()}
+            GROUP BY t ORDER BY t
+        ", $this->p);
+
+        return $rows ? $this->fill($rows, ['reported' => 0, 'any' => null, 'cdn' => null, 'server' => null]) : [];
+    }
+
+    /** Per page type: how often it's served from cache, and TTFB / LCP p75 for hits and misses. */
+    public function cacheByType(int $limit = 30): array
+    {
+        $c = self::CACHED;
+        $r = self::REPORTED;
+
+        return $this->ch->select("
+            SELECT template AS type, count() AS views, countIf($r) AS reported, countIf($c) AS cached,
+                countIf(cacheable = 'cacheable') AS cacheable_n,
+                quantileTDigestIf(0.75)(ttfb, $c) AS ttfb_hit, quantileTDigestIf(0.75)(ttfb, $r AND NOT $c) AS ttfb_miss,
+                quantileTDigestIf(0.75)(lcp, $c) AS lcp_hit, quantileTDigestIf(0.75)(lcp, $r AND NOT $c) AS lcp_miss
+            FROM pageviews FINAL WHERE {$this->f->where()}
+            GROUP BY type HAVING reported > 0 ORDER BY views DESC LIMIT $limit
+        ", $this->p);
+    }
+
+    /**
+     * Pages that went to the server most often. Pages that say they can be
+     * cached come first: those misses are the ones worth chasing.
+     */
+    public function cacheMisses(int $limit = 25): array
+    {
+        $c = self::CACHED;
+        $r = self::REPORTED;
+
+        return $this->ch->select("
+            SELECT path, any(template) AS type, countIf($r) AS reported, countIf($r AND NOT $c) AS misses,
+                max(cacheable = 'cacheable') AS should_cache, quantileTDigestIf(0.75)(ttfb, $r AND NOT $c) AS ttfb_miss
+            FROM pageviews FINAL WHERE {$this->f->where()}
+            GROUP BY path HAVING misses > 0
+            ORDER BY should_cache DESC, misses DESC LIMIT $limit
+        ", $this->p);
+    }
+
+    // ----- Conversions --------------------------------------------------
+
+    /** Bucket edges for the conversion-rate charts, per metric. */
+    public const CONVERSION_BUCKETS = [
+        'lcp' => [1000, 1500, 2000, 2500, 3000, 4000, 6000],
+        'inp' => [100, 150, 200, 300, 500, 800],
+        'cls' => [0.025, 0.05, 0.1, 0.15, 0.25, 0.5],
+        'ttfb' => [200, 400, 600, 800, 1200, 1800],
+    ];
+
+    /**
+     * One row per visit (tab session) that started in range: its landing page's
+     * metrics, and whether and how much it converted. The filter bar applies to
+     * the landing page, so "mobile" means visits that started on mobile.
+     */
+    private function sessionsSql(): string
+    {
+        return "
+            SELECT l.*, c.converted AS converted, c.value AS value
+            FROM (
+                SELECT session_id, template, device, lcp, inp, cls, ttfb
+                FROM pageviews FINAL
+                WHERE {$this->f->where()} AND session_id != '' AND landing = 1
+            ) AS l
+            LEFT JOIN (
+                SELECT session_id, max(conversion != '') AS converted, sumIf(conversion_value, conversion != '') AS value
+                FROM pageviews FINAL
+                WHERE {$this->f->periodWhere()} AND session_id != ''
+                GROUP BY session_id
+            ) AS c USING (session_id)
+        ";
+    }
+
+    public function conversionSummary(): array
+    {
+        $row = $this->ch->select("
+            SELECT count() AS sessions, countIf(converted = 1) AS conversions, sum(value) AS value
+            FROM ({$this->sessionsSql()})
+        ", $this->p)[0] ?? [];
+        $names = $this->ch->select("
+            SELECT conversion AS name, count() AS n, sum(conversion_value) AS value
+            FROM pageviews FINAL WHERE {$this->f->periodWhere()} AND conversion != ''
+            GROUP BY name ORDER BY n DESC LIMIT 10
+        ", $this->p);
+
+        return ['sessions' => (int) ($row['sessions'] ?? 0), 'conversions' => (int) ($row['conversions'] ?? 0),
+            'value' => (float) ($row['value'] ?? 0), 'names' => $names];
+    }
+
+    /** Conversion rate by the landing page's rating (good / needs improvement / poor) for each metric. */
+    public function conversionByRating(): array
+    {
+        $cols = [];
+        foreach (['lcp', 'inp', 'cls', 'ttfb'] as $m) {
+            [$good, $poor] = config("perf.thresholds.$m");
+            foreach (['good' => "$m <= $good", 'ni' => "$m > $good AND $m <= $poor", 'poor' => "$m > $poor"] as $r => $cond) {
+                $cols[] = "countIf($cond) AS {$m}_{$r}_n, countIf($cond AND converted = 1) AS {$m}_{$r}_c";
+            }
+        }
+
+        return $this->ch->select('SELECT '.implode(', ', $cols)." FROM ({$this->sessionsSql()})", $this->p)[0] ?? [];
+    }
+
+    /** Conversion rate per landing-metric bucket, e.g. LCP 1-1.5 s, 1.5-2 s... */
+    public function conversionBuckets(string $metric): array
+    {
+        $edges = self::CONVERSION_BUCKETS[self::check($metric)];
+        $conds = [];
+        foreach ($edges as $i => $e) {
+            $conds[] = "$metric <= $e, $i";
+        }
+        $rows = $this->ch->select("
+            SELECT multiIf(".implode(', ', $conds).', '.count($edges).") AS b, count() AS sessions, countIf(converted = 1) AS conversions
+            FROM ({$this->sessionsSql()}) WHERE $metric IS NOT NULL
+            GROUP BY b ORDER BY b
+        ", $this->p);
+        $byB = array_column($rows, null, 'b');
+        $out = [];
+        foreach (range(0, count($edges)) as $i) {
+            $out[] = ['from' => $i === 0 ? 0 : $edges[$i - 1], 'to' => $edges[$i] ?? null,
+                'sessions' => (int) ($byB[$i]['sessions'] ?? 0), 'conversions' => (int) ($byB[$i]['conversions'] ?? 0)];
+        }
+
+        return $out;
+    }
+
+    /** Per landing page type: visits, conversion rate, and the landing LCP / INP p75 for converted and other visits. */
+    public function conversionByType(int $limit = 20): array
+    {
+        return $this->ch->select("
+            SELECT template AS type, count() AS sessions, countIf(converted = 1) AS conversions,
+                quantileTDigestIf(0.75)(lcp, converted = 1) AS lcp_conv, quantileTDigestIf(0.75)(lcp, converted = 0) AS lcp_other,
+                quantileTDigestIf(0.75)(inp, converted = 1) AS inp_conv, quantileTDigestIf(0.75)(inp, converted = 0) AS inp_other
+            FROM ({$this->sessionsSql()})
+            GROUP BY type ORDER BY sessions DESC LIMIT $limit
+        ", $this->p);
+    }
+
     /** Values seen per filter dimension, for the filter dropdowns. */
     public function filterOptions(): array
     {
         $row = $this->ch->select("
             SELECT topK(25)(device) AS device, topK(40)(template) AS type, topK(15)(browser) AS browser,
                    topK(40)(country) AS country, topK(10)(connection) AS conn, topK(10)(nav_type) AS nav,
-                   topK(20)(release) AS release, topK(3)(cacheable) AS cache
+                   topK(20)(release) AS release, topK(3)(cacheable) AS cache,
+                   topK(5)(cdn_cache) AS cdn, topK(5)(server_cache) AS origin
             FROM pageviews FINAL
             WHERE {$this->f->periodWhere()}
         ", $this->p)[0] ?? [];

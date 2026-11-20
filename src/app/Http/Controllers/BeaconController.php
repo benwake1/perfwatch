@@ -77,6 +77,8 @@ class BeaconController extends Controller
                 'id' => $site->id,
                 'host' => preg_replace('/^www\./', '', $site->host()),
                 'templates' => $site->templates->map->only(['name', 'pattern'])->all(),
+                'keep_params' => $site->query_params ?? [],
+                'conversions' => (bool) $site->conversions_enabled,
             ] : null;
         });
     }

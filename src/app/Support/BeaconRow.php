@@ -10,7 +10,8 @@ class BeaconRow
 {
     /**
      * @param  array  $b  decoded beacon
-     * @param  array  $site  ['id' => int, 'host' => 'example.com', 'templates' => [['name', 'pattern'], ...]]
+     * @param  array  $site  ['id' => int, 'host' => 'example.com', 'templates' => [['name', 'pattern'], ...],
+     *                       'keep_params' => ['utm_*', ...], 'conversions' => bool]
      * @return array|null  null when the beacon is not for this site
      */
     public static function build(array $b, array $site, string $country, string $userAgent, ?int $nowMs = null): ?array
@@ -26,7 +27,12 @@ class BeaconRow
         $num = fn ($k) => isset($b[$k]) && is_numeric($b[$k]) ? (float) $b[$k] : null;
         $str = fn ($k, $len = 300) => isset($b[$k]) && is_scalar($b[$k]) ? mb_substr((string) $b[$k], 0, $len) : '';
 
-        $scriptUrl = $str('inp_script_url', 500);
+        $scriptUrl = self::withoutQuery($str('inp_script_url', 500));
+        $timing = self::serverTiming($b['server_timing'] ?? null);
+        $cache = self::cacheStatus($timing);
+        // Sessions only exist to link page views to a conversion, so they're dropped unless the site tracks conversions.
+        $sessions = ! empty($site['conversions']);
+        $conversion = trim(mb_substr(preg_replace('/[^\p{L}\p{N} _.:-]/u', '', $str('cv', 60)), 0, 60));
         $scriptHost = (string) (parse_url($scriptUrl, PHP_URL_HOST) ?? '');
         $started = is_numeric($b['started'] ?? null) ? (int) $b['started'] : (int) (microtime(true) * 1000);
         // Clamp clocks that are wildly off.
@@ -40,7 +46,7 @@ class BeaconRow
             'pv_id' => mb_substr((string) $b['pv'], 0, 64),
             'started_at' => self::ts($started),
             'received_at' => self::ts($now),
-            'url' => mb_substr(strtok((string) $b['url'], '#'), 0, 1000),
+            'url' => mb_substr(self::cleanUrl((string) $b['url'], $site['keep_params'] ?? []), 0, 1000),
             'path' => mb_substr($path, 0, 500),
             'template' => self::template($site['templates'], $path, $str('pt', 60)),
             'referrer_host' => (string) (parse_url($str('ref', 500), PHP_URL_HOST) ?? ''),
@@ -55,6 +61,8 @@ class BeaconRow
             'nav_type' => $str('nav', 30),
             // From <meta name="page-cacheable">: can this page come from the full-page cache?
             'cacheable' => match ($b['pc'] ?? '') { '1', 1, true => 'cacheable', '0', 0, false => 'not cacheable', default => '' },
+            'cdn_cache' => $cache['cdn'],
+            'server_cache' => $cache['server'],
             'sample_rate' => $num('sample') ?? 1,
             'js_errors' => min(65535, (int) ($b['errors'] ?? 0)),
 
@@ -65,7 +73,7 @@ class BeaconRow
             'inp' => $num('inp'),
 
             'lcp_element' => $str('lcp_el'),
-            'lcp_resource' => $str('lcp_url', 500),
+            'lcp_resource' => self::withoutQuery($str('lcp_url', 500)),
             'lcp_ttfb' => $num('lcp_ttfb'),
             'lcp_load_delay' => $num('lcp_load_delay'),
             'lcp_load_time' => $num('lcp_load_time'),
@@ -90,11 +98,117 @@ class BeaconRow
             'inp_third_party' => ($scriptHost !== '' && $scriptHost !== $host
                 && ! str_ends_with($scriptHost, '.'.$site['host'])) ? 1 : 0,
 
-            'server_timing' => isset($b['server_timing']) && is_array($b['server_timing'])
-                ? mb_substr(json_encode($b['server_timing']), 0, 2000) : '',
+            'server_timing' => $timing ? mb_substr(json_encode($timing, JSON_UNESCAPED_SLASHES), 0, 2000) : '',
+
+            'session_id' => $sessions && preg_match('/^[A-Za-z0-9-]{8,64}$/', $str('sid', 64)) ? $str('sid', 64) : '',
+            'landing' => $sessions && ! empty($b['land']) ? 1 : 0,
+            'conversion' => $conversion,
+            'conversion_value' => $conversion !== '' && $num('cvv') !== null && abs($num('cvv')) < 1e12 ? $num('cvv') : null,
         ];
 
         return $row;
+    }
+
+    /**
+     * The page URL with only the query parameters the site keeps. Anything else
+     * (emails, reset tokens, order numbers, search terms) never reaches storage.
+     * Patterns are names with * as a wildcard; a lone * keeps everything.
+     */
+    public static function cleanUrl(string $url, array $keep): string
+    {
+        $url = strtok($url, '#') ?: '';
+        $q = strpos($url, '?');
+        if ($q === false) {
+            return $url;
+        }
+        $base = substr($url, 0, $q);
+        $kept = [];
+        foreach (explode('&', substr($url, $q + 1)) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+            $name = urldecode(explode('=', $pair, 2)[0]);
+            foreach ($keep as $pattern) {
+                if (fnmatch(strtolower(trim((string) $pattern)), strtolower($name))) {
+                    $kept[] = $pair;
+                    break;
+                }
+            }
+        }
+
+        return $kept ? $base.'?'.implode('&', $kept) : $base;
+    }
+
+    /** Resource and script URLs lose their query string: it's usually a cache-buster or a signed token. */
+    public static function withoutQuery(string $url): string
+    {
+        return $url === '' ? '' : (string) strtok(strtok($url, '#'), '?');
+    }
+
+    /** Server-Timing entries from the beacon as [['n' => name, 'd' => ms, 's' => description], ...]. */
+    public static function serverTiming(mixed $raw): array
+    {
+        if (! is_array($raw)) {
+            return [];
+        }
+        $out = [];
+        foreach (array_slice($raw, 0, 10) as $e) {
+            if (! is_array($e) || ! isset($e['n']) || ! is_scalar($e['n'])) {
+                continue;
+            }
+            $entry = ['n' => mb_substr((string) $e['n'], 0, 60), 'd' => isset($e['d']) && is_numeric($e['d']) ? (float) $e['d'] : null];
+            if (isset($e['s']) && is_scalar($e['s']) && $e['s'] !== '') {
+                $entry['s'] = mb_substr((string) $e['s'], 0, 40);
+            }
+            $out[] = $entry;
+        }
+
+        return $out;
+    }
+
+    /** Server-Timing names that carry a CDN's cache result, lower case. */
+    public const CDN_NAMES = ['cfcachestatus', 'cf-cache-status', 'cf_cache_status', 'cf-cache', 'cdn-cache', 'cdn_cache', 'cdn-cache-status', 'cdn'];
+
+    /** Server-Timing names that carry Varnish's or the app's full-page cache result. */
+    public const SERVER_NAMES = ['cache', 'varnish', 'fpc', 'page-cache', 'page_cache', 'pagecache', 'x-cache', 'origin-cache', 'magento-cache'];
+
+    /**
+     * hit / stale / miss / bypass for the CDN and for the server cache, from
+     * entries like `cdn-cache;desc=HIT` or `varnish;desc=MISS`. '' when the page
+     * didn't say. A description can also be the name itself (`cache-hit`).
+     */
+    public static function cacheStatus(array $timing): array
+    {
+        $out = ['cdn' => '', 'server' => ''];
+        foreach ($timing as $e) {
+            $name = strtolower((string) $e['n']);
+            $desc = strtolower((string) ($e['s'] ?? ''));
+            // "cache-hit" / "cache_miss" style: the status is in the name.
+            if ($desc === '' && preg_match('/^(.*?)[-_](hit|miss|stale|bypass|pass)$/', $name, $m)) {
+                [$name, $desc] = [$m[1], $m[2]];
+            }
+            $layer = in_array($name, self::CDN_NAMES, true) ? 'cdn' : (in_array($name, self::SERVER_NAMES, true) ? 'server' : null);
+            if ($layer === null || $out[$layer] !== '') {
+                continue;
+            }
+            $out[$layer] = self::normaliseCache($desc);
+        }
+
+        return $out;
+    }
+
+    public static function normaliseCache(string $desc): string
+    {
+        $d = strtolower(trim($desc, " \"'"));
+
+        return match (true) {
+            $d === '' => '',
+            str_contains($d, 'stale') || str_contains($d, 'expired') || str_contains($d, 'revalidated') || str_contains($d, 'updating') => 'stale',
+            str_contains($d, 'hit') => 'hit',
+            str_contains($d, 'miss') => 'miss',
+            in_array($d, ['bypass', 'dynamic', 'pass', 'no-cache', 'uncacheable', 'none', 'private'], true) => 'bypass',
+            default => '',
+        };
     }
 
     /** Milliseconds since epoch to a UTC DateTime64(3) string. */

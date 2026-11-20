@@ -34,6 +34,8 @@ class Filters
         'nav' => ['nav_type', 'Navigation'],
         'release' => ['release', 'Release'],
         'cache' => ['cacheable', 'Full-page cache'],
+        'cdn' => ['cdn_cache', 'CDN cache'],
+        'origin' => ['server_cache', 'Server cache'],
         'path' => ['path', 'Page'],
     ];
 
