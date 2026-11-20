@@ -57,6 +57,8 @@ class Demo extends Command
             $visitAge = mt_rand(0, 28 * 86_400_000);
             $mobile = mt_rand(1, 10) <= 6;
             $sid = "demo-$now-s".$i;
+            // Most visitors shop in pounds; some switch the store to euros.
+            $cur = mt_rand(1, 5) === 1 ? 'EUR' : 'GBP';
             $pages = mt_rand(1, 5);
             $landingLcp = null;
             for ($v = 0; $v < $pages; $v++) {
@@ -82,7 +84,7 @@ class Demo extends Command
                     'device' => $mobile ? 'mobile' : 'desktop', 'conn' => ['4g', '4g', '4g', '3g'][mt_rand(0, 3)],
                     'release' => $release, 'nav' => $nav, 'pt' => $declared[$path] ?? '',
                     'pc' => str_starts_with($path, '/checkout') ? '0' : '1', 'server_timing' => $timing,
-                    'sid' => $sid, 'land' => $v === 0 ? 1 : 0,
+                    'sid' => $sid, 'land' => $v === 0 ? 1 : 0, 'cur' => $cur,
                     'ttfb' => $ttfb, 'fcp' => $ttfb + mt_rand(200, 1500),
                     'lcp' => $instant ? mt_rand(50, 400) : $ttfb + mt_rand(500, ($mobile ? 3400 : 2000) + ($slowGallery && $isProduct ? 1600 : 0)),
                     'cls' => (mt_rand(0, 9) < 7 ? mt_rand(0, 60) : mt_rand(60, 400)) / 1000,
@@ -114,7 +116,7 @@ class Demo extends Command
                 $age = max(0, $visitAge - $pages * 60_000);
                 $row = BeaconRow::build([
                     'key' => 'demo', 'pv' => "demo-$now-$i-done", 'started' => $now - $age, 'url' => "$base/checkout/success",
-                    'device' => $mobile ? 'mobile' : 'desktop', 'nav' => 'navigate', 'sid' => $sid, 'land' => 0,
+                    'device' => $mobile ? 'mobile' : 'desktop', 'nav' => 'navigate', 'sid' => $sid, 'land' => 0, 'cur' => $cur,
                     'ttfb' => mt_rand(300, 900), 'lcp' => mt_rand(900, 2400), 'cls' => 0.01,
                     'cv' => 'order', 'cvv' => mt_rand(2500, 15000) / 100, 'pc' => '0',
                     'server_timing' => [['n' => 'varnish', 'd' => 0, 's' => 'BYPASS']],

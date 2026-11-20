@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS perf.pageviews
     device_memory     Nullable(Float32),
     cpu_cores         Nullable(UInt16),
     country           LowCardinality(String),
+    currency          LowCardinality(String) DEFAULT '',  -- ISO code the visitor is shopping in, from the page
     browser           LowCardinality(String),
     nav_type          LowCardinality(String),
     cacheable         LowCardinality(String) DEFAULT '',  -- 'cacheable' / 'not cacheable' from <meta name="page-cacheable">, '' when not sent
@@ -64,7 +65,8 @@ CREATE TABLE IF NOT EXISTS perf.pageviews
     session_id        String DEFAULT '',                  -- random per browser tab, only when the site tracks conversions
     landing           UInt8 DEFAULT 0,                    -- first page view of that session
     conversion        LowCardinality(String) DEFAULT '',  -- 'order', 'signup'... when this page view converted
-    conversion_value  Nullable(Float64)
+    conversion_value  Nullable(Float64),
+    conversion_currency LowCardinality(String) DEFAULT ''  -- ISO code of conversion_value
 )
 ENGINE = ReplacingMergeTree(received_at)
 PARTITION BY toYYYYMM(started_at)

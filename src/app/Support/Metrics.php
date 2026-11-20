@@ -359,14 +359,15 @@ class Metrics
     private function sessionsSql(): string
     {
         return "
-            SELECT l.*, c.converted AS converted, c.value AS value
+            SELECT l.*, c.converted AS converted, c.value AS value, c.value_currency AS value_currency
             FROM (
                 SELECT session_id, template, device, lcp, inp, cls, ttfb
                 FROM pageviews FINAL
                 WHERE {$this->f->where()} AND session_id != '' AND landing = 1
             ) AS l
             LEFT JOIN (
-                SELECT session_id, max(conversion != '') AS converted, sumIf(conversion_value, conversion != '') AS value
+                SELECT session_id, max(conversion != '') AS converted, sumIf(conversion_value, conversion != '') AS value,
+                    anyIf(conversion_currency, conversion != '' AND conversion_value IS NOT NULL) AS value_currency
                 FROM pageviews FINAL
                 WHERE {$this->f->periodWhere()} AND session_id != ''
                 GROUP BY session_id
@@ -377,17 +378,24 @@ class Metrics
     public function conversionSummary(): array
     {
         $row = $this->ch->select("
-            SELECT count() AS sessions, countIf(converted = 1) AS conversions, sum(value) AS value
+            SELECT count() AS sessions, countIf(converted = 1) AS conversions
             FROM ({$this->sessionsSql()})
         ", $this->p)[0] ?? [];
+        // Values are only ever added up within one currency. '' is a value sent without a currency.
+        $values = $this->ch->select("
+            SELECT value_currency AS currency, sum(value) AS total, count() AS conversions
+            FROM ({$this->sessionsSql()}) WHERE converted = 1 AND value != 0
+            GROUP BY currency ORDER BY total DESC LIMIT 10
+        ", $this->p);
         $names = $this->ch->select("
-            SELECT conversion AS name, count() AS n, sum(conversion_value) AS value
+            SELECT conversion AS name, count() AS n
             FROM pageviews FINAL WHERE {$this->f->periodWhere()} AND conversion != ''
             GROUP BY name ORDER BY n DESC LIMIT 10
         ", $this->p);
 
         return ['sessions' => (int) ($row['sessions'] ?? 0), 'conversions' => (int) ($row['conversions'] ?? 0),
-            'value' => (float) ($row['value'] ?? 0), 'names' => $names];
+            'values' => array_map(fn ($v) => ['currency' => $v['currency'], 'value' => (float) $v['total'], 'conversions' => (int) $v['conversions']], $values),
+            'names' => $names];
     }
 
     /** Conversion rate by the landing page's rating (good / needs improvement / poor) for each metric. */
@@ -446,7 +454,8 @@ class Metrics
             SELECT topK(25)(device) AS device, topK(40)(template) AS type, topK(15)(browser) AS browser,
                    topK(40)(country) AS country, topK(10)(connection) AS conn, topK(10)(nav_type) AS nav,
                    topK(20)(release) AS release, topK(3)(cacheable) AS cache,
-                   topK(5)(cdn_cache) AS cdn, topK(5)(server_cache) AS origin
+                   topK(5)(cdn_cache) AS cdn, topK(5)(server_cache) AS origin,
+                   topK(20)(currency) AS currency
             FROM pageviews FINAL
             WHERE {$this->f->periodWhere()}
         ", $this->p)[0] ?? [];

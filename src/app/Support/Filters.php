@@ -30,6 +30,7 @@ class Filters
         'type' => ['template', 'Page type'],
         'browser' => ['browser', 'Browser'],
         'country' => ['country', 'Country'],
+        'currency' => ['currency', 'Currency'],
         'conn' => ['connection', 'Connection'],
         'nav' => ['nav_type', 'Navigation'],
         'release' => ['release', 'Release'],

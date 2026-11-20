@@ -13,6 +13,7 @@ const DIMENSIONS: [string, string][] = [
   ["type", "All page types"],
   ["browser", "All browsers"],
   ["country", "All countries"],
+  ["currency", "All currencies"],
   ["conn", "All connections"],
   ["nav", "All navigations"],
   ["release", "All releases"],

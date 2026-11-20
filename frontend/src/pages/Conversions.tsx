@@ -19,7 +19,12 @@ type Bucket = { from: number; to: number | null; sessions: number; conversions: 
 type M = "lcp" | "inp" | "cls" | "ttfb";
 type Props = ShellProps & {
   enabled: boolean;
-  summary: { sessions: number; conversions: number; value: number; names: { name: string; n: string | number; value: number | null }[] };
+  summary: {
+    sessions: number;
+    conversions: number;
+    values: { currency: string; value: number; conversions: number }[];
+    names: { name: string; n: string | number }[];
+  };
   byRating: Row;
   buckets: Partial<Record<M, Bucket[]>>;
   types: Row[];
@@ -94,8 +99,14 @@ function Results({ summary, byRating, buckets, types, filters, routes }: Props) 
         <StatCard label="Conversion rate" value={rateText(overall)} detail="Visits that converted at least once" />
         <StatCard
           label="Conversion value"
-          value={summary.value ? summary.value.toLocaleString("en-GB", { maximumFractionDigits: 0 }) : "–"}
-          detail={summary.value ? "Sum of the values sent" : "Send a value to see revenue"}
+          value={summary.values.length ? money(summary.values[0]) : "–"}
+          detail={
+            summary.values.length > 1
+              ? `Plus ${summary.values.slice(1).map(money).join(" · ")}`
+              : summary.values.length
+                ? "Sum of the values sent"
+                : "Send a value to see revenue"
+          }
         />
       </div>
 
@@ -261,6 +272,18 @@ function RatingTable({ byRating }: { byRating: Row }) {
   );
 }
 
+/** £7,592 for a known currency; a plain number when the value came without one. Never added across currencies. */
+function money(v: { currency: string; value: number }) {
+  if (v.currency) {
+    try {
+      return v.value.toLocaleString("en-GB", { style: "currency", currency: v.currency, maximumFractionDigits: 0 });
+    } catch {
+      // Not a currency the browser knows: fall through to the code.
+    }
+  }
+  return `${v.value.toLocaleString("en-GB", { maximumFractionDigits: 0 })}${v.currency ? ` ${v.currency}` : ""}`;
+}
+
 function StatCard({ label, value: v, detail }: { label: string; value: string; detail: string }) {
   return (
     <Card className="gap-1 px-4 py-4">
@@ -278,13 +301,16 @@ function Setup() {
     <Section title="Marking conversions" description="On the page a visitor reaches when they convert (order success, sign-up done), use one of these. The value is optional.">
       <div className="grid gap-3">
         <Hint>In the page's HTML:</Hint>
-        <CopyBlock text={`<meta name="perfwatch-conversion" content="order" data-value="49.99">`} />
+        <CopyBlock text={`<meta name="perfwatch-conversion" content="order" data-value="49.99" data-currency="GBP">`} />
         <Hint>Or from JavaScript, for example when a form is sent without a page load:</Hint>
-        <CopyBlock text={`window.PerfWatch && PerfWatch.conversion('signup');`} />
+        <CopyBlock text={`window.PerfWatch && PerfWatch.conversion('order', 49.99, 'GBP');`} />
         <Hint>
-          Name conversions however you like (<Code>order</Code>, <Code>signup</Code>, <Code>lead</Code>). A visit counts as converted if any of its pages sends one. On
-          Magento, the checkout success page is the place for the meta tag.
+          Name conversions however you like (<Code>order</Code>, <Code>signup</Code>, <Code>lead</Code>). A visit counts as converted if any of its pages sends one.
+          Value and currency are optional; values are only ever added up within one currency.
         </Hint>
+        <Hint>To filter by currency, say on every page what the visitor is shopping in. A conversion without its own currency uses this one:</Hint>
+        <CopyBlock text={`<meta name="perfwatch-currency" content="EUR">`} />
+        <Hint>On Magento, the PerfWatch_Meta module adds both tags.</Hint>
       </div>
     </Section>
   );

@@ -57,6 +57,7 @@ class BeaconRow
             'device_memory' => $num('mem'),
             'cpu_cores' => $num('cpu'),
             'country' => strtoupper(substr($country, 0, 2)),
+            'currency' => self::currency($b['cur'] ?? null),
             'browser' => self::browser($userAgent),
             'nav_type' => $str('nav', 30),
             // From <meta name="page-cacheable">: can this page come from the full-page cache?
@@ -104,6 +105,8 @@ class BeaconRow
             'landing' => $sessions && ! empty($b['land']) ? 1 : 0,
             'conversion' => $conversion,
             'conversion_value' => $conversion !== '' && $num('cvv') !== null && abs($num('cvv')) < 1e12 ? $num('cvv') : null,
+            // The value's currency; the page's currency when the page didn't say.
+            'conversion_currency' => $conversion !== '' && $num('cvv') !== null ? (self::currency($b['cvc'] ?? null) ?: self::currency($b['cur'] ?? null)) : '',
         ];
 
         return $row;
@@ -137,6 +140,14 @@ class BeaconRow
         }
 
         return $kept ? $base.'?'.implode('&', $kept) : $base;
+    }
+
+    /** A three-letter ISO 4217 code such as GBP, or '' for anything else. */
+    public static function currency(mixed $code): string
+    {
+        $code = is_string($code) ? strtoupper(trim($code)) : '';
+
+        return preg_match('/^[A-Z]{3}$/', $code) ? $code : '';
     }
 
     /** Resource and script URLs lose their query string: it's usually a cache-buster or a signed token. */

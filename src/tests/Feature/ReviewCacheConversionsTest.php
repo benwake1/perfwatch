@@ -58,6 +58,24 @@ class ReviewCacheConversionsTest extends TestCase
         $this->assertSame('', $bad['session_id']);
     }
 
+    public function test_currencies_are_kept_per_page_view_and_per_value(): void
+    {
+        $site = self::SITE + ['conversions' => true];
+        $page = BeaconRow::build(['pv' => 'a', 'url' => 'https://shop.example/', 'cur' => 'eur'], $site, 'DE', '');
+        $this->assertSame('EUR', $page['currency']);
+        $this->assertSame('', $page['conversion_currency']);
+
+        // A value without its own currency is in the page's currency.
+        $order = BeaconRow::build(['pv' => 'b', 'url' => 'https://shop.example/', 'cur' => 'EUR', 'cv' => 'order', 'cvv' => 20], $site, 'DE', '');
+        $this->assertSame('EUR', $order['conversion_currency']);
+        $order = BeaconRow::build(['pv' => 'c', 'url' => 'https://shop.example/', 'cur' => 'EUR', 'cv' => 'order', 'cvv' => 20, 'cvc' => 'GBP'], $site, 'DE', '');
+        $this->assertSame('GBP', $order['conversion_currency']);
+        // No value, no value currency; junk codes are dropped.
+        $order = BeaconRow::build(['pv' => 'd', 'url' => 'https://shop.example/', 'cur' => 'EURO', 'cv' => 'order', 'cvc' => '£'], $site, 'DE', '');
+        $this->assertSame('', $order['currency']);
+        $this->assertSame('', $order['conversion_currency']);
+    }
+
     public function test_release_verdicts_need_a_big_and_clear_change(): void
     {
         $side = fn ($p75, $n, $good) => ['lcp' => $p75, 'lcp_n' => $n, 'lcp_good' => $good];
@@ -96,7 +114,15 @@ class ReviewCacheConversionsTest extends TestCase
 
         $this->get(route('site.conversions', $site))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Conversions')
             ->where('enabled', true)->where('summary.sessions', fn ($n) => $n > 0)->where('summary.conversions', fn ($n) => $n > 0)
-            ->where('buckets', fn ($b) => collect($b)->isNotEmpty())->etc());
+            ->where('buckets', fn ($b) => collect($b)->isNotEmpty())
+            // Few conversions in a small demo, so EUR orders may not exist; GBP ones always do.
+            ->where('summary.values', fn ($v) => collect($v)->pluck('currency')->contains('GBP') && collect($v)->pluck('currency')->diff(['EUR', 'GBP'])->isEmpty())
+            ->where('filters.options.currency', fn ($c) => collect($c)->sort()->values()->all() === ['EUR', 'GBP'])->etc());
+
+        // Filtering by currency narrows the visits, and only that currency's values are left.
+        $this->get(route('site.conversions', [$site, 'currency' => 'EUR']))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('summary.sessions', fn ($n) => $n > 0)
+            ->where('summary.values', fn ($v) => collect($v)->pluck('currency')->diff(['EUR'])->isEmpty())->etc());
 
         // The demo keeps utm_* and page, and drops the email address.
         $urls = self::clickhouse("SELECT DISTINCT url FROM pageviews WHERE site_id = {$site->id} AND url LIKE '%?%' FORMAT TSV");

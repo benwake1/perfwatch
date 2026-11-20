@@ -15,8 +15,12 @@
 // `varnish;desc=MISS` to the page response; its description is sent along.
 // Conversions (when the site turns them on, the snippet carries &conv=1):
 // mark the page that converts with <meta name="perfwatch-conversion"
-// content="order" data-value="49.99">, window.PERFWATCH = { conversion:
-// 'order', conversionValue: 49.99 }, or call PerfWatch.conversion('order', 49.99).
+// content="order" data-value="49.99" data-currency="GBP">, window.PERFWATCH =
+// { conversion: 'order', conversionValue: 49.99, conversionCurrency: 'GBP' },
+// or call PerfWatch.conversion('order', 49.99, 'GBP').
+// Currency: <meta name="perfwatch-currency" content="EUR"> (or data-currency /
+// window.PERFWATCH.currency) on every page says what the visitor is shopping
+// in, for the Currency filter. A conversion without its own currency uses it.
 // Page views in one browser tab are linked by a random id in sessionStorage.
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
 
@@ -37,10 +41,11 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
   let data;
   // Callable before or after sampling; it only records anything on sampled page views.
   window.PerfWatch = window.PerfWatch || {};
-  window.PerfWatch.conversion = (name, value) => {
+  window.PerfWatch.conversion = (name, value, currency) => {
     if (!data) return;
     data.cv = String(name || 'conversion').slice(0, 60);
     data.cvv = typeof value === 'number' && isFinite(value) ? value : null;
+    data.cvc = currency ? String(currency).slice(0, 3) : '';
     lastSent = '';
     maybeFlush();
   };
@@ -208,6 +213,12 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     return ['true', '1', 'yes'].includes(v) ? '1' : ['false', '0', 'no'].includes(v) ? '0' : '';
   }
 
+  // The ISO code the visitor is shopping in, or "" when the page doesn't say.
+  function currency() {
+    const meta = document.querySelector('meta[name="perfwatch-currency"]');
+    return String(opt('currency') || (meta && meta.content) || '').trim().slice(0, 3);
+  }
+
   // A conversion declared on the page; one recorded with PerfWatch.conversion() wins.
   function conversion() {
     if (data.cv) return;
@@ -217,11 +228,13 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     const v = parseFloat(cfg.conversionValue != null ? cfg.conversionValue : meta && meta.dataset.value);
     data.cv = String(name).slice(0, 60);
     data.cvv = isFinite(v) ? v : null;
+    data.cvc = String(cfg.conversionCurrency || (meta && meta.dataset.currency) || '').trim().slice(0, 3);
   }
 
   function flush() {
     data.pt = pageType();
     data.pc = cacheable();
+    data.cur = currency();
     conversion();
     const body = JSON.stringify(data);
     if (body === lastSent) return;
