@@ -2,6 +2,7 @@
 // Takes test jobs from a Redis list, runs Lighthouse N times in headless
 // Chrome, keeps the median run and writes it to ClickHouse.
 import lighthouse, { desktopConfig } from 'lighthouse';
+import * as constants from 'lighthouse/core/config/constants.js';
 import * as chromeLauncher from 'chrome-launcher';
 import { createClient } from 'redis';
 import { randomUUID } from 'node:crypto';
@@ -23,9 +24,18 @@ const log = (...a) => console.log(new Date().toISOString(), ...a);
 // 1 s puts a frame every ~50 ms on a fast page; repeated frames are stored once.
 export const FILMSTRIP = { numberOfThumbnails: 20, minimumTimelineDuration: 1000 };
 
+// Lighthouse's user agent looks like an ordinary Chrome, so the site's own rum.js
+// would count lab runs as real visitors. The marker lets the beacon endpoint drop them.
+export const LAB_UA_MARKER = 'PerfWatch-Lab';
+
 export function labConfig(device) {
   const base = device === 'desktop' ? desktopConfig : { extends: 'lighthouse:default' };
-  return { ...base, audits: [...(base.audits ?? []), { path: 'screenshot-thumbnails', options: FILMSTRIP }] };
+  const ua = `${constants.userAgents[device === 'desktop' ? 'desktop' : 'mobile']} ${LAB_UA_MARKER}`;
+  return {
+    ...base,
+    settings: { ...(base.settings ?? {}), emulatedUserAgent: ua },
+    audits: [...(base.audits ?? []), { path: 'screenshot-thumbnails', options: FILMSTRIP }],
+  };
 }
 
 export async function runOnce(url, device) {

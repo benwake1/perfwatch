@@ -32,6 +32,18 @@ class ApiTest extends TestCase
         $this->call('POST', '/api/beacon', [], [], [], [], 'not json')->assertNoContent();
     }
 
+    public function test_beacons_from_lab_tools_are_dropped(): void
+    {
+        $site = Site::create(['name' => 'Shop', 'origin' => 'https://shop.example']);
+        Redis::shouldReceive('rpush')->never();
+        $chrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36';
+
+        foreach (["$chrome PerfWatch-Lab", "$chrome Chrome-Lighthouse", str_replace('Chrome/', 'HeadlessChrome/', $chrome), "$chrome PTST/250101.123"] as $ua) {
+            $this->call('POST', '/api/beacon', [], [], [], ['HTTP_USER_AGENT' => $ua], $this->beacon($site))->assertNoContent();
+        }
+        $this->assertFalse(BeaconController::isTestBrowser($chrome));
+    }
+
     public function test_beacon_rate_limit_per_visitor(): void
     {
         $site = Site::create(['name' => 'Shop', 'origin' => 'https://shop.example']);

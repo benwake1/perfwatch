@@ -37,6 +37,10 @@ class BeaconController extends Controller
             return $done;
         }
 
+        if (self::isTestBrowser((string) $request->userAgent())) {
+            return $done;
+        }
+
         $raw = $request->getContent();
         if ($raw === '' || strlen($raw) > 32_000) {
             return $done;
@@ -67,6 +71,17 @@ class BeaconController extends Controller
         Redis::rpush(config('perf.beacon_queue'), json_encode($row, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
 
         return $done;
+    }
+
+    /**
+     * Lab tools load the page like a visitor and run rum.js, but their numbers aren't
+     * real visits: Lighthouse grows the viewport for its full-page screenshot, which
+     * makes LCP land 20-50 s late. Our lab worker marks itself as PerfWatch-Lab;
+     * Google PSI says Chrome-Lighthouse; WebPageTest says PTST.
+     */
+    public static function isTestBrowser(string $userAgent): bool
+    {
+        return (bool) preg_match('/PerfWatch-Lab|Chrome-Lighthouse|HeadlessChrome|\bPTST\//i', $userAgent);
     }
 
     /** Site lookup by public key, cached for a minute so ingest skips Postgres. */
