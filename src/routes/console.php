@@ -3,7 +3,8 @@
 use Illuminate\Support\Facades\Schedule;
 
 // Move buffered beacons from Redis into ClickHouse.
-Schedule::command('perf:flush')->everyTenSeconds()->withoutOverlapping();
+// The lock expires after a minute, so a flush killed mid-run (e.g. by a deploy) can't block ingest for the 24-hour default.
+Schedule::command('perf:flush')->everyTenSeconds()->withoutOverlapping(1);
 
 // Pull CrUX history for every site and its competitors once a day.
 Schedule::command('perf:crux')->dailyAt('04:17')->withoutOverlapping();
