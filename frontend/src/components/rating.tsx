@@ -15,16 +15,15 @@ const TONE: Record<Rating, string> = {
   none: "text-muted-foreground bg-muted ring-border",
 };
 
-/** muted: too few page views to trust, so the colour goes but the shape stays. */
-export function RatingPill({ rating, children, className, muted }: { rating: Rating; children: React.ReactNode; className?: string; muted?: boolean }) {
+export function RatingPill({ rating, children, className }: { rating: Rating; children: React.ReactNode; className?: string }) {
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ring-1 ring-inset whitespace-nowrap",
-        TONE[muted ? "none" : rating],
+        TONE[rating],
         className,
       )}
-      title={muted ? `${WORD[rating]}, from too few page views to rely on` : WORD[rating]}
+      title={WORD[rating]}
     >
       <span aria-hidden className="text-[0.6rem] leading-none">
         {SHAPE[rating]}

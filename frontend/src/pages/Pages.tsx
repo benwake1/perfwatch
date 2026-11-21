@@ -6,7 +6,7 @@ import { RatingBar, RatingPill } from "@/components/rating";
 import { LinkRow, RowLink, Views } from "@/components/tables";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { LABELS, isLow, num, rating, split, value } from "@/lib/fmt";
+import { LABELS, num, rating, split, value } from "@/lib/fmt";
 import { withFilters } from "@/lib/filters";
 import type { Row, ShellProps } from "@/lib/types";
 
@@ -59,7 +59,7 @@ export default function Pages(props: ShellProps & { pages: Row[] }) {
                       </TableCell>
                       {COLS.map((m) => (
                         <TableCell key={m} className="text-right">
-                          <RatingPill rating={rating(thresholds, m, p[m])} muted={isLow(p[`${m}_n`] ?? p.views)}>
+                          <RatingPill rating={rating(thresholds, m, p[m])}>
                             {value(m, p[m])}
                           </RatingPill>
                         </TableCell>

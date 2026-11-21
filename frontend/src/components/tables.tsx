@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
 import { AppLink, visit } from "@/components/app-link";
 import { Code, Tag } from "@/components/kit";
 import { RatingBar, RatingPill } from "@/components/rating";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { int, maybe, num, rating, split, value, views, type Thresholds } from "@/lib/fmt";
+import { int, isLow, maybe, num, rating, split, value, views, type Thresholds } from "@/lib/fmt";
 import type { Row } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -36,8 +37,22 @@ export function RowLink({ href, children }: { href?: string | null; children: Re
   );
 }
 
+/** Page views, with an amber warning when there are too few for the ratings beside them to be reliable. */
 export function Views({ row }: { row: Row }) {
   const v = views(row);
+  const n = num(row.views);
+  if (n > 0 && isLow(n)) {
+    return (
+      <span
+        className="inline-flex items-center gap-1 text-ni"
+        title={`Low sample: only ${int(n)} page views. With fewer than 50, one slow visit can move the 75th percentile a long way.`}
+      >
+        <TriangleAlert className="size-3.5" aria-hidden />
+        {v.text}
+        <span className="sr-only">(low sample)</span>
+      </span>
+    );
+  }
   return <span title={v.title}>{v.text}</span>;
 }
 
