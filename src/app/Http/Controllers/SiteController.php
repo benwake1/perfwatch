@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\SiteShell;
 use App\Models\Site;
 use App\Models\Template;
 use App\Support\Crux;
+use App\Support\Exclude;
 use App\Support\Metrics;
 use App\Support\Psi;
 use Illuminate\Http\Request;
@@ -86,7 +87,9 @@ class SiteController extends Controller
                 'query_params' => implode(', ', $site->query_params ?? Site::DEFAULT_QUERY_PARAMS),
                 'conversions_enabled' => (bool) $site->conversions_enabled,
                 'capture_console' => (bool) $site->capture_console,
+                'exclude' => implode("\n", $site->exclude ?? []),
             ],
+            'yourAddress' => Exclude::suggest(Exclude::clientIp(request())),
             'defaultQueryParams' => implode(', ', Site::DEFAULT_QUERY_PARAMS),
             'exists' => $site->exists,
             'cruxOwn' => $site->exists && $site->crux_key ? Crux::mask($site->crux_key) : null,
@@ -182,6 +185,7 @@ class SiteController extends Controller
             'query_params' => ['nullable', 'string', 'max:1000'],
             'conversions_enabled' => ['nullable', 'boolean'],
             'capture_console' => ['nullable', 'boolean'],
+            'exclude' => ['nullable', 'string', 'max:10000'],
         ]);
 
         // Parameter names to keep, separated by commas, spaces or new lines. * is a wildcard.
@@ -213,6 +217,7 @@ class SiteController extends Controller
             'query_params' => $params,
             'conversions_enabled' => $request->boolean('conversions_enabled'),
             'capture_console' => $request->boolean('capture_console'),
+            'exclude' => Exclude::parse((string) ($data['exclude'] ?? '')),
         ];
 
         // CrUX key: an empty field keeps the current one; only a new key is checked and saved.

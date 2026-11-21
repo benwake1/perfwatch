@@ -23,9 +23,10 @@ type Form = {
   query_params: string;
   conversions_enabled: boolean;
   capture_console: boolean;
+  exclude: string;
 };
 
-type Common = { form: Form; exists: boolean; cruxOwn: string | null; cruxGlobal: boolean; defaultQueryParams: string };
+type Common = { form: Form; exists: boolean; cruxOwn: string | null; cruxGlobal: boolean; defaultQueryParams: string; yourAddress: string };
 type Create = Common & { exists: false; storeUrl: string };
 type Edit = Common &
   ShellProps & {
@@ -85,10 +86,10 @@ export default function SiteSettings(props: Create | Edit) {
   );
 }
 
-function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQueryParams, action }: Common & { action: string }) {
+function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQueryParams, yourAddress, action }: Common & { action: string }) {
   const { nav } = usePage<SharedProps>().props;
   const form = useForm({ ...initial, crux_key: "", crux_remove: false });
-  const set = (k: "name" | "origin" | "lab_urls" | "competitors" | "crux_key" | "query_params") => (e: { target: { value: string } }) => form.setData(k, e.target.value);
+  const set = (k: "name" | "origin" | "lab_urls" | "competitors" | "crux_key" | "query_params" | "exclude") => (e: { target: { value: string } }) => form.setData(k, e.target.value);
   const settings = (text: string): ReactNode =>
     nav ? (
       <AppLink className="text-primary hover:underline" href={`${nav.appSettings}#crux`}>
@@ -159,6 +160,40 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
           }
         >
           <Input id="s-params" maxLength={1000} spellCheck={false} placeholder="utm_*, page" value={form.data.query_params} onChange={set("query_params")} />
+        </Field>
+        <Field
+          label="Leave out traffic from"
+          htmlFor="s-exclude"
+          error={form.errors.exclude}
+          hint={
+            <>
+              One per line. An IP address or range (like <Code>203.0.113.0/24</Code>) leaves out visits from that address; anything else leaves out browsers whose
+              user agent contains that text, like <Code>Pingdom</Code>. Use it for your own office or team and for monitoring tools, so testing doesn't move the
+              numbers. Lab tools such as Lighthouse are left out already. Applies from now on, not to data already collected.
+              {yourAddress && !form.data.exclude.split(/\r?\n/).some((l) => l.trim() === yourAddress) && (
+                <>
+                  {" "}
+                  <button
+                    type="button"
+                    className="text-primary hover:underline"
+                    onClick={() => form.setData("exclude", [form.data.exclude.trimEnd(), yourAddress].filter(Boolean).join("\n"))}
+                  >
+                    Add your current address ({yourAddress})
+                  </button>
+                </>
+              )}
+            </>
+          }
+        >
+          <Textarea
+            id="s-exclude"
+            rows={3}
+            spellCheck={false}
+            className="font-mono text-sm"
+            placeholder={"203.0.113.7\nUptimeRobot"}
+            value={form.data.exclude}
+            onChange={set("exclude")}
+          />
         </Field>
         <CheckField
           id="s-conv"

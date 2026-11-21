@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Site;
 use App\Support\BeaconRow;
+use App\Support\Exclude;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
@@ -55,6 +56,10 @@ class BeaconController extends Controller
         if (! $site) {
             return $done;
         }
+        // The site's own exclusions: the owner's office, a monitoring service.
+        if (isset($site['exclude']) && Exclude::matches($site['exclude'], $ip, (string) $request->userAgent())) {
+            return $done;
+        }
 
         $row = BeaconRow::build(
             $b,
@@ -96,6 +101,7 @@ class BeaconController extends Controller
                 'templates' => $site->templates->map->only(['name', 'pattern'])->all(),
                 'keep_params' => $site->query_params ?? [],
                 'conversions' => (bool) $site->conversions_enabled,
+                'exclude' => Exclude::compile($site->exclude ?? []),
             ] : null;
         });
     }

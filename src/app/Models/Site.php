@@ -28,6 +28,7 @@ class Site extends Model
             'query_params' => 'array',
             'conversions_enabled' => 'boolean',
             'capture_console' => 'boolean',
+            'exclude' => 'array',
             'lab_last_queued_at' => 'datetime',
         ];
     }

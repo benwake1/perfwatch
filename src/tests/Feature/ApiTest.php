@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Http\Controllers\BeaconController;
 use App\Models\Site;
+use App\Support\Exclude;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
 
 class ApiTest extends TestCase
@@ -42,6 +44,46 @@ class ApiTest extends TestCase
             $this->call('POST', '/api/beacon', [], [], [], ['HTTP_USER_AGENT' => $ua], $this->beacon($site))->assertNoContent();
         }
         $this->assertFalse(BeaconController::isTestBrowser($chrome));
+    }
+
+    public function test_a_sites_own_exclusions_are_dropped(): void
+    {
+        $site = Site::create(['name' => 'Shop', 'origin' => 'https://shop.example', 'exclude' => ['203.0.113.0/24', '2001:db8:1:2::/64', 'UptimeRobot']]);
+        Redis::shouldReceive('rpush')->never();
+
+        $this->call('POST', '/api/beacon', [], [], [], ['HTTP_CF_CONNECTING_IP' => '203.0.113.77'], $this->beacon($site))->assertNoContent();
+        $this->call('POST', '/api/beacon', [], [], [], ['HTTP_CF_CONNECTING_IP' => '2001:db8:1:2:abcd::9'], $this->beacon($site))->assertNoContent();
+        $this->call('POST', '/api/beacon', [], [], [], ['HTTP_USER_AGENT' => 'Mozilla/5.0 (compatible; uptimerobot/2.0)'], $this->beacon($site))->assertNoContent();
+
+        // Everyone else still counts.
+        Redis::shouldReceive('rpush')->once();
+        $this->call('POST', '/api/beacon', [], [], [], ['HTTP_CF_CONNECTING_IP' => '198.51.100.4'], $this->beacon($site))->assertNoContent();
+    }
+
+    public function test_exclusion_rules_are_checked(): void
+    {
+        $this->assertSame(['203.0.113.7', '10.0.0.0/8', 'Pingdom'], Exclude::parse("203.0.113.7\n\n# office\n10.0.0.0/8\nPingdom\nPingdom\n"));
+        $this->assertSame('2001:db8:1:2::/64', Exclude::suggest('2001:db8:1:2:abcd:ef01:2345:6789'));
+        $this->assertSame('203.0.113.7', Exclude::suggest('203.0.113.7'));
+
+        foreach (['203.0.113.999', '10.0.0.0/40', 'bot'] as $bad) {
+            try {
+                Exclude::parse($bad);
+                $this->fail("$bad should be rejected");
+            } catch (ValidationException $e) {
+                $this->assertArrayHasKey('exclude', $e->errors());
+            }
+        }
+    }
+
+    public function test_site_settings_save_exclusions(): void
+    {
+        $site = Site::create(['name' => 'Shop', 'origin' => 'https://shop.example']);
+        $this->actingAs($this->admin())->put(route('site.update', $site), [
+            'name' => 'Shop', 'origin' => 'https://shop.example', 'sample_rate' => 100, 'lab_interval_minutes' => 360,
+            'exclude' => "203.0.113.7\r\nUptimeRobot",
+        ])->assertSessionHasNoErrors();
+        $this->assertSame(['203.0.113.7', 'UptimeRobot'], $site->fresh()->exclude);
     }
 
     public function test_beacon_rate_limit_per_visitor(): void
