@@ -6,6 +6,7 @@ use App\Http\Controllers\Concerns\SiteShell;
 use App\Models\Site;
 use App\Models\Template;
 use App\Support\Crux;
+use App\Support\LabBudgets;
 use App\Support\Exclude;
 use App\Support\Metrics;
 use App\Support\Psi;
@@ -54,6 +55,10 @@ class SiteController extends Controller
             'templates' => $site->templates->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'pattern' => $t->pattern, 'owner' => $t->owner,
                 'destroyUrl' => route('template.destroy', [$site, $t], false)])->values(),
             'targets' => collect($site->targetList())->map(fn ($t, $i) => $t + ['destroyUrl' => route('target.destroy', [$site, $i], false)])->values(),
+            'budgets' => collect(LabBudgets::list($site))->map(fn ($b, $i) => $b + ['text' => LabBudgets::fmt($b['metric'], (float) $b['value']),
+                'destroyUrl' => route('budget.destroy', [$site, $i], false)])->values(),
+            'budgetMetrics' => collect(LabBudgets::METRICS)->map(fn ($m, $k) => ['key' => $k, 'label' => $m[0], 'unit' => $m[1], 'dir' => $m[2]])->values(),
+            'labPaths' => array_values(array_unique(array_map(fn ($u) => (string) (parse_url($u, PHP_URL_PATH) ?: '/'), $site->lab_urls ?? []))),
             'shares' => $site->shareLinks()->with('creator:id,name')->get()->map(fn ($l) => [
                 'id' => $l->id, 'label' => $l->label,
                 'created' => $l->created_at->format('j M Y').($l->creator ? ' by '.$l->creator->name : ''),
@@ -67,6 +72,7 @@ class SiteController extends Controller
                 'destroy' => route('site.destroy', $site, false),
                 'template' => route('template.store', $site, false),
                 'target' => route('target.store', $site, false),
+                'budget' => route('budget.store', $site, false),
                 'share' => route('share.store', $site, false),
             ],
         ]);
@@ -122,6 +128,33 @@ class SiteController extends Controller
         $site->update(['targets' => $targets]);
 
         return back()->with('status', 'Target removed.');
+    }
+
+    public function storeBudget(Request $request, Site $site)
+    {
+        $data = $request->validate([
+            'path' => ['required', 'string', 'max:500'],
+            'device' => ['required', Rule::in(['*', 'mobile', 'desktop'])],
+            'metric' => ['required', Rule::in(array_keys(LabBudgets::METRICS))],
+            'value' => ['required', 'numeric', 'min:0', 'max:10000000'],
+        ]);
+        $path = $data['path'] === '*' ? '*' : '/'.ltrim((string) parse_url($data['path'], PHP_URL_PATH), '/');
+        $value = $data['metric'] === 'cls' ? round((float) $data['value'], 3) : round((float) $data['value']);
+        $budgets = array_values(array_filter(LabBudgets::list($site), fn ($b) => ! ($b['path'] === $path && $b['device'] === $data['device'] && $b['metric'] === $data['metric'])));
+        $budgets[] = ['path' => $path, 'device' => $data['device'], 'metric' => $data['metric'], 'value' => $value];
+        $site->update(['lab_budgets' => $budgets]);
+
+        return back()->with('status', 'Budget saved. It’s checked against the next lab tests and every staging check.');
+    }
+
+    public function destroyBudget(Site $site, int $index)
+    {
+        $budgets = LabBudgets::list($site);
+        abort_unless(isset($budgets[$index]), 404);
+        array_splice($budgets, $index, 1);
+        $site->update(['lab_budgets' => $budgets]);
+
+        return back()->with('status', 'Budget removed.');
     }
 
     public function update(Request $request, Site $site)

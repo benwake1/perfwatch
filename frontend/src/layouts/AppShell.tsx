@@ -25,6 +25,11 @@ import {
   Eye,
   DatabaseZap,
   ShoppingCart,
+  Route,
+  TestTubeDiagonal,
+  ShieldCheck,
+  FileChartColumn,
+  CircleHelp,
 } from "lucide-react";
 import {
   Sidebar,
@@ -61,7 +66,7 @@ import type { Nav, SharedProps, ShellProps } from "@/lib/types";
 type NavItem = { key: string; label: string; href: string; icon: typeof Gauge; keepFilters?: boolean; badge?: number };
 
 /** Pages that don't use the dashboard filters. */
-const NO_FILTERS = ["install", "lab", "crux", "releases", "settings"];
+const NO_FILTERS = ["install", "lab", "crux", "releases", "settings", "checks", "experiments", "flows", "report", "help"];
 
 export function AppShell({
   shell,
@@ -114,15 +119,18 @@ export function AppShell({
       label: "Lab & Google data",
       items: [
         { key: "lab", label: "Lab tests", href: keep(routes.lab), icon: FlaskConical },
+        { key: "flows", label: "User flows", href: routes.flows, icon: Route },
+        { key: "experiments", label: "Experiments", href: routes.experiments, icon: TestTubeDiagonal },
+        { key: "checks", label: "Staging checks", href: routes.checks, icon: ShieldCheck },
         { key: "crux", label: "Google CrUX", href: keep(routes.crux), icon: Globe },
       ],
     },
   ];
-  if (!shared) {
-    const setup: NavItem[] = [{ key: "install", label: "Install & status", href: routes.install, icon: Plug }];
-    if (auth?.admin) setup.push({ key: "settings", label: "Site settings", href: routes.settings, icon: Settings });
-    groups.push({ label: "Setup", items: setup });
-  }
+  if (!shared) groups[3].items.push({ key: "report", label: "Client report", href: routes.report, icon: FileChartColumn });
+  const setup: NavItem[] = shared ? [] : [{ key: "install", label: "Install & status", href: routes.install, icon: Plug }];
+  if (!shared && auth?.admin) setup.push({ key: "settings", label: "Site settings", href: routes.settings, icon: Settings });
+  setup.push({ key: "help", label: "Help & glossary", href: routes.help, icon: CircleHelp });
+  groups.push({ label: shared ? "Help" : "Setup & help", items: setup });
 
   return (
     <SidebarProvider>
@@ -183,6 +191,11 @@ export function AppShell({
               <span className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground" title="Shared with you as a read-only link">
                 Read-only
               </span>
+            )}
+            {section !== "help" && (
+              <AppLink href={`${routes.help}#${section}`} className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground" title="Help for this page" aria-label="Help for this page">
+                <CircleHelp className="size-4" />
+              </AppLink>
             )}
             <ThemeToggle />
           </div>

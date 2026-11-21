@@ -7,9 +7,13 @@ import * as chromeLauncher from 'chrome-launcher';
 import { createClient } from 'redis';
 import { randomUUID } from 'node:crypto';
 import { debugData, slimReport, weightByType } from './extract.js';
+import { renderPdf, runFlow, runOnPage } from './tasks.js';
 
 const env = (k, d) => process.env[k] ?? d;
 const QUEUE = env('LAB_QUEUE', 'perf:lab_jobs');
+// Client report PDFs: someone is waiting on these, so they go before lab tests.
+const PDF_QUEUE = env('PDF_QUEUE', 'perf:pdf_jobs');
+const PDF_TTL = 600;
 const CH_URL = env('CLICKHOUSE_URL', 'http://clickhouse:8123');
 const CH_DB = env('CLICKHOUSE_DB', 'perf');
 const CH_USER = env('CLICKHOUSE_USER', 'perf');
@@ -52,27 +56,34 @@ export function median(xs) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-export function labConfig(device, multiplier = 4) {
+export function labConfig(device, multiplier = 4, extra = {}) {
   const base = device === 'desktop' ? desktopConfig : { extends: 'lighthouse:default' };
   const ua = `${constants.userAgents[device === 'desktop' ? 'desktop' : 'mobile']} ${LAB_UA_MARKER}`;
   // Desktop already runs unslowed (1x); a slower host can't be sped up.
   const throttling = device === 'desktop' ? {} : { throttling: { ...constants.throttling.mobileSlow4G, cpuSlowdownMultiplier: multiplier } };
   return {
     ...base,
-    settings: { ...(base.settings ?? {}), emulatedUserAgent: ua, ...throttling },
+    settings: { ...(base.settings ?? {}), emulatedUserAgent: ua, ...throttling, ...extra },
     audits: [...(base.audits ?? []), { path: 'screenshot-thumbnails', options: FILMSTRIP }],
   };
 }
 
-export async function runOnce(url, device, multiplier = 4) {
+const FLAGS = { output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices'], throttlingMethod: THROTTLING };
+
+export async function runOnce(url, device, multiplier = 4, variant = null, auth = null) {
+  // Blocked URLs are a Lighthouse setting; HTTP auth and HTML changes need a Puppeteer page.
+  const extra = variant?.block?.length ? { blockedUrlPatterns: variant.block } : {};
+  if (auth || variant?.html) {
+    return runOnPage(url, labConfig(device, multiplier, extra), { ...FLAGS }, { auth, html: variant?.html });
+  }
   const chrome = await chromeLauncher.launch({
     chromePath: process.env.CHROME_PATH || undefined,
     chromeFlags: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
   });
   try {
     // Best practices brings the console, deprecation and browser-issue audits.
-    const flags = { port: chrome.port, output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices'], throttlingMethod: THROTTLING };
-    const config = labConfig(device, multiplier);
+    const flags = { ...FLAGS, port: chrome.port };
+    const config = labConfig(device, multiplier, extra);
     const result = await lighthouse(url, flags, config);
     // Console messages of every level live in the artifacts, not the report.
     result.lhr.__console = result.artifacts?.ConsoleMessages ?? [];
@@ -141,6 +152,7 @@ export function toRow(job, lhr, runs, error = '', runId = '') {
     cls: num('cumulative-layout-shift'),
     tbt: num('total-blocking-time'),
     ttfb: num('server-response-time'),
+    inp: num('interaction-to-next-paint'),
     speed_index: num('speed-index'),
     page_bytes: num('total-byte-weight') != null ? Math.round(num('total-byte-weight')) : null,
     requests: items.length || null,
@@ -199,6 +211,80 @@ export async function handle(job, multiplier = 4) {
   return { row, debug, benchmarks };
 }
 
+/** Extra columns for a task's rows. */
+function taskFields(job, variant, step = 0, stepName = '', stepKind = 'navigation') {
+  return { task_id: job.task_id, task_kind: job.task_kind, variant, step, step_name: stepName.slice(0, 200), step_kind: stepKind };
+}
+
+/**
+ * A staging check, experiment or user flow. Variants of an experiment take
+ * turns run by run, so a noisy minute hits both alike; each keeps its median.
+ */
+export async function handleTask(job, multiplier = 4) {
+  const rows = [];
+  const debugs = [];
+  const benchmarks = [];
+  const keep = (row, lhr) => {
+    const runId = lhr && !lhr.runtimeError && !row.error ? randomUUID() : '';
+    row.run_id = runId;
+    const debug = runId ? safeDebug(job, lhr, runId, row.run_at) : null;
+    if (!debug) row.run_id = '';
+    rows.push(row);
+    if (debug) debugs.push(debug);
+  };
+
+  if (job.task_kind === 'flow') {
+    try {
+      const { steps, error } = await runFlow(job.steps ?? [], labConfig(job.device, multiplier), { auth: job.auth });
+      // One id and time for the whole run, so its steps group together.
+      const flowRun = randomUUID();
+      const at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      steps.forEach((s, i) => {
+        const row = { ...toRow(job, s.lhr, 1, '', ''), ...taskFields(job, flowRun, i, s.name, s.lhr?.gatherMode ?? 'navigation'), run_at: at };
+        if (s.lhr?.finalDisplayedUrl) row.url = s.lhr.finalDisplayedUrl;
+        try { row.path = new URL(row.url).pathname || '/'; } catch {}
+        keep(row, s.lhr);
+        if (s.lhr?.environment?.benchmarkIndex) benchmarks.push(s.lhr.environment.benchmarkIndex);
+      });
+      if (error) rows.push({ ...toRow(job, null, 0, error, ''), ...taskFields(job, flowRun, steps.length, 'Stopped', 'error'), run_at: at });
+    } catch (e) {
+      rows.push({ ...toRow(job, null, 0, e.message, ''), ...taskFields(job, randomUUID(), 0, 'Flow', 'error') });
+    }
+    return { rows, debugs, benchmarks };
+  }
+
+  const variants = job.variants?.length ? job.variants : [{ name: job.task_kind === 'check' ? 'staging' : 'test' }];
+  const runs = Math.max(1, Math.min(MAX_RUNS, Number(job.runs) || 3));
+  const lhrs = variants.map(() => []);
+  const errors = variants.map(() => '');
+  for (let i = 0; i < runs; i++) {
+    for (const [v, variant] of variants.entries()) {
+      try {
+        lhrs[v].push(await runOnce(job.url, job.device, multiplier, variant, job.auth));
+      } catch (e) {
+        errors[v] = e.message;
+        log('task run failed', job.task_id, variant.name, e.message);
+      }
+    }
+  }
+  variants.forEach((variant, v) => {
+    const lhr = lhrs[v].length ? medianRun(lhrs[v]) : null;
+    const row = { ...toRow(job, lhr, lhrs[v].length, lhr ? '' : errors[v] || 'All runs failed', ''), ...taskFields(job, variant.name) };
+    keep(row, lhr);
+    benchmarks.push(...lhrs[v].map((l) => l?.environment?.benchmarkIndex).filter((b) => b > 0));
+  });
+  return { rows, debugs, benchmarks };
+}
+
+function safeDebug(job, lhr, runId, runAt) {
+  try {
+    return toDebugRow(job, lhr, runId, runAt);
+  } catch (e) {
+    log('no timeline for task step', e.message);
+    return null;
+  }
+}
+
 /** The host speed from recent runs (it varies run to run on shared CPUs), and the slowdown that follows. */
 async function calibration(redis) {
   const recent = (await redis.lRange(BENCHMARKS, 0, 29).catch(() => [])).map(Number);
@@ -215,6 +301,19 @@ async function recordBenchmarks(redis, values, multiplier) {
   await redis.set(CALIBRATION, JSON.stringify({ ...c, target: TARGET_BENCHMARK, lastMultiplier: multiplier, at: Math.floor(Date.now() / 1000) }));
 }
 
+async function handlePdf(redis, job) {
+  const t0 = Date.now();
+  const key = `perf:pdf:${job.id}`;
+  try {
+    const pdf = await renderPdf(job.path);
+    await redis.set(`${key}:data`, pdf.toString('base64'), { EX: PDF_TTL });
+    log('report pdf', job.id, `${Math.round(pdf.length / 1024)} KB in ${Math.round((Date.now() - t0) / 1000)}s`);
+  } catch (e) {
+    log('report pdf failed', job.id, e.message);
+    await redis.set(`${key}:error`, String(e.message).slice(0, 300), { EX: PDF_TTL }).catch(() => {});
+  }
+}
+
 async function main() {
   const redis = createClient({ url: env('REDIS_URL', 'redis://redis:6379') });
   redis.on('error', (e) => log('redis error', e.message));
@@ -228,13 +327,29 @@ async function main() {
   const beat = () => redis.set('perf:heartbeat:lab-worker', String(Math.floor(Date.now() / 1000))).catch(() => {});
   while (!stopping) {
     await beat();
-    const item = await redis.blPop(QUEUE, 5);
+    const item = await redis.blPop([PDF_QUEUE, QUEUE], 5);
     if (!item) continue;
     let job;
     try { job = JSON.parse(item.element); } catch { log('bad job', item.element); continue; }
+    if (item.key === PDF_QUEUE) {
+      await handlePdf(redis, job);
+      continue;
+    }
     const t0 = Date.now();
-    log('testing', job.device, job.url);
+    log('testing', job.task_kind ?? 'page', job.device, job.url ?? job.task_id);
     const { multiplier } = job.device === 'desktop' ? { multiplier: 1 } : await calibration(redis);
+    if (job.task_id) {
+      const { rows, debugs, benchmarks } = await handleTask(job, multiplier);
+      await recordBenchmarks(redis, benchmarks, multiplier).catch((e) => log('calibration not saved', e.message));
+      for (const d of debugs) {
+        try { await insert(d, 'lab_debug'); } catch (e) { log('timeline not saved', e.message); for (const r of rows) if (r.run_id === d.run_id) r.run_id = ''; }
+      }
+      for (const r of rows) {
+        try { await insert(r, 'lab_task_runs'); } catch (e) { log(e.message); }
+      }
+      log('task done', job.task_kind, job.task_id, job.url ?? '', `${rows.length} results in ${Math.round((Date.now() - t0) / 1000)}s`);
+      continue;
+    }
     const { row, debug, benchmarks } = await handle(job, multiplier);
     await recordBenchmarks(redis, benchmarks, multiplier).catch((e) => log('calibration not saved', e.message));
     try {

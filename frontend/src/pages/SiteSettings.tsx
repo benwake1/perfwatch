@@ -36,9 +36,12 @@ type Edit = Common &
     pageTypes: string[];
     templates: { id: number; name: string; pattern: string; owner: string | null; destroyUrl: string }[];
     targets: { type: string; metric: string; value: number; destroyUrl: string }[];
+    budgets: { path: string; device: string; metric: string; value: number; text: string; destroyUrl: string }[];
+    budgetMetrics: { key: string; label: string; unit: string; dir: "min" | "max" }[];
+    labPaths: string[];
     shares: { id: number; label: string; created: string; expires: string | null; lastUsed: string; destroyUrl: string }[];
     shareUrl: string | null;
-    urls: { update: string; destroy: string; template: string; target: string; share: string };
+    urls: { update: string; destroy: string; template: string; target: string; budget: string; share: string };
   };
 
 const INTERVALS: [number, string][] = [
@@ -76,6 +79,7 @@ export default function SiteSettings(props: Create | Edit) {
       <SettingsForm {...p} action={p.urls.update} />
       <Templates {...p} />
       <Targets {...p} />
+      <Budgets {...p} />
       <Sharing {...p} />
       <Section title="Remove site" description="Stops collecting and removes the site from the dashboard. The snippet on the site will be ignored.">
         <ConfirmAction url={p.urls.destroy} title={`Remove ${p.site.name}?`} description="This cannot be undone." confirm={`Remove ${p.site.name}`} size="default">
@@ -435,6 +439,107 @@ function Targets({ targets, pageTypes, urls }: Edit) {
         <Hint>
           Milliseconds for LCP, INP, FCP and TTFB (2000 = 2 s); a plain number for CLS (0.05). Google's “good” limits are LCP 2500, INP 200, CLS 0.1, FCP 1800 and TTFB 800.
           Saving a target for the same page type and metric replaces it.
+        </Hint>
+      </div>
+    </Section>
+  );
+}
+
+function Budgets({ budgets, budgetMetrics, labPaths, urls }: Edit) {
+  const form = useForm({ path: "*", device: "*", metric: "js", value: "" });
+  const metric = budgetMetrics.find((m) => m.key === form.data.metric);
+  const label = (key: string) => budgetMetrics.find((m) => m.key === key)?.label ?? key;
+  return (
+    <Section
+      id="budgets"
+      title="Lab budgets"
+      description="Hard limits for lab tests, such as “JavaScript under 500 KB” or “score at least 70”. Each page’s latest test shows pass or fail on the Lab page, a miss shows in “What needs attention”, and staging checks fail when they break one."
+    >
+      <div className="grid gap-4">
+        {budgets.length > 0 && (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Page</TableHead>
+                  <TableHead>Device</TableHead>
+                  <TableHead>Budget</TableHead>
+                  <TableHead className="text-right">Limit</TableHead>
+                  <TableHead />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {budgets.map((b, i) => (
+                  <TableRow key={i}>
+                    <TableCell className="font-medium">{b.path === "*" ? "Every tested page" : <Code>{b.path}</Code>}</TableCell>
+                    <TableCell>{b.device === "*" ? "Both" : b.device}</TableCell>
+                    <TableCell>{label(b.metric)}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {b.metric === "score" ? "at least " : "under "}
+                      {b.text}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <ConfirmAction url={b.destroyUrl} title="Remove this budget?">
+                        Remove
+                      </ConfirmAction>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
+        <form
+          className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_10rem_8rem_auto]"
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.post(urls.budget, { preserveScroll: true, onSuccess: () => form.setData("value", "") });
+          }}
+        >
+          <Field label="Page" htmlFor="b-path" error={form.errors.path}>
+            <NativeSelect id="b-path" value={form.data.path} onChange={(e) => form.setData("path", e.target.value)}>
+              <option value="*">Every tested page</option>
+              {labPaths.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label="Device" htmlFor="b-device" error={form.errors.device}>
+            <NativeSelect id="b-device" value={form.data.device} onChange={(e) => form.setData("device", e.target.value)}>
+              <option value="*">Both</option>
+              <option value="mobile">Mobile</option>
+              <option value="desktop">Desktop</option>
+            </NativeSelect>
+          </Field>
+          <Field label="Budget" htmlFor="b-metric" error={form.errors.metric}>
+            <NativeSelect id="b-metric" value={form.data.metric} onChange={(e) => form.setData("metric", e.target.value)}>
+              {budgetMetrics.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label={metric?.dir === "min" ? "At least" : `Limit${metric?.unit ? ` (${metric.unit})` : ""}`} htmlFor="b-value" error={form.errors.value}>
+            <Input
+              id="b-value"
+              type="number"
+              required
+              min={0}
+              step="any"
+              placeholder={{ score: "70", cls: "0.1", requests: "80", lcp: "2500", tbt: "300", fcp: "1800" }[form.data.metric] ?? "500"}
+              value={form.data.value}
+              onChange={(e) => form.setData("value", e.target.value)}
+            />
+          </Field>
+          <Button type="submit" variant="outline" disabled={form.processing}>
+            Save budget
+          </Button>
+        </form>
+        <Hint>
+          Sizes are in KB of transfer (500 = 500 KB, 1024 = 1 MB); times in milliseconds. A budget for one page beats one for every page, and saving the same page, device and budget again replaces it.
         </Hint>
       </div>
     </Section>

@@ -13,7 +13,7 @@ class Site extends Model
     /** Query-string parameters kept on stored URLs for new sites: campaign tags and pagination. */
     public const DEFAULT_QUERY_PARAMS = ['utm_*', 'page', 'p'];
 
-    protected $hidden = ['deploy_token', 'crux_key'];
+    protected $hidden = ['deploy_token', 'crux_key', 'staging_auth'];
 
     protected function casts(): array
     {
@@ -30,6 +30,9 @@ class Site extends Model
             'capture_console' => 'boolean',
             'exclude' => 'array',
             'lab_last_queued_at' => 'datetime',
+            'lab_budgets' => 'array',
+            'staging_hosts' => 'array',
+            'staging_auth' => 'encrypted:array',
         ];
     }
 
@@ -52,6 +55,11 @@ class Site extends Model
     public function deploys(): HasMany
     {
         return $this->hasMany(Deploy::class);
+    }
+
+    public function flows(): HasMany
+    {
+        return $this->hasMany(LabFlow::class)->orderBy('name');
     }
 
     public function shareLinks(): HasMany

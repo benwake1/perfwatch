@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Site;
+use App\Support\LabTasks;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Redis;
 
@@ -21,7 +22,7 @@ class QueueLabTests extends Command
                 || ! $site->lab_last_queued_at
                 || $site->lab_last_queued_at->lte(now()->subMinutes($site->lab_interval_minutes));
 
-            if (! $due || empty($site->lab_urls)) {
+            if (! $due || (empty($site->lab_urls) && ! $site->flows()->where('enabled', true)->exists())) {
                 continue;
             }
 
@@ -47,6 +48,9 @@ class QueueLabTests extends Command
                 $count++;
             }
         }
+
+        // User flows go on the same schedule.
+        $count += LabTasks::queueFlows($site);
 
         $site->forceFill(['lab_last_queued_at' => now()])->save();
 

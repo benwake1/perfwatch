@@ -868,7 +868,7 @@ class Metrics
                 argMax(lcp, run_at) AS lcp, argMax(cls, run_at) AS cls, argMax(tbt, run_at) AS tbt,
                 argMax(fcp, run_at) AS fcp, argMax(ttfb, run_at) AS ttfb,
                 argMax(page_bytes, run_at) AS page_bytes, argMax(requests, run_at) AS requests,
-                argMax(lcp_element, run_at) AS lcp_element,
+                argMax(weight_by_type, run_at) AS weight_by_type, argMax(lcp_element, run_at) AS lcp_element,
                 argMax(opportunities, run_at) AS opportunities, argMax(a11y_issues, run_at) AS a11y_issues,
                 argMax(error, run_at) AS error,
                 argMaxIf(run_id, run_at, run_id != '' AND run_id IN (SELECT run_id FROM lab_debug WHERE site_id = {site:UInt32})) AS run_id
@@ -928,13 +928,20 @@ class Metrics
     /** One lab run with its timeline, or null when it's unknown or the timeline has expired. */
     public function labRun(string $runId): ?array
     {
-        $run = $this->ch->select("
-            SELECT url, path, device, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS run_at, score, a11y_score,
-                fcp, lcp, cls, tbt, ttfb, speed_index, page_bytes, requests, lcp_element, opportunities
-            FROM lab_runs
-            WHERE site_id = {site:UInt32} AND run_id = {run:String}
-            LIMIT 1
-        ", $this->p + ['run' => $runId])[0] ?? null;
+        // Scheduled tests first, then checks, experiments and flow steps.
+        foreach (['lab_runs', 'lab_task_runs'] as $table) {
+            $run = $this->ch->select("
+                SELECT url, path, device, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS run_at, score, a11y_score,
+                    fcp, lcp, cls, tbt, ttfb, speed_index, page_bytes, requests, lcp_element, opportunities
+                FROM $table
+                WHERE site_id = {site:UInt32} AND run_id = {run:String}
+                LIMIT 1
+            ", $this->p + ['run' => $runId])[0] ?? null;
+            if ($run) {
+                $run['task'] = $table === 'lab_task_runs';
+                break;
+            }
+        }
         $data = $this->ch->select('
             SELECT data, notEmpty(report) AS has_report FROM lab_debug WHERE site_id = {site:UInt32} AND run_id = {run:String} LIMIT 1
         ', $this->p + ['run' => $runId])[0] ?? null;

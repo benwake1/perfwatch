@@ -127,6 +127,7 @@ class FeaturesTest extends TestCase
             ->etc());
         $this->get(route('site.metric', [$site, 'metric' => 'lcp']))->assertOk();
         $this->get(route('site.releases', $site))->assertOk();
+        $this->get(route('site.help', $site))->assertOk()->assertInertia(fn (Assert $page) => $page->component('Help'));
         $this->get(route('site', $other))->assertForbidden();
         $this->get(route('site.settings', $site))->assertRedirect(route('login'));
         $this->get(route('site.install', $site))->assertRedirect(route('login'));
@@ -138,6 +139,17 @@ class FeaturesTest extends TestCase
         $link->delete();
         $this->get(route('site', $site))->assertRedirect(route('login'));
         $this->get($url)->assertNotFound();
+    }
+
+    public function test_the_help_page_shows_googles_limits(): void
+    {
+        $site = $this->demoSite();
+        $this->actingAs($this->admin())->get(route('site.help', $site))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('Help')
+            ->where('section', 'help')
+            ->where('thresholds.lcp', [2500, 4000])
+            ->where('routes.help', route('site.help', $site, false))
+            ->etc());
     }
 
     public function test_expired_and_bad_share_links_do_not_work(): void

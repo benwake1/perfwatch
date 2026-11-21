@@ -48,6 +48,8 @@ services:
     environment:
       REDIS_URL: "redis://redis:6379"
       LAB_QUEUE: "perf:lab_jobs"
+      PDF_QUEUE: "perf:pdf_jobs"
+      APP_INTERNAL_URL: "http://app:8080"
       LAB_THROTTLING: "${LAB_THROTTLING:-simulate}"
       CLICKHOUSE_URL: "http://clickhouse:8123"
       CLICKHOUSE_DB: "${CLICKHOUSE_DB:-perf}"

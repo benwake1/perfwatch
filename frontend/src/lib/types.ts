@@ -29,6 +29,11 @@ export type Routes = {
   errors: string;
   lab: string;
   crux: string;
+  checks: string;
+  experiments: string;
+  flows: string;
+  report: string;
+  help: string;
   install: string;
   settings: string;
 };

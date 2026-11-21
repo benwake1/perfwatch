@@ -13,6 +13,7 @@ use App\Support\Psi;
 use App\Support\Filters;
 use App\Support\Insights;
 use App\Support\Metrics;
+use App\Support\LabBudgets;
 use App\Support\Notices;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -197,9 +198,13 @@ class DashboardController extends Controller
     {
         [$f, $m, $common] = $this->setup($request, $site, 'lab', options: false);
         $mins = $site->lab_interval_minutes;
+        $budgets = LabBudgets::list($site);
 
         return Inertia::render('Lab', $this->shell($f, $common) + [
-            'lab' => array_map(fn ($r) => $r + ['debugUrl' => ($r['run_id'] ?? '') !== '' ? route('site.lab.debug', [$site, $r['run_id']], false) : null], $m->labVsField()),
+            'lab' => array_map(fn ($r) => $r + [
+                'debugUrl' => ($r['run_id'] ?? '') !== '' ? route('site.lab.debug', [$site, $r['run_id']], false) : null,
+                'budgets' => ($r['runs_total'] ?? 0) && ($r['error'] ?? '') === '' ? LabBudgets::check($budgets, $r, $r['path'] ?: '/', $r['device']) : [],
+            ], $m->labVsField()),
             'scores' => (object) $m->labScores(90),
             'weights' => (object) $m->labWeights(90),
             // Releases over the whole history shown, not just the dashboard range.

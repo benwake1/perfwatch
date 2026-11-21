@@ -2,8 +2,11 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\HelpController;
+use App\Http\Controllers\LabTaskController;
 use App\Http\Controllers\NoticeController;
 use App\Http\Controllers\ReleaseController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShareController;
 use App\Http\Controllers\SiteController;
@@ -49,6 +52,13 @@ Route::middleware('auth')->group(function () {
         Route::delete('/sites/{site}/templates/{template}', [SiteController::class, 'destroyTemplate'])->name('template.destroy');
         Route::post('/sites/{site}/targets', [SiteController::class, 'storeTarget'])->name('target.store');
         Route::delete('/sites/{site}/targets/{index}', [SiteController::class, 'destroyTarget'])->whereNumber('index')->name('target.destroy');
+        Route::post('/sites/{site}/budgets', [SiteController::class, 'storeBudget'])->name('budget.store');
+        Route::delete('/sites/{site}/budgets/{index}', [SiteController::class, 'destroyBudget'])->whereNumber('index')->name('budget.destroy');
+        Route::put('/sites/{site}/staging', [LabTaskController::class, 'updateStaging'])->name('staging.update');
+        Route::post('/sites/{site}/flows', [LabTaskController::class, 'storeFlow'])->name('flow.store');
+        Route::put('/sites/{site}/flows/{flow}', [LabTaskController::class, 'updateFlow'])->name('flow.update');
+        Route::delete('/sites/{site}/flows/{flow}', [LabTaskController::class, 'destroyFlow'])->name('flow.destroy');
+        Route::post('/settings/report', [ReportController::class, 'updateBrand'])->name('settings.report');
         Route::post('/sites/{site}/shares', [ShareController::class, 'store'])->name('share.store');
         Route::delete('/sites/{site}/shares/{link}', [ShareController::class, 'destroy'])->name('share.destroy');
 
@@ -78,6 +88,12 @@ Route::middleware('auth')->group(function () {
     Route::get('/account/digest', [UserController::class, 'previewDigest'])->name('account.digest.preview');
     Route::put('/account/alerts', [UserController::class, 'updateAlerts'])->name('account.alerts');
     Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->name('site.lab.run');
+    Route::post('/sites/{site}/checks', [LabTaskController::class, 'storeCheck'])->middleware('throttle:20,1')->name('check.store');
+    Route::post('/sites/{site}/experiments', [LabTaskController::class, 'storeExperiment'])->middleware('throttle:20,1')->name('experiment.store');
+    Route::post('/sites/{site}/flows/{flow}/run', [LabTaskController::class, 'runFlow'])->middleware('throttle:20,1')->name('flow.run');
+    Route::get('/sites/{site}/report', [ReportController::class, 'show'])->name('site.report');
+    Route::post('/sites/{site}/report/pdf', [ReportController::class, 'requestPdf'])->middleware('throttle:10,1')->name('report.pdf');
+    Route::get('/sites/{site}/report/pdf/{id}', [ReportController::class, 'pdf'])->where('id', '[a-f0-9-]{36}')->name('report.pdf.get');
     Route::post('/sites/{site}/notes', [ReleaseController::class, 'storeNote'])->name('note.store');
     Route::post('/sites/{site}/notices/{notice}/dismiss', [NoticeController::class, 'dismiss'])->name('notice.dismiss');
     Route::delete('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'destroy'])->name('release.destroy');
@@ -103,4 +119,13 @@ Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}/crux', [DashboardController::class, 'crux'])->name('site.crux');
     Route::get('/sites/{site}/releases', [ReleaseController::class, 'index'])->name('site.releases');
     Route::get('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'show'])->name('site.release');
+    Route::get('/sites/{site}/checks', [LabTaskController::class, 'checks'])->name('site.checks');
+    Route::get('/sites/{site}/checks/{task}', [LabTaskController::class, 'check'])->whereUuid('task')->name('site.check');
+    Route::get('/sites/{site}/experiments', [LabTaskController::class, 'experiments'])->name('site.experiments');
+    Route::get('/sites/{site}/experiments/{task}', [LabTaskController::class, 'experiment'])->whereUuid('task')->name('site.experiment');
+    Route::get('/sites/{site}/flows', [LabTaskController::class, 'flows'])->name('site.flows');
+    Route::get('/sites/{site}/help', [HelpController::class, 'show'])->name('site.help');
 });
+
+// The report as print-ready HTML, for the lab worker to turn into a PDF. Signed, short-lived, relative (the worker uses the internal address).
+Route::get('/report-render/{site}', [ReportController::class, 'render'])->middleware(['signed:relative', 'throttle:30,1'])->name('report.render');

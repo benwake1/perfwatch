@@ -14,9 +14,10 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LABELS, int, isLow, maybe, num, rating, value, type Thresholds } from "@/lib/fmt";
 import type { Marker, Rating, Row, SharedProps, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { BudgetChips, type BudgetCheck } from "@/components/lab-kit";
 
 type Issue = { title: string; ms?: number; count?: number };
-type LabRow = Row & { field: Row | null; psi: (Row & { opportunities: Issue[]; a11y_issues: Issue[] }) | null; opportunities: Issue[]; a11y_issues: Issue[] };
+type LabRow = Row & { budgets: BudgetCheck[]; field: Row | null; psi: (Row & { opportunities: Issue[]; a11y_issues: Issue[] }) | null; opportunities: Issue[]; a11y_issues: Issue[] };
 type Score = { t: string; lab: number | null; psi: number | null; a11y: number | null };
 type Weight = { t: string; total: number; requests: number | null; js: number | null; img: number | null; css: number | null; html: number | null; other: number | null };
 
@@ -178,6 +179,7 @@ function LabCard({ r, history, weights, deploys, thresholds }: { r: LabRow; hist
       <div className="grid gap-4">
         {p?.error && <ErrorLine>Google PageSpeed Insights: {String(p.error).slice(0, 300)}</ErrorLine>}
         {r.error && <ErrorLine>{String(r.error).slice(0, 300)}</ErrorLine>}
+        {labOk && <BudgetChips checks={r.budgets ?? []} />}
         {(labOk || psiOk) && (
           <>
             <div className="overflow-x-auto">

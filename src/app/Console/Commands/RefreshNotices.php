@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\Site;
 use App\Support\ClickHouse;
+use App\Support\LabBudgets;
 use App\Support\Notices;
 use App\Support\PageSlowdowns;
 use App\Support\PageWeight;
@@ -28,6 +29,7 @@ class RefreshNotices extends Command
         $kinds = [
             'page_heavier' => fn (Site $s) => PageWeight::find($s, $ch),
             'page_slower' => fn (Site $s) => PageSlowdowns::find($s, $ch),
+            'lab_budget' => fn (Site $s) => LabBudgets::find($s, $ch),
         ];
         $failed = false;
         foreach (Site::orderBy('name')->get() as $site) {

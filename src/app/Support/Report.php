@@ -1,0 +1,351 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Deploy;
+use App\Models\LabFlow;
+use App\Models\LabTask;
+use App\Models\Notice;
+use App\Models\Setting;
+use App\Models\Site;
+use Illuminate\Support\Carbon;
+
+/**
+ * Everything in the monthly client report: real-visitor numbers against the
+ * month before, daily trends, the busiest pages, lab tests with screenshots,
+ * budgets, Google's CrUX figures, releases and what to fix next.
+ */
+class Report
+{
+    public const SETTING = 'report.brand';
+
+    public const METRICS = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'];
+
+    /** Agency branding, app-wide: name, accent colour, logo (a data: URI), contact line. */
+    public static function brand(): array
+    {
+        $b = json_decode(Setting::get(self::SETTING) ?? '', true);
+
+        return (is_array($b) ? $b : []) + ['agency' => '', 'accent' => '#2563eb', 'logo' => null, 'contact' => '', 'intro' => ''];
+    }
+
+    public static function saveBrand(array $brand): void
+    {
+        Setting::put(self::SETTING, json_encode($brand, JSON_UNESCAPED_SLASHES));
+    }
+
+    /** Months that can be reported on, newest first: "2026-11" => "November 2026 (so far)". */
+    public static function months(Site $site, int $max = 12): array
+    {
+        $out = [];
+        $first = Carbon::parse($site->created_at ?? now())->startOfMonth()->subMonths(1);
+        for ($m = now()->utc()->startOfMonth(), $i = 0; $i < $max && $m->gte($first); $m = $m->copy()->subMonth(), $i++) {
+            $out[$m->format('Y-m')] = $m->format('F Y').($i === 0 ? ' (so far)' : '');
+        }
+
+        return $out;
+    }
+
+    /** [start, end) of a "Y-m" month in UTC, the end capped at now. */
+    public static function window(string $month): array
+    {
+        $start = Carbon::createFromFormat('Y-m-d H:i:s', $month.'-01 00:00:00', 'UTC');
+        $end = $start->copy()->addMonth();
+
+        return [$start->getTimestamp(), min($end->getTimestamp(), time())];
+    }
+
+    private static function filters(int $from, int $to, array $active = []): Filters
+    {
+        $f = new Filters;
+        $f->from = $from;
+        $f->to = $to;
+        $f->hours = max(1, (int) ceil(($to - $from) / 3600));
+        $f->active = $active;
+
+        return $f;
+    }
+
+    public static function build(Site $site, string $month, ?ClickHouse $ch = null): array
+    {
+        $ch ??= ClickHouse::make();
+        [$from, $to] = self::window($month);
+        $f = self::filters($from, $to);
+        $m = new Metrics($ch, $site, $f);
+
+        $summary = $m->summary();
+        $previous = $m->previousSummary();
+        $devices = [];
+        foreach (['mobile', 'desktop'] as $d) {
+            $dm = new Metrics($ch, $site, self::filters($from, $to, ['device' => $d]));
+            $devices[$d] = ['now' => $dm->summary(), 'before' => $dm->previousSummary()];
+        }
+        $pages = $m->pages(10);
+        $pagesBefore = $m->pagesPrevious(array_column($pages, 'path'));
+        $lab = self::lab($site, $ch, $from, $to);
+        $releases = self::releases($site, $m, $from, $to);
+
+        $metrics = [];
+        foreach (self::METRICS as $k) {
+            [$g, $ni, $poor, $n] = Fmt::split($summary, $k);
+            $split = ['good' => $g, 'ni' => $ni, 'poor' => $poor, 'n' => $n];
+            $metrics[$k] = [
+                'p75' => $summary[$k] ?? null,
+                'before' => $previous[$k] ?? null,
+                'change' => Fmt::delta($summary, $previous, $k),
+                'rating' => Fmt::rating($k, $summary[$k] ?? null),
+                'split' => $split,
+            ];
+        }
+
+        $assess = self::assessment($devices['mobile']['now']['views'] ?? 0 ? $devices['mobile']['now'] : $summary);
+        $months = self::months($site, 24);
+
+        return [
+            'site' => ['name' => $site->name, 'origin' => $site->origin, 'host' => $site->host()],
+            'brand' => self::brand(),
+            'month' => $month,
+            'monthLabel' => Carbon::createFromTimestamp($from, 'UTC')->format('F Y'),
+            'partial' => $to < Carbon::createFromTimestamp($from, 'UTC')->addMonth()->getTimestamp(),
+            'period' => [Carbon::createFromTimestamp($from, 'UTC')->format('j M'), Carbon::createFromTimestamp($to - 1, 'UTC')->format('j M Y')],
+            'generated' => now()->utc()->format('j F Y'),
+            'summary' => $summary,
+            'previous' => $previous,
+            'metrics' => $metrics,
+            'devices' => $devices,
+            'assessment' => $assess,
+            'trend' => $m->trend(),
+            'markers' => array_map(fn ($r) => ['t' => $r['date'], 'release' => $r['release']], $releases),
+            'pages' => array_map(fn ($p) => $p + ['before' => $pagesBefore[$p['path']] ?? null], $pages),
+            'types' => $m->pageTypes(8),
+            'lab' => $lab,
+            'crux' => array_values(array_filter($m->cruxLatest(), fn ($c) => ! $c['competitor'] && $c['target'] === $site->origin)),
+            'competitors' => array_values(array_filter($m->cruxLatest(), fn ($c) => $c['competitor'])),
+            'releases' => $releases,
+            'notices' => self::notices($site, $from, $to),
+            'checks' => self::checks($site, $from, $to),
+            'flows' => self::flows($site, $ch),
+            'fixes' => self::fixes($lab),
+            'highlights' => self::highlights($metrics, $summary, $previous, $releases, $lab, $assess),
+            'thresholds' => config('perf.thresholds'),
+            'hasPrevious' => ($previous['views'] ?? 0) > 0,
+        ];
+    }
+
+    /** Google's Core Web Vitals assessment: all three p75s good. */
+    public static function assessment(array $row): array
+    {
+        $out = ['passed' => true, 'metrics' => []];
+        foreach (['lcp', 'inp', 'cls'] as $k) {
+            $r = Fmt::rating($k, $row[$k] ?? null);
+            $out['metrics'][$k] = $r;
+            if ($r !== 'good') {
+                $out['passed'] = false;
+            }
+        }
+        $out['known'] = ($row['views'] ?? 0) > 0;
+
+        return $out;
+    }
+
+    /**
+     * Each tested page's last local run of the month, with its score at the
+     * start of the month, budgets and screenshots (final frame and filmstrip).
+     */
+    public static function lab(Site $site, ClickHouse $ch, int $from, int $to): array
+    {
+        $rows = $ch->select("
+            SELECT url, any(path) AS path, device, count() AS runs,
+                argMax(score, run_at) AS score, argMin(score, run_at) AS first_score, avg(score) AS avg_score,
+                argMax(lcp, run_at) AS lcp, argMax(fcp, run_at) AS fcp, argMax(tbt, run_at) AS tbt, argMax(cls, run_at) AS cls,
+                argMax(ttfb, run_at) AS ttfb, argMax(speed_index, run_at) AS speed_index, argMax(a11y_score, run_at) AS a11y_score,
+                argMax(page_bytes, run_at) AS page_bytes, argMax(requests, run_at) AS requests, argMax(weight_by_type, run_at) AS weight_by_type,
+                argMax(opportunities, run_at) AS opportunities, argMax(lcp_element, run_at) AS lcp_element,
+                argMaxIf(run_id, run_at, run_id != '') AS run_id, formatDateTime(max(run_at), '%e %b %Y') AS last_run,
+                groupArray((toUnixTimestamp(run_at), score)) AS history
+            FROM lab_runs
+            WHERE site_id = {site:UInt32} AND source = 'local' AND error = '' AND run_at >= toDateTime({from:UInt32}) AND run_at < toDateTime({to:UInt32})
+            GROUP BY url, device ORDER BY url, device
+        ", ['site' => $site->id, 'from' => $from, 'to' => $to]);
+        if (! $rows) {
+            return [];
+        }
+
+        $ids = array_values(array_filter(array_column($rows, 'run_id')));
+        $debug = [];
+        foreach ($ids ? $ch->select('SELECT run_id, data FROM lab_debug WHERE site_id = {site:UInt32} AND run_id IN {ids:Array(String)}', ['site' => $site->id, 'ids' => $ids]) : [] as $d) {
+            $debug[$d['run_id']] = json_decode($d['data'], true) ?: [];
+        }
+        $budgets = LabBudgets::list($site);
+        $out = [];
+        foreach ($rows as $r) {
+            $d = $debug[$r['run_id']] ?? [];
+            $images = $d['images'] ?? [];
+            $frames = [];
+            foreach (array_slice(self::evenly($d['frames'] ?? [], 6), 0, 6) as $fr) {
+                if (isset($images[$fr['img']])) {
+                    $frames[] = ['t' => $fr['t'], 'img' => $images[$fr['img']]];
+                }
+            }
+            $history = $r['history'];
+            usort($history, fn ($a, $b) => $a[0] <=> $b[0]);
+            $r['history'] = array_map(fn ($h) => $h[1] === null ? null : (float) $h[1], $history);
+            $r['opportunities'] = json_decode($r['opportunities'] ?: '[]', true) ?: [];
+            $r['types'] = json_decode($r['weight_by_type'] ?: 'null', true);
+            $r['budgets'] = LabBudgets::check($budgets, $r, $r['path'] ?: '/', $r['device']);
+            $r['screenshot'] = isset($d['final']) ? ($images[$d['final']] ?? null) : null;
+            $r['frames'] = $frames;
+            unset($r['weight_by_type']);
+            $out[] = $r;
+        }
+        // Mobile first, and the pages with pictures first, so the best pages lead.
+        usort($out, fn ($a, $b) => [$a['device'] !== 'mobile', $a['path']] <=> [$b['device'] !== 'mobile', $b['path']]);
+
+        return $out;
+    }
+
+    /** $n items spread evenly through a list, first and last included. */
+    private static function evenly(array $list, int $n): array
+    {
+        $c = count($list);
+        if ($c <= $n) {
+            return $list;
+        }
+        $out = [];
+        for ($i = 0; $i < $n; $i++) {
+            $out[] = $list[(int) round($i * ($c - 1) / ($n - 1))];
+        }
+
+        return $out;
+    }
+
+    /** The month's releases, each with its before/after verdict for real visitors. */
+    public static function releases(Site $site, Metrics $m, int $from, int $to): array
+    {
+        $all = Deploy::where('site_id', $site->id)->where('kind', 'release')
+            ->whereBetween('deployed_at', [gmdate('Y-m-d H:i:s', $from), gmdate('Y-m-d H:i:s', $to)])
+            ->orderBy('deployed_at')->get();
+        $out = [];
+        foreach ($all as $i => $d) {
+            $at = $d->deployed_at->getTimestamp();
+            $prev = $all[$i - 1] ?? null;
+            $next = $all[$i + 1] ?? null;
+            $verdict = null;
+            $changes = [];
+            if (count($all) <= 15) {
+                $c = $m->markerCompare($at, $prev?->deployed_at->getTimestamp(), $next?->deployed_at->getTimestamp(), ReleaseReview::HOURS);
+                $metrics = ReleaseReview::metrics($c['before'], $c['after']);
+                $verdict = ReleaseReview::overall($metrics);
+                foreach (['lcp', 'inp', 'cls'] as $k) {
+                    $changes[$k] = $metrics[$k]['verdict'] ?? null;
+                }
+            }
+            $out[] = ['release' => $d->release, 'date' => $d->deployed_at->format('Y-m-d'), 'when' => $d->deployed_at->format('j M, H:i'),
+                'verdict' => $verdict, 'changes' => $changes, 'reviewed' => (bool) $d->reviewed_at, 'note' => $d->review_note ?? null];
+        }
+
+        return $out;
+    }
+
+    private static function notices(Site $site, int $from, int $to): array
+    {
+        $q = Notice::where('site_id', $site->id)->where('first_seen_at', '<', gmdate('Y-m-d H:i:s', $to))
+            ->where(fn ($q) => $q->whereNull('resolved_at')->orWhere('resolved_at', '>=', gmdate('Y-m-d H:i:s', $from)));
+
+        return $q->orderByDesc('first_seen_at')->limit(8)->get()->map(fn ($n) => [
+            'title' => $n->title, 'level' => $n->level, 'resolved' => $n->resolved_at !== null && $n->resolved_at->getTimestamp() < $to,
+        ])->all();
+    }
+
+    private static function checks(Site $site, int $from, int $to): array
+    {
+        $tasks = LabTask::where('site_id', $site->id)->where('kind', 'check')
+            ->whereBetween('created_at', [gmdate('Y-m-d H:i:s', $from), gmdate('Y-m-d H:i:s', $to)])->get();
+
+        return ['total' => $tasks->count(), 'passed' => $tasks->where('verdict', 'passed')->count(), 'failed' => $tasks->where('verdict', 'failed')->count(),
+            'experiments' => LabTask::where('site_id', $site->id)->where('kind', 'experiment')
+                ->whereBetween('created_at', [gmdate('Y-m-d H:i:s', $from), gmdate('Y-m-d H:i:s', $to)])->where('status', 'done')->latest()->limit(5)->get()
+                ->map(fn ($t) => ['name' => $t->name, 'summary' => LabTasks::summaryLine($t)])->all()];
+    }
+
+    private static function flows(Site $site, ClickHouse $ch): array
+    {
+        $flows = LabFlow::where('site_id', $site->id)->where('enabled', true)->orderBy('name')->get();
+        if ($flows->isEmpty()) {
+            return [];
+        }
+        $runs = \App\Http\Controllers\LabTaskController::flowRuns($site, $flows->map->taskId()->all(), $ch, 1);
+        $out = [];
+        foreach ($flows as $fl) {
+            foreach ($runs[$fl->taskId()] ?? [] as $r) {
+                $out[] = ['name' => $fl->name, 'device' => $r['device'], 'error' => $r['error'], 'steps' => $r['steps']];
+            }
+        }
+
+        return $out;
+    }
+
+    /** The biggest savings Lighthouse found across the tested pages. */
+    public static function fixes(array $lab, int $limit = 6): array
+    {
+        $by = [];
+        foreach ($lab as $r) {
+            foreach ($r['opportunities'] as $o) {
+                $t = $o['title'] ?? '';
+                if ($t === '' || ($o['ms'] ?? 0) < 50) {
+                    continue;
+                }
+                $by[$t] ??= ['title' => $t, 'ms' => 0, 'pages' => []];
+                $by[$t]['ms'] = max($by[$t]['ms'], (float) $o['ms']);
+                $by[$t]['pages'][] = ($r['path'] ?: '/').' ('.$r['device'].')';
+            }
+        }
+        usort($by, fn ($a, $b) => [count($b['pages']), $b['ms']] <=> [count($a['pages']), $a['ms']]);
+
+        return array_slice(array_map(fn ($x) => $x + ['pages' => array_values(array_unique($x['pages']))], $by), 0, $limit);
+    }
+
+    /** Plain-English headline points for the summary page. */
+    public static function highlights(array $metrics, array $now, array $before, array $releases, array $lab, array $assess): array
+    {
+        $out = [];
+        if ($assess['known']) {
+            $out[] = $assess['passed']
+                ? ['tone' => 'good', 'text' => 'Passes Google’s Core Web Vitals assessment on mobile: LCP, INP and CLS are all good for at least 75% of visits.']
+                : ['tone' => 'poor', 'text' => 'Doesn’t yet pass Google’s Core Web Vitals assessment on mobile: '.implode(' and ', array_map(fn ($k) => Fmt::LABELS[$k], array_keys(array_filter($assess['metrics'], fn ($r) => $r !== 'good')))).' '.(count(array_filter($assess['metrics'], fn ($r) => $r !== 'good')) === 1 ? 'needs' : 'need').' work.'];
+        }
+        $moves = [];
+        foreach (['lcp', 'inp', 'cls'] as $k) {
+            $c = $metrics[$k]['change'];
+            if ($c === null || abs($c) < 5) {
+                continue;
+            }
+            $moves[] = ['k' => $k, 'c' => $c];
+        }
+        usort($moves, fn ($a, $b) => abs($b['c']) <=> abs($a['c']));
+        foreach (array_slice($moves, 0, 2) as $mv) {
+            $better = $mv['c'] < 0;
+            $out[] = ['tone' => $better ? 'good' : 'poor', 'text' => Fmt::NAMES[$mv['k']].' '.($better ? 'improved' : 'got worse').' by '.round(abs($mv['c'])).'% on the month before, to '
+                .Fmt::value($mv['k'], $metrics[$mv['k']]['p75']).' at the 75th percentile.'];
+        }
+        $views = (int) ($now['est_views'] ?? $now['views'] ?? 0);
+        if ($views > 0) {
+            $good = $metrics['lcp']['split']['n'] ? round($metrics['lcp']['split']['good']) : null;
+            $out[] = ['tone' => 'neutral', 'text' => number_format($views).' page views measured'.($good !== null ? ", $good% of them with a good LCP" : '').'.'];
+        }
+        if ($releases) {
+            $worse = count(array_filter($releases, fn ($r) => $r['verdict'] === 'worse'));
+            $out[] = ['tone' => $worse ? 'poor' : 'neutral', 'text' => count($releases).' release'.(count($releases) === 1 ? '' : 's').' this month'
+                .($worse ? ", $worse of which made the site slower for visitors" : ', none made the site measurably slower').'.'];
+        }
+        $missed = 0;
+        foreach ($lab as $r) {
+            $missed += count(array_filter($r['budgets'], fn ($b) => $b['pass'] === false));
+        }
+        if ($missed) {
+            $out[] = ['tone' => 'poor', 'text' => "$missed lab budget".($missed === 1 ? ' is' : 's are').' currently missed.'];
+        }
+
+        return $out;
+    }
+}
