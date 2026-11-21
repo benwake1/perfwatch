@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { debugData, slimReport } from '../extract.js';
+import { debugData, slimReport, weightByType } from '../extract.js';
 
 // A real Lighthouse 13 result for https://www.example.com/ (images shortened),
 // plus a font, a render-blocking stylesheet, a layout shift and console output.
@@ -74,4 +74,17 @@ test('the kept report leaves the images out', () => {
   assert.equal(slim.audits['final-screenshot'].details.data, '');
   // The original is untouched.
   assert.ok(lhr.audits['final-screenshot'].details.data.startsWith('data:'));
+});
+
+test('weightByType groups transferred bytes by resource type', () => {
+  const lhr = { audits: { 'network-requests': { details: { items: [
+    { resourceType: 'Document', transferSize: 1000 },
+    { resourceType: 'Script', transferSize: 2500.4 },
+    { resourceType: 'Script', transferSize: 500 },
+    { resourceType: 'Image', transferSize: 4000 },
+    { resourceType: 'Fetch', transferSize: 300 },
+    { resourceType: 'Font' },
+  ] } } } };
+  assert.deepEqual(weightByType(lhr), { html: 1000, js: 3000, css: 0, img: 4000, font: 0, media: 0, other: 300 });
+  assert.deepEqual(weightByType(null), { html: 0, js: 0, css: 0, img: 0, font: 0, media: 0, other: 0 });
 });

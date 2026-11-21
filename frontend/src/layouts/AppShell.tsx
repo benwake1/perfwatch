@@ -35,6 +35,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarProvider,
@@ -57,7 +58,7 @@ import { HealthLink } from "@/components/health";
 import { metricPath, withFilters } from "@/lib/filters";
 import type { Nav, SharedProps, ShellProps } from "@/lib/types";
 
-type NavItem = { key: string; label: string; href: string; icon: typeof Gauge; keepFilters?: boolean };
+type NavItem = { key: string; label: string; href: string; icon: typeof Gauge; keepFilters?: boolean; badge?: number };
 
 /** Pages that don't use the dashboard filters. */
 const NO_FILTERS = ["install", "lab", "crux", "releases", "settings"];
@@ -82,7 +83,7 @@ export function AppShell({
   const path = typeof window === "undefined" ? routes.overview : window.location.pathname;
 
   const groups: { label?: string; items: NavItem[] }[] = [
-    { items: [{ key: "overview", label: "Overview", href: keep(routes.overview), icon: LayoutDashboard }] },
+    { items: [{ key: "overview", label: "Overview", href: keep(routes.overview), icon: LayoutDashboard, badge: shell.noticeCount }] },
     {
       label: "Core Web Vitals",
       items: [
@@ -143,6 +144,11 @@ export function AppShell({
                         <span>{item.label}</span>
                       </AppLink>
                     </SidebarMenuButton>
+                    {!!item.badge && (
+                      <SidebarMenuBadge className="bg-ni/15 text-ni" aria-label={`${item.badge} to look at`} title={`${item.badge} to look at`}>
+                        {item.badge}
+                      </SidebarMenuBadge>
+                    )}
                   </SidebarMenuItem>
                 ))}
               </SidebarMenu>

@@ -251,6 +251,21 @@ class Metrics
         ", $this->p);
     }
 
+    /** p75 LCP, INP and CLS for these paths in the period just before, keyed by path. */
+    public function pagesPrevious(array $paths): array
+    {
+        if (! $paths) {
+            return [];
+        }
+        $rows = $this->ch->select("
+            SELECT path, count() AS views, quantileTDigest(0.75)(lcp) AS lcp, quantileTDigest(0.75)(inp) AS inp, quantileTDigest(0.75)(cls) AS cls
+            FROM pageviews FINAL WHERE {$this->f->previousWhere()} AND path IN {paths:Array(String)}
+            GROUP BY path
+        ", $this->p + ['paths' => array_values($paths)]);
+
+        return array_column($rows, null, 'path');
+    }
+
     /**
      * TTFB and LCP for pages that can and can't use the full-page cache, from
      * the page-cacheable meta tag. Empty when the site doesn't send it.
@@ -977,6 +992,38 @@ class Metrics
             WHERE site_id = {site:UInt32} AND url = {url:String} AND device = {device:String} AND source = 'local'
             ORDER BY run_at DESC LIMIT 60
         ", $this->p + ['url' => $url, 'device' => $device]);
+    }
+
+    /** The groups the page weight chart stacks, in order. Fonts, media and the rest share "other". */
+    public const WEIGHT_GROUPS = ['js', 'img', 'css', 'html', 'other'];
+
+    /**
+     * Page weight per run for each lab URL and device (our lab worker only):
+     * "url|device" => [{t, total, requests, js, img, css, html, other}]. The
+     * per-type numbers are null for runs from before they were recorded.
+     */
+    public function labWeights(int $days = 90): array
+    {
+        $rows = $this->ch->select("
+            SELECT url, device, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS t, page_bytes, requests, weight_by_type
+            FROM lab_runs
+            WHERE site_id = {site:UInt32} AND source = 'local' AND run_at >= now() - INTERVAL $days DAY AND error = '' AND page_bytes IS NOT NULL
+            ORDER BY run_at
+        ", $this->p);
+
+        $out = [];
+        foreach ($rows as $r) {
+            $w = json_decode($r['weight_by_type'] ?: 'null', true);
+            $point = ['t' => $r['t'], 'total' => (int) $r['page_bytes'], 'requests' => $r['requests'] === null ? null : (int) $r['requests']];
+            foreach (self::WEIGHT_GROUPS as $g) {
+                $point[$g] = is_array($w)
+                    ? ($g === 'other' ? (int) (($w['font'] ?? 0) + ($w['media'] ?? 0) + ($w['other'] ?? 0)) : (int) ($w[$g] ?? 0))
+                    : null;
+            }
+            $out[$r['url'].'|'.$r['device']][] = $point;
+        }
+
+        return $out;
     }
 
     /**

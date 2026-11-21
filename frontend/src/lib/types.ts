@@ -46,7 +46,12 @@ export type ShellProps = {
   thresholds: Record<string, [number, number]>;
   /** Set when the site usually sends page views and has gone quiet. */
   silence?: Silence | null;
+  /** Open "have a look" notices for this site (0 on share links). */
+  noticeCount?: number;
 };
+
+/** A "have a look at this" item on a site's overview: a page that got slower or heavier. */
+export type Notice = { id: number; kind: string; level: "ni" | "poor"; title: string; detail: string; href: string | null; since: string; dismissUrl: string };
 
 export type Ingest = { ok: boolean; problem: string | null; lastFlush: number | null; secondsSince: number | null; queued: number | null };
 export type HealthLevel = "off" | "ok" | "warn" | "down";

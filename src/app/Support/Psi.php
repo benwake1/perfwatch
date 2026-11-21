@@ -98,12 +98,25 @@ class Psi
             'speed_index' => $num('speed-index'),
             'page_bytes' => $num('total-byte-weight') !== null ? (int) round($num('total-byte-weight')) : null,
             'requests' => $requests ?: null,
+            'weight_by_type' => $lhr && empty($lhr['runtimeError']) ? json_encode(self::weightByType($lhr)) : '',
             'lcp_element' => mb_substr((string) $lcpEl, 0, 300),
             'opportunities' => json_encode($lhr ? self::opportunities($lhr) : [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'a11y_issues' => json_encode($lhr ? self::a11yIssues($lhr) : [], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
             'error' => mb_substr($error ?: (string) ($lhr['runtimeError']['message'] ?? ''), 0, 1000),
             'source' => 'psi',
         ];
+    }
+
+    /** Transferred bytes per resource type (same groups as the lab worker's weightByType). */
+    public static function weightByType(array $lhr): array
+    {
+        $group = ['Document' => 'html', 'Script' => 'js', 'Stylesheet' => 'css', 'Image' => 'img', 'Font' => 'font', 'Media' => 'media'];
+        $out = ['html' => 0, 'js' => 0, 'css' => 0, 'img' => 0, 'font' => 0, 'media' => 0, 'other' => 0];
+        foreach ($lhr['audits']['network-requests']['details']['items'] ?? [] as $r) {
+            $out[$group[$r['resourceType'] ?? ''] ?? 'other'] += (int) round((float) ($r['transferSize'] ?? 0));
+        }
+
+        return $out;
     }
 
     /** Failed accessibility checks with how many elements each affects (same rules as the lab worker). */

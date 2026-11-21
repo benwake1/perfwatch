@@ -176,3 +176,16 @@ export function slimReport(lhr) {
   if (copy.audits?.['final-screenshot']?.details) copy.audits['final-screenshot'].details.data = '';
   return copy;
 }
+
+/** Lighthouse resource types to the groups the page weight chart shows. */
+const WEIGHT_GROUP = { Document: 'html', Script: 'js', Stylesheet: 'css', Image: 'img', Font: 'font', Media: 'media' };
+
+/** Transferred bytes per resource type, from the network requests: {html, js, css, img, font, media, other}. */
+export function weightByType(lhr) {
+  const out = { html: 0, js: 0, css: 0, img: 0, font: 0, media: 0, other: 0 };
+  for (const r of lhr?.audits?.['network-requests']?.details?.items ?? []) {
+    const bytes = typeof r.transferSize === 'number' ? r.transferSize : 0;
+    out[WEIGHT_GROUP[r.resourceType] ?? 'other'] += bytes;
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, Math.round(v)]));
+}

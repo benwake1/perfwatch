@@ -27,6 +27,9 @@ Schedule::command('perf:digest')->weeklyOn(1, '07:30')->withoutOverlapping()->on
 // Email people who turned on alerts when a site's Core Web Vitals get clearly worse.
 Schedule::command('perf:regressions')->hourlyAt(23)->withoutOverlapping()->runInBackground()->onSuccess(fn () => Heartbeat::beat('regressions'));
 
+// In-app notices: pages that got heavier in lab tests, or slower for real visitors.
+Schedule::command('perf:notices')->hourlyAt(37)->withoutOverlapping()->runInBackground()->onSuccess(fn () => Heartbeat::beat('notices'));
+
 // Nightly backup (skipped if the server's own cron already made one), plus "Back up now".
 Schedule::command('perf:backup --if-stale')->dailyAt('03:47')->withoutOverlapping()->runInBackground();
 Schedule::command('perf:backup --if-requested')->everyMinute()->withoutOverlapping()->runInBackground();

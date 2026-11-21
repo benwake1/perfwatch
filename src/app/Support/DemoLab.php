@@ -26,11 +26,14 @@ class DemoLab
                     $mobile = $device === 'mobile';
                     $lcp = ($mobile ? 3100 : 1500) + ($slow ? 900 : 0) + mt_rand(-150, 150);
                     $id = (string) Str::uuid();
+                    // The slow gallery script is also 700 KB of JavaScript.
+                    $weight = ['html' => 42_000, 'js' => 610_000 + ($slow ? 700_000 : 0), 'css' => 88_000, 'img' => 640_000 + mt_rand(-20_000, 20_000),
+                        'font' => 70_000, 'media' => 0, 'other' => 12_000];
                     $runs[] = [
                         'site_id' => $siteId, 'run_at' => $runAt, 'url' => $base.$path, 'path' => $path, 'device' => $device, 'runs' => 1,
                         'score' => $mobile ? ($slow ? 58 : 71) : ($slow ? 84 : 93), 'a11y_score' => 92,
                         'fcp' => $mobile ? 1800 : 700, 'lcp' => $lcp, 'cls' => 0.04, 'tbt' => $slow ? 420 : 180, 'ttfb' => 320, 'speed_index' => $mobile ? 3000 : 1300,
-                        'page_bytes' => 1_450_000, 'requests' => 18, 'lcp_element' => $lcpEl,
+                        'page_bytes' => array_sum($weight), 'requests' => 18 + ($slow ? 4 : 0), 'weight_by_type' => json_encode($weight), 'lcp_element' => $lcpEl,
                         'opportunities' => json_encode([['id' => 'render-blocking-insight', 'title' => 'Render-blocking requests', 'savings_ms' => 450]]),
                         'a11y_issues' => '[]', 'error' => '', 'source' => 'local', 'run_id' => $id,
                     ];

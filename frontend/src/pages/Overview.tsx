@@ -1,17 +1,18 @@
 import { useState } from "react";
-import { usePage } from "@inertiajs/react";
+import { router, usePage } from "@inertiajs/react";
 import { ArrowDownRight, ArrowUpRight, CircleCheck, CircleHelp, CircleX, Minus } from "lucide-react";
 import { AppShell } from "@/layouts/AppShell";
 import { AppLink, visit } from "@/components/app-link";
 import { GoodShareChart } from "@/components/good-share-chart";
 import { LowSample, RatingBar, RatingPill, SHAPE, TEXT } from "@/components/rating";
+import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ALL, CORE, LABELS, NAMES, delta, int, isLow, num, rating, split, value, views } from "@/lib/fmt";
 import { metricPath, withFilters } from "@/lib/filters";
-import type { Metric, Rating, Row, SharedProps, ShellProps } from "@/lib/types";
+import type { Metric, Notice, Rating, Row, SharedProps, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Target = { type: string; metric: Metric; value: number; p75: number | null; n: number; met: boolean | null; over: number | null };
@@ -26,12 +27,13 @@ type Props = ShellProps & {
   heatmap: Row[];
   pageTypes: Row[];
   insights: Insight[];
+  notices: Notice[];
 };
 
 const PREV_KEY = "pw.showprev";
 
 export default function Overview(props: Props) {
-  const { summary, previous, targets, trend, previousTrend, heatmap, pageTypes, insights, routes, filters, thresholds } = props;
+  const { summary, previous, targets, trend, previousTrend, heatmap, pageTypes, insights, notices, routes, filters, thresholds } = props;
   const { auth } = usePage<SharedProps>().props;
   const path = routes.overview;
   const metricHref = (m: string, changes: Record<string, string | null> = {}) => withFilters(metricPath(routes, m), filters, changes);
@@ -213,8 +215,15 @@ export default function Overview(props: Props) {
             <CardTitle>What needs attention</CardTitle>
           </CardHeader>
           <CardContent>
+            {notices.length > 0 && (
+              <ul className={cn("grid gap-3", insights.length > 0 && "mb-3 border-b pb-3")} aria-label="Pages to look at">
+                {notices.map((n) => (
+                  <NoticeItem key={n.id} n={n} />
+                ))}
+              </ul>
+            )}
             {insights.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing stands out. Nice.</p>
+              notices.length === 0 && <p className="text-sm text-muted-foreground">Nothing stands out. Nice.</p>
             ) : (
               <ul className="grid gap-3">
                 {insights.map((i, k) => {
@@ -437,6 +446,38 @@ function Heatmap({ rows, metricHref, r }: { rows: Row[]; metricHref: (m: string,
         </table>
       </CardContent>
     </Card>
+  );
+}
+
+/** A page that got slower or heavier, found by the hourly check; stays until it recovers or someone says "got it". */
+function NoticeItem({ n }: { n: Notice }) {
+  return (
+    <li className="flex gap-3">
+      <StateIcon state={n.level} />
+      <div className="min-w-0 flex-1 text-sm">
+        <div className="font-medium break-words">
+          {n.href ? (
+            <AppLink href={n.href} className="hover:underline">
+              {n.title}
+            </AppLink>
+          ) : (
+            n.title
+          )}
+        </div>
+        <div className="text-muted-foreground">
+          {n.detail} <span className="whitespace-nowrap">· Since {n.since}</span>
+        </div>
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="-my-1 shrink-0 text-muted-foreground"
+        title="Hide this for everyone until it gets clearly worse"
+        onClick={() => router.post(n.dismissUrl, {}, { preserveScroll: true })}
+      >
+        Got it
+      </Button>
+    </li>
   );
 }
 

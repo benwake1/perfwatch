@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\NoticeController;
 use App\Http\Controllers\ReleaseController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShareController;
@@ -78,6 +79,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/account/alerts', [UserController::class, 'updateAlerts'])->name('account.alerts');
     Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->name('site.lab.run');
     Route::post('/sites/{site}/notes', [ReleaseController::class, 'storeNote'])->name('note.store');
+    Route::post('/sites/{site}/notices/{notice}/dismiss', [NoticeController::class, 'dismiss'])->name('notice.dismiss');
     Route::delete('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'destroy'])->name('release.destroy');
     Route::put('/sites/{site}/releases/{deploy}/review', [ReleaseController::class, 'review'])->name('release.review');
     Route::delete('/sites/{site}/releases/{deploy}/review', [ReleaseController::class, 'reopen'])->name('release.reopen');

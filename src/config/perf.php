@@ -78,4 +78,16 @@ return [
             ],
         ],
     ],
+
+    // In-dashboard notices ("have a look at this"), checked hourly. No email or chat message.
+    'notices' => [
+        // A tested page's weight: the median of the last few lab runs against the runs before.
+        'weight_change' => (float) env('NOTICE_WEIGHT_CHANGE', 0.25),          // 25% heavier...
+        'weight_min_bytes' => (int) env('NOTICE_WEIGHT_MIN_BYTES', 256000),    // ...and at least 250 KB more
+        // Real visitors per page: the busiest pages, the last 24 hours against the 7 days before.
+        'pages' => (int) env('NOTICE_PAGES', 20),
+        'page_change' => (float) env('NOTICE_PAGE_CHANGE', 0.25),
+        'page_min_views_recent' => (int) env('NOTICE_PAGE_MIN_VIEWS_RECENT', 50),
+        'page_min_views_baseline' => (int) env('NOTICE_PAGE_MIN_VIEWS_BASELINE', 150),
+    ],
 ];

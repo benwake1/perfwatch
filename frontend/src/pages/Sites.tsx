@@ -1,4 +1,4 @@
-import { Plus } from "lucide-react";
+import { Plus, TriangleAlert } from "lucide-react";
 import { PlainShell } from "@/layouts/PlainShell";
 import { AppLink } from "@/components/app-link";
 import { ErrorBox } from "@/components/flash";
@@ -11,7 +11,7 @@ import { CORE, LABELS, rating, value, type Thresholds } from "@/lib/fmt";
 import type { Row } from "@/lib/types";
 
 type Props = {
-  sites: { id: number; name: string; origin: string; href: string; summary: Row | null }[];
+  sites: { id: number; name: string; origin: string; href: string; summary: Row | null; notices: number }[];
   error: string | null;
   createUrl: string | null;
   thresholds: Thresholds;
@@ -78,6 +78,12 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
                           {site.name}
                         </AppLink>
                         <div className="font-mono text-xs text-muted-foreground">{site.origin}</div>
+                        {site.notices > 0 && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-ni/10 px-2 py-0.5 text-xs font-medium text-ni ring-1 ring-ni/30">
+                            <TriangleAlert className="size-3" aria-hidden />
+                            {site.notices} to look at
+                          </span>
+                        )}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">
                         <Views row={s} />

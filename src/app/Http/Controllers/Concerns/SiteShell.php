@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Concerns;
 
+use App\Models\Notice;
 use App\Models\Site;
 use App\Support\ClickHouse;
 use App\Support\Filters;
@@ -61,6 +62,8 @@ trait SiteShell
             'thresholds' => config('perf.thresholds'),
             // A site that usually sends page views and has gone quiet, for signed-in users.
             'silence' => auth()->check() ? Ingest::siteSilence($site) : null,
+            // Open "have a look" notices, for the sidebar badge. Not shown on share links.
+            'noticeCount' => auth()->check() ? Notice::open()->where('site_id', $site->id)->count() : 0,
         ];
     }
 }

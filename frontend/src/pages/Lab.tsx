@@ -1,4 +1,5 @@
-import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
+import { useState } from "react";
+import { Area, CartesianGrid, ComposedChart, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts";
 import { ExternalLink, Film } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { usePage } from "@inertiajs/react";
@@ -9,6 +10,7 @@ import { LowSample, RatingPill, SHAPE, TEXT } from "@/components/rating";
 import { AppLink } from "@/components/app-link";
 import { ChartContainer, ChartLegend, ChartLegendContent } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { LABELS, int, isLow, maybe, num, rating, value, type Thresholds } from "@/lib/fmt";
 import type { Marker, Rating, Row, SharedProps, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -16,10 +18,12 @@ import { cn } from "@/lib/utils";
 type Issue = { title: string; ms?: number; count?: number };
 type LabRow = Row & { field: Row | null; psi: (Row & { opportunities: Issue[]; a11y_issues: Issue[] }) | null; opportunities: Issue[]; a11y_issues: Issue[] };
 type Score = { t: string; lab: number | null; psi: number | null; a11y: number | null };
+type Weight = { t: string; total: number; requests: number | null; js: number | null; img: number | null; css: number | null; html: number | null; other: number | null };
 
 type Props = ShellProps & {
   lab: LabRow[];
   scores: Record<string, Score[]>;
+  weights: Record<string, Weight[]>;
   labDeploys: Marker[];
   interval: string;
   psiEnabled: boolean;
@@ -75,7 +79,16 @@ export default function Lab(props: Props) {
           <Empty>No lab results yet.{runUrl && " Click “Run tests now”; results appear here after a few minutes."}</Empty>
         </Section>
       ) : (
-        lab.map((r) => <LabCard key={`${r.url}|${r.device}`} r={r} history={props.scores[`${r.url}|${r.device}`] ?? []} deploys={props.labDeploys} thresholds={props.thresholds} />)
+        lab.map((r) => (
+          <LabCard
+            key={`${r.url}|${r.device}`}
+            r={r}
+            history={props.scores[`${r.url}|${r.device}`] ?? []}
+            weights={props.weights[`${r.url}|${r.device}`] ?? []}
+            deploys={props.labDeploys}
+            thresholds={props.thresholds}
+          />
+        ))
       )}
     </AppShell>
   );
@@ -96,7 +109,10 @@ function Score({ label, v }: { label: string; v: unknown }) {
   );
 }
 
-function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Score[]; deploys: Marker[]; thresholds: Thresholds }) {
+/** The anchor a "got heavier" notice links to; the server builds the same one. */
+const labAnchor = (device: unknown, path: unknown) => `lab-${String(device)}-${String(path).replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "")}`;
+
+function LabCard({ r, history, weights, deploys, thresholds }: { r: LabRow; history: Score[]; weights: Weight[]; deploys: Marker[]; thresholds: Thresholds }) {
   const p = r.psi;
   const labOk = num(r.runs_total) > 0 && !r.error;
   const psiOk = !!p && !p.error;
@@ -130,6 +146,7 @@ function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Scor
 
   return (
     <Section
+      id={labAnchor(r.device, r.path)}
       title={
         <span className="flex flex-wrap items-center gap-2">
           <a href={String(r.url)} target="_blank" rel="noopener" className="break-all hover:underline">
@@ -250,7 +267,7 @@ function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Scor
               </div>
             )}
 
-            {history.length > 1 && <ScoreHistory rows={history} deploys={deploys} title={`${r.path}-${r.device}`} />}
+            <History scores={history} weights={weights} deploys={deploys} title={`${r.path}-${r.device}`} />
 
             <div className="grid gap-4 lg:grid-cols-2">
               {opps.length > 0 && (
@@ -301,6 +318,109 @@ function ErrorLine({ children }: { children: React.ReactNode }) {
   return <div className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm break-words text-destructive">{children}</div>;
 }
 
+/** Score or page weight over time; "?show=weight" opens every card on page weight (where a notice links). */
+function History({ scores, weights, deploys, title }: { scores: Score[]; weights: Weight[]; deploys: Marker[]; title: string }) {
+  const initial = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("show") === "weight" ? "weight" : "score";
+  const [tab, setTab] = useState<"score" | "weight">(weights.length > 1 ? initial : "score");
+  if (scores.length < 2 && weights.length < 2) return null;
+  return (
+    <div className="grid gap-1">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-medium">{tab === "score" ? "Score history" : "Page weight"}</h3>
+        {weights.length > 1 && scores.length > 1 && (
+          <Tabs value={tab} onValueChange={(v) => setTab(v as "score" | "weight")}>
+            <TabsList className="h-8">
+              <TabsTrigger value="score" className="text-xs">
+                Score
+              </TabsTrigger>
+              <TabsTrigger value="weight" className="text-xs">
+                Page weight
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+        )}
+      </div>
+      {tab === "score" || weights.length < 2 ? <ScoreHistory rows={scores} deploys={deploys} title={title} /> : <WeightHistory rows={weights} deploys={deploys} title={title} />}
+    </div>
+  );
+}
+
+const WEIGHT_SERIES = [
+  { key: "js", label: "JavaScript", color: "var(--s-lcp)" },
+  { key: "img", label: "Images", color: "var(--s-inp)" },
+  { key: "css", label: "CSS", color: "var(--s-cls)" },
+  { key: "html", label: "HTML", color: "var(--s-fcp)" },
+  { key: "other", label: "Fonts & other", color: "var(--s-ttfb)" },
+] as const;
+
+const mb = (b: number | null | undefined) => (b == null ? "–" : b >= 1048576 ? `${(b / 1048576).toFixed(2)} MB` : `${int(b / 1024)} KB`);
+
+/**
+ * Bytes transferred per run, stacked by type. Runs from before the split was
+ * recorded only have the total, drawn as a dashed line over the stack.
+ */
+function WeightHistory({ rows, deploys, title }: { rows: Weight[]; deploys: Marker[]; title: string }) {
+  const split = rows.some((r) => r.js != null);
+  const onlyTotal = rows.some((r) => r.js == null);
+  const config = {
+    ...Object.fromEntries(split ? WEIGHT_SERIES.map((s) => [s.key, { label: s.label, color: s.color }]) : []),
+    ...(onlyTotal ? { total: { label: "Total", color: "var(--muted-foreground)" } } : {}),
+  };
+  const times = rows.map((r) => r.t);
+  return (
+    <ChartFrame
+      rows={rows}
+      filename={`lab-weight-${title.replace(/[^\w-]+/g, "_")}`}
+      hint="Bytes the page downloaded in each lab run, by type. The lab runs with an empty cache, like a first visit."
+      columns={[
+        { label: "Run (UTC)", get: (r) => r.t },
+        { label: "Total bytes", get: (r) => r.total, num: true },
+        { label: "Requests", get: (r) => r.requests, num: true },
+        ...WEIGHT_SERIES.map((s) => ({ label: `${s.label} bytes`, get: (r: Weight) => r[s.key], num: true })),
+      ]}
+    >
+      <ChartContainer config={config} className="aspect-auto h-52 w-full">
+        <ComposedChart data={rows} margin={{ top: 16, right: 12, left: 0, bottom: 0 }}>
+          <CartesianGrid vertical={false} />
+          <XAxis dataKey="t" tickFormatter={(t: string) => t.slice(5, 10)} tickLine={false} axisLine={false} minTickGap={24} />
+          <YAxis width={52} tickFormatter={(b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.round(b / 1024)} KB`)} tickLine={false} axisLine={false} />
+          {markerLines(deploys, times)}
+          {split &&
+            WEIGHT_SERIES.map((s) => (
+              <Area
+                key={s.key}
+                dataKey={s.key}
+                stackId="w"
+                type="monotone"
+                stroke="var(--background)"
+                strokeWidth={1}
+                fill={`var(--color-${s.key})`}
+                fillOpacity={0.85}
+                isAnimationActive={false}
+              />
+            ))}
+          {onlyTotal && <Line dataKey="total" stroke="var(--color-total)" strokeWidth={2} strokeDasharray="4 3" dot={{ r: 2, strokeWidth: 0, fill: "var(--color-total)" }} isAnimationActive={false} />}
+          <Tooltip
+            cursor={{ stroke: "var(--border)", strokeDasharray: "3 3" }}
+            content={({ active, payload }) => {
+              const d = payload?.[0]?.payload as Weight | undefined;
+              if (!active || !d) return null;
+              return (
+                <TipBox title={`${d.t} UTC`}>
+                  <TipRow label={<strong>Total</strong>} value={<strong>{mb(d.total)}</strong>} />
+                  {d.js != null && [...WEIGHT_SERIES].reverse().map((s) => <TipRow key={s.key} swatch={s.color} label={s.label} value={mb(d[s.key])} />)}
+                  {d.requests != null && <TipRow label="Requests" value={int(d.requests)} />}
+                </TipBox>
+              );
+            }}
+          />
+          <ChartLegend content={<ChartLegendContent />} />
+        </ComposedChart>
+      </ChartContainer>
+    </ChartFrame>
+  );
+}
+
 /** Lighthouse solid, Google PSI dashed, accessibility dotted; one 0-100 scale. */
 function ScoreHistory({ rows, deploys, title }: { rows: Score[]; deploys: Marker[]; title: string }) {
   const hasPsi = rows.some((r) => r.psi != null);
@@ -312,9 +432,7 @@ function ScoreHistory({ rows, deploys, title }: { rows: Score[]; deploys: Marker
   };
   const times = rows.map((r) => r.t);
   return (
-    <div className="grid gap-1">
-      <h3 className="text-sm font-medium">Score history</h3>
-      <ChartFrame
+    <ChartFrame
         rows={rows}
         filename={`lab-scores-${title.replace(/[^\w-]+/g, "_")}`}
         columns={[
@@ -351,6 +469,5 @@ function ScoreHistory({ rows, deploys, title }: { rows: Score[]; deploys: Marker
           </LineChart>
         </ChartContainer>
       </ChartFrame>
-    </div>
   );
 }

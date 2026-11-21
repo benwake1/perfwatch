@@ -6,12 +6,14 @@ use App\Console\Commands\QueueLabTests;
 use App\Http\Controllers\Concerns\SiteShell;
 use App\Support\Crux;
 use App\Support\Fmt;
+use App\Models\Notice;
 use App\Models\Site;
 use App\Support\ClickHouse;
 use App\Support\Psi;
 use App\Support\Filters;
 use App\Support\Insights;
 use App\Support\Metrics;
+use App\Support\Notices;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Throwable;
@@ -42,9 +44,11 @@ class DashboardController extends Controller
             $error = $e->getMessage();
         }
 
+        $notices = Notices::counts();
+
         return Inertia::render('Sites', [
             'sites' => $sites->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'origin' => $s->origin,
-                'href' => route('site', $s, false), 'summary' => $summaries[$s->id] ?? null])->values(),
+                'href' => route('site', $s, false), 'summary' => $summaries[$s->id] ?? null, 'notices' => $notices[$s->id] ?? 0])->values(),
             'error' => $error,
             'createUrl' => auth()->user()->isAdmin() ? route('site.create', [], false) : null,
             'thresholds' => config('perf.thresholds'),
@@ -67,6 +71,10 @@ class DashboardController extends Controller
             'heatmap' => $m->heatmap(),
             'pageTypes' => $m->pageTypes(),
             'insights' => Insights::build($summary, $previous, $m->pageTypes(30), $m->scriptHosts(5), $f, $m->cacheSplit(), $targets),
+            'notices' => auth()->check()
+                ? Notice::open()->where('site_id', $site->id)->orderByRaw("CASE level WHEN 'poor' THEN 0 ELSE 1 END")->orderByDesc('first_seen_at')
+                    ->limit(20)->get()->map(fn (Notice $n) => $n->props($site))->values()
+                : [],
         ]);
     }
 
@@ -114,7 +122,19 @@ class DashboardController extends Controller
     {
         [$f, $m, $common] = $this->setup($request, $site, 'pages');
 
-        return Inertia::render('Pages', $this->shell($f, $common) + ['pages' => $m->pages()]);
+        $pages = $m->pages();
+        $slower = [];
+        if (auth()->check()) {
+            foreach (Notice::open()->where('site_id', $site->id)->where('kind', 'page_slower')->orderBy('first_seen_at')->get() as $n) {
+                $slower[$n->data['path'] ?? ''][] = ['metric' => $n->data['metric'] ?? null, 'title' => $n->title, 'since' => $n->first_seen_at->diffForHumans()];
+            }
+        }
+
+        return Inertia::render('Pages', $this->shell($f, $common) + [
+            'pages' => $pages,
+            'previous' => (object) $m->pagesPrevious(array_slice(array_column($pages, 'path'), 0, 200)),
+            'slower' => (object) $slower,
+        ]);
     }
 
     public function thirdParties(Request $request, Site $site)
@@ -181,6 +201,7 @@ class DashboardController extends Controller
         return Inertia::render('Lab', $this->shell($f, $common) + [
             'lab' => array_map(fn ($r) => $r + ['debugUrl' => ($r['run_id'] ?? '') !== '' ? route('site.lab.debug', [$site, $r['run_id']], false) : null], $m->labVsField()),
             'scores' => (object) $m->labScores(90),
+            'weights' => (object) $m->labWeights(90),
             // Releases over the whole history shown, not just the dashboard range.
             'labDeploys' => $site->deploys()->where('deployed_at', '>=', now()->subDays(90))->orderBy('deployed_at')->get(['release', 'kind', 'deployed_at'])
                 ->map(fn ($d) => ['t' => $d->deployed_at->utc()->format('Y-m-d H:i'), 'release' => $d->release, 'kind' => $d->kind]),

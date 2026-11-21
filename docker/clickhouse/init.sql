@@ -98,6 +98,7 @@ CREATE TABLE IF NOT EXISTS perf.lab_runs
     speed_index   Nullable(Float32),
     page_bytes    Nullable(UInt64),
     requests      Nullable(UInt32),
+    weight_by_type String DEFAULT '',  -- JSON: transferred bytes per resource type {html, js, css, img, font, media, other}
     lcp_element   String,
     opportunities String,
     a11y_issues   String DEFAULT '',  -- JSON: failing accessibility checks [{id, title, count}]

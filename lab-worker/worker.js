@@ -6,7 +6,7 @@ import * as constants from 'lighthouse/core/config/constants.js';
 import * as chromeLauncher from 'chrome-launcher';
 import { createClient } from 'redis';
 import { randomUUID } from 'node:crypto';
-import { debugData, slimReport } from './extract.js';
+import { debugData, slimReport, weightByType } from './extract.js';
 
 const env = (k, d) => process.env[k] ?? d;
 const QUEUE = env('LAB_QUEUE', 'perf:lab_jobs');
@@ -144,6 +144,7 @@ export function toRow(job, lhr, runs, error = '', runId = '') {
     speed_index: num('speed-index'),
     page_bytes: num('total-byte-weight') != null ? Math.round(num('total-byte-weight')) : null,
     requests: items.length || null,
+    weight_by_type: lhr && !lhr.runtimeError ? JSON.stringify(weightByType(lhr)) : '',
     lcp_element: String(lcpEl).slice(0, 300),
     opportunities: JSON.stringify(lhr ? opportunities(lhr) : []),
     a11y_issues: JSON.stringify(lhr ? a11yIssues(lhr) : []),
@@ -168,7 +169,8 @@ export function toDebugRow(job, lhr, runId, runAt) {
 }
 
 async function insert(row, table = 'lab_runs') {
-  const qs = new URLSearchParams({ query: `INSERT INTO ${table} FORMAT JSONEachRow`, database: CH_DB });
+  // Skipping unknown fields lets a newer worker write to a table whose new column isn't added yet.
+  const qs = new URLSearchParams({ query: `INSERT INTO ${table} FORMAT JSONEachRow`, database: CH_DB, input_format_skip_unknown_fields: '1' });
   const res = await fetch(`${CH_URL}/?${qs}`, {
     method: 'POST',
     headers: { 'X-ClickHouse-User': CH_USER, 'X-ClickHouse-Key': CH_PASS, 'Content-Type': 'application/x-ndjson' },

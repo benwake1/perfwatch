@@ -27,6 +27,7 @@ class SystemStatus
         'crux' => ['Google CrUX pull', 26 * 3600, 'Daily at 04:17 UTC.'],
         'digest' => ['Weekly summary email', 8 * 86400, 'Mondays at 07:30 UTC, for people who turned it on.'],
         'regressions' => ['Regression alerts', 3 * 3600, 'Hourly: tells people who turned it on (and the Slack or Teams channel) when a site gets clearly slower, for real visitors or in lab tests.'],
+        'notices' => ['Page notices', 3 * 3600, 'Hourly: looks for pages that got heavier in lab tests or slower for real visitors, for “What needs attention”.'],
     ];
 
     /** The lab worker writes this between jobs; a test can take a few minutes, so allow some slack. */
@@ -155,6 +156,7 @@ class SystemStatus
             'crux' => Crux::globalKey() !== null || Site::whereNotNull('crux_key')->exists(),
             'digest' => User::where('digest', true)->exists(),
             'regressions' => User::where('alerts', true)->exists() || AlertWebhook::url() !== null,
+            'notices' => Site::query()->exists(),
         ];
         $rows = [];
         foreach (self::JOBS as $job => [$label, $every, $help]) {
