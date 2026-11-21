@@ -44,13 +44,23 @@ export type ShellProps = {
   filters: FilterProps;
   deploys: Marker[];
   thresholds: Record<string, [number, number]>;
+  /** Set when the site usually sends page views and has gone quiet. */
+  silence?: Silence | null;
 };
+
+export type Ingest = { ok: boolean; problem: string | null; lastFlush: number | null; secondsSince: number | null; queued: number | null };
+export type HealthLevel = "off" | "ok" | "warn" | "down";
+export type Silence = { lastSeen: string; hours: number; expected: number };
 
 /** Shared by HandleInertiaRequests on every page. */
 export type SharedProps = {
   auth: { id: number; name: string; email: string; admin: boolean } | null;
   shareLink: { label: string; site: number } | null;
   flash: { status: string | null };
+  /** Whether page views are still reaching ClickHouse; null when signed out. */
+  ingest: Ingest | null;
+  /** Overall system status for admins (sidebar link); null for everyone else. */
+  health: { level: HealthLevel; url: string } | null;
   nav: Nav | null;
   errors: Record<string, string>;
 };

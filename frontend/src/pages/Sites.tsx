@@ -7,7 +7,7 @@ import { RatingPill } from "@/components/rating";
 import { LinkRow, Views } from "@/components/tables";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CORE, LABELS, rating, value, type Thresholds } from "@/lib/fmt";
+import { CORE, LABELS, isLow, rating, value, type Thresholds } from "@/lib/fmt";
 import type { Row } from "@/lib/types";
 
 type Props = {
@@ -84,11 +84,15 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
                       </TableCell>
                       {CORE.map((m) => (
                         <TableCell key={m} className="text-right">
-                          <RatingPill rating={rating(thresholds, m, s[m])}>{value(m, s[m])}</RatingPill>
+                          <RatingPill rating={rating(thresholds, m, s[m])} muted={isLow(s[`${m}_n`] ?? s.views)}>
+                            {value(m, s[m])}
+                          </RatingPill>
                         </TableCell>
                       ))}
                       <TableCell>
-                        <RatingPill rating={verdict}>{VERDICT[verdict]}</RatingPill>
+                        <RatingPill rating={verdict} muted={isLow(s.views)}>
+                          {VERDICT[verdict]}
+                        </RatingPill>
                       </TableCell>
                     </LinkRow>
                   );

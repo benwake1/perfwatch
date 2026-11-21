@@ -179,7 +179,10 @@ async function main() {
   let stopping = false;
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopping = true; log('stopping after current job'); });
 
+  // The status page reads this to tell a worker that's waiting from one that's gone.
+  const beat = () => redis.set('perf:heartbeat:lab-worker', String(Math.floor(Date.now() / 1000))).catch(() => {});
   while (!stopping) {
+    await beat();
     const item = await redis.blPop(QUEUE, 5);
     if (!item) continue;
     let job;

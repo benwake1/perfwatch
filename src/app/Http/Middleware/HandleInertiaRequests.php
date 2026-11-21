@@ -2,6 +2,8 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\Ingest;
+use App\Support\SystemStatus;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -24,6 +26,10 @@ class HandleInertiaRequests extends Middleware
             'auth' => fn () => ($u = $request->user()) ? ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'admin' => $u->isAdmin()] : null,
             'shareLink' => fn () => ($l = $request->attributes->get('share')) ? ['label' => $l->label, 'site' => $l->site_id] : null,
             'flash' => fn () => ['status' => $request->session()->get('status')],
+            // Signed-in users get a banner when page views stop reaching ClickHouse.
+            'ingest' => fn () => $request->user() ? Ingest::status() : null,
+            // Admins get a dot in the sidebar that links to the status page when something needs a look.
+            'health' => fn () => $request->user()?->isAdmin() ? ['level' => SystemStatus::level(), 'url' => route('status', [], false)] : null,
             // App-wide pages, for the user menu and the pages outside a site.
             'nav' => fn () => $request->user() ? [
                 'sites' => route('sites', [], false),

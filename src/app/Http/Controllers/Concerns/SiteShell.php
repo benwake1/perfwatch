@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Concerns;
 use App\Models\Site;
 use App\Support\ClickHouse;
 use App\Support\Filters;
+use App\Support\Ingest;
 use App\Support\Metrics;
 use Illuminate\Http\Request;
 
@@ -58,6 +59,8 @@ trait SiteShell
             'filters' => $f->props($common['options']),
             'deploys' => $common['deploys']->map(fn ($d) => $d->marker($f))->values(),
             'thresholds' => config('perf.thresholds'),
+            // A site that usually sends page views and has gone quiet, for signed-in users.
+            'silence' => auth()->check() ? Ingest::siteSilence($site) : null,
         ];
     }
 }

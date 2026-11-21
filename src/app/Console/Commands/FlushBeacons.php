@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Support\ClickHouse;
+use App\Support\Ingest;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Redis;
 use Throwable;
@@ -58,6 +59,8 @@ class FlushBeacons extends Command
         if ($total > 0) {
             $this->info("Flushed $total page views");
         }
+        // The app warns when this goes stale, so it's set even when there was nothing to move.
+        Ingest::markFlushed();
 
         return self::SUCCESS;
     }

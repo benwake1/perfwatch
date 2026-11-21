@@ -7,7 +7,9 @@ use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShareController;
 use App\Http\Controllers\SiteController;
 use App\Http\Controllers\SsoController;
+use App\Http\Controllers\StatusController;
 use App\Http\Controllers\UserController;
+use App\Support\Ingest;
 use Illuminate\Support\Facades\Route;
 
 // Signed-out pages.
@@ -19,6 +21,13 @@ Route::middleware('guest')->group(function () {
     Route::get('/auth/{provider}/redirect', [SsoController::class, 'redirect'])->whereIn('provider', ['google', 'github'])->name('sso.redirect');
     Route::get('/auth/{provider}/callback', [SsoController::class, 'callback'])->whereIn('provider', ['google', 'github'])->name('sso.callback');
 });
+
+// For uptime monitors: 503 when page views have stopped reaching ClickHouse. /up only says the app answers.
+Route::get('/health', function () {
+    $ingest = Ingest::status();
+
+    return response()->json(['ok' => $ingest['ok'], 'ingest' => $ingest], $ingest['ok'] ? 200 : 503);
+})->middleware('throttle:60,1')->name('health');
 
 // Read-only share links: opening one lets the browser view that one site's dashboard.
 Route::get('/share/{token}', [ShareController::class, 'open'])->middleware('throttle:30,1')->name('share.open');
@@ -53,6 +62,10 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/backup/run', [SettingsController::class, 'runBackup'])->name('settings.backup.run');
         Route::put('/settings/mail', [SettingsController::class, 'updateMail'])->name('settings.mail');
         Route::post('/settings/mail/test', [SettingsController::class, 'testMail'])->middleware('throttle:5,1')->name('settings.mail.test');
+        Route::get('/status', [StatusController::class, 'show'])->name('status');
+        Route::post('/status/flush', [StatusController::class, 'flush'])->middleware('throttle:10,1')->name('status.flush');
+        Route::post('/status/locks', [StatusController::class, 'clearLocks'])->middleware('throttle:10,1')->name('status.locks');
+        Route::post('/status/beacon', [StatusController::class, 'testBeacon'])->middleware('throttle:5,1')->name('status.beacon');
         Route::post('/settings/crux/pull', [SettingsController::class, 'pullCrux'])->name('settings.crux.pull');
     });
 

@@ -4,11 +4,11 @@ import { AppShell } from "@/layouts/AppShell";
 import { ChartContainer, ChartLegend, ChartLegendContent, type ChartConfig } from "@/components/ui/chart";
 import { ChartFrame, PHASE_COLOURS, RatingPatterns, TipBox, TipRow, markerLines, ratingFill, useDrill } from "@/components/chart-kit";
 import { Code, Empty, Hint, Section, Tag } from "@/components/kit";
-import { RatingBar, RatingPill, SHAPE, TEXT } from "@/components/rating";
+import { LowSample, RatingBar, RatingPill, SHAPE, TEXT } from "@/components/rating";
 import { LinkRow, RowLink, ScriptsTable, SplitTable, trimUrl } from "@/components/tables";
 import { AppLink } from "@/components/app-link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { LABELS, NAMES, delta, int, maybe, num, rating, shortLabel, split, value, type Thresholds } from "@/lib/fmt";
+import { LABELS, NAMES, delta, int, isLow, maybe, num, rating, shortLabel, split, value, type Thresholds } from "@/lib/fmt";
 import { metricPath, withFilters } from "@/lib/filters";
 import type { Metric as M, Row, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -104,7 +104,7 @@ function Headline({ metric, summary, previous, thresholds }: { metric: M; summar
       <div className="flex flex-wrap items-center gap-x-10 gap-y-4">
         <div>
           <div className="text-xs text-muted-foreground">75th percentile</div>
-          <div className={cn("flex items-baseline gap-2 text-4xl font-semibold tracking-tight tabular-nums", s.n ? TEXT[r] : "text-muted-foreground")}>
+          <div className={cn("flex items-baseline gap-2 text-4xl font-semibold tracking-tight tabular-nums", s.n && !isLow(s.n) ? TEXT[r] : "text-muted-foreground")}>
             {s.n ? value(metric, v) : "–"}
             {s.n > 0 && (
               <span className="text-base" aria-hidden>
@@ -131,6 +131,7 @@ function Headline({ metric, summary, previous, thresholds }: { metric: M; summar
               <span className="text-poor">{SHAPE.poor}</span> {Math.round(s.poor)}% poor
             </span>
             <span>{int(s.n)} page views measured</span>
+            {isLow(s.n) && <LowSample n={s.n} />}
           </div>
         </div>
       </div>

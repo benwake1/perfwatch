@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 import { Head, usePage } from "@inertiajs/react";
 import { Activity, LayoutDashboard, Plus, Settings, UserRound, Users } from "lucide-react";
 import { AppLink } from "@/components/app-link";
-import { Flash } from "@/components/flash";
+import { Flash, IngestWarning } from "@/components/flash";
+import { HealthLink } from "@/components/health";
 import {
   Sidebar,
   SidebarContent,
@@ -33,11 +34,11 @@ export function PlainShell({
   title: string;
   intro?: ReactNode;
   actions?: ReactNode;
-  section: "sites" | "new" | "users" | "account" | "settings";
+  section: "sites" | "new" | "users" | "account" | "settings" | "status";
   back?: { href: string; label: string };
   children: ReactNode;
 }) {
-  const { auth, flash, nav } = usePage<SharedProps>().props;
+  const { auth, flash, nav, ingest } = usePage<SharedProps>().props;
   const items = nav
     ? [
         { key: "sites", label: "All sites", href: nav.sites, icon: LayoutDashboard },
@@ -86,7 +87,10 @@ export function PlainShell({
             </SidebarMenu>
           </SidebarGroup>
         </SidebarContent>
-        <SidebarFooter>{auth && nav && <UserMenu auth={auth} nav={nav} />}</SidebarFooter>
+        <SidebarFooter>
+          <HealthLink active={section === "status"} />
+          {auth && nav && <UserMenu auth={auth} nav={nav} />}
+        </SidebarFooter>
         <SidebarRail />
       </Sidebar>
 
@@ -101,6 +105,7 @@ export function PlainShell({
         </header>
         <main className="flex flex-1 flex-col gap-5 p-4 md:p-6">
           <Flash status={flash?.status} />
+          <IngestWarning ingest={ingest} />
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="max-w-3xl">
               {back && (

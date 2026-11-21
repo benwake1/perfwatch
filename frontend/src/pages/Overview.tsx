@@ -4,12 +4,12 @@ import { ArrowDownRight, ArrowUpRight, CircleCheck, CircleHelp, CircleX, Minus }
 import { AppShell } from "@/layouts/AppShell";
 import { AppLink, visit } from "@/components/app-link";
 import { GoodShareChart } from "@/components/good-share-chart";
-import { RatingBar, RatingPill, SHAPE, TEXT } from "@/components/rating";
+import { LowSample, RatingBar, RatingPill, SHAPE, TEXT } from "@/components/rating";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ALL, CORE, LABELS, NAMES, delta, int, num, rating, split, value, views } from "@/lib/fmt";
+import { ALL, CORE, LABELS, NAMES, delta, int, isLow, num, rating, split, value, views } from "@/lib/fmt";
 import { metricPath, withFilters } from "@/lib/filters";
 import type { Metric, Rating, Row, SharedProps, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -40,6 +40,9 @@ export default function Overview(props: Props) {
   const ratings = CORE.map((m) => (num(summary[`${m}_n`]) ? r(m, summary[m]) : "none"));
   const assessment = ratings.includes("none") ? "none" : ratings.every((x) => x === "good") ? "good" : "poor";
   const failing = CORE.filter((_, i) => ratings[i] !== "good").map((m) => LABELS[m]);
+  // The verdict rests on its thinnest metric: INP needs an interaction, so it often has fewest views.
+  const fewest = Math.min(...CORE.map((m) => num(summary[`${m}_n`])));
+  const lowVerdict = assessment !== "none" && isLow(fewest);
   const v = views(summary);
 
   const [showPrev, setShowPrev] = useState(() => {
@@ -74,19 +77,21 @@ export default function Overview(props: Props) {
         <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4">
           <div className="flex items-center gap-3">
             {assessment === "good" ? (
-              <CircleCheck className="size-8 text-good" aria-hidden />
+              <CircleCheck className={cn("size-8", lowVerdict ? "text-muted-foreground" : "text-good")} aria-hidden />
             ) : assessment === "poor" ? (
-              <CircleX className="size-8 text-poor" aria-hidden />
+              <CircleX className={cn("size-8", lowVerdict ? "text-muted-foreground" : "text-poor")} aria-hidden />
             ) : (
               <CircleHelp className="size-8 text-muted-foreground" aria-hidden />
             )}
             <div>
-              <div className="font-semibold">
+              <div className="flex flex-wrap items-center gap-2 font-semibold">
                 Core Web Vitals assessment: {assessment === "good" ? "Passed" : assessment === "poor" ? "Failed" : "not enough data yet"}
+                {lowVerdict && <LowSample n={fewest} />}
               </div>
               <div className="text-sm text-muted-foreground">
                 {assessment === "good" && "LCP, INP and CLS are all good at the 75th percentile."}
                 {assessment === "poor" && `${listJoin(failing)} ${failing.length === 1 ? "needs" : "need"} work.`}
+                {lowVerdict && ` Based on as few as ${int(fewest)} page views, so it could easily change.`}
                 {assessment === "none" && (
                   <>
                     Install the snippet and visit a few pages. <a className="underline" href={routes.install}>Install</a>
@@ -106,9 +111,15 @@ export default function Overview(props: Props) {
                     href={metricHref(m)}
                     className="flex items-center gap-2.5 rounded-lg border bg-muted/30 px-3 py-2 transition-colors hover:bg-muted/60"
                   >
-                    {ok ? <CircleCheck className="size-4 text-good" aria-hidden /> : <CircleX className={cn("size-4", ratings[i] === "ni" ? "text-ni" : "text-poor")} aria-hidden />}
+                    {ok ? (
+                      <CircleCheck className={cn("size-4", isLow(s.n) ? "text-muted-foreground" : "text-good")} aria-hidden />
+                    ) : (
+                      <CircleX className={cn("size-4", isLow(s.n) ? "text-muted-foreground" : ratings[i] === "ni" ? "text-ni" : "text-poor")} aria-hidden />
+                    )}
                     <span className="text-sm font-semibold">{LABELS[m]}</span>
-                    <RatingPill rating={ratings[i]}>{value(m, summary[m])}</RatingPill>
+                    <RatingPill rating={ratings[i]} muted={isLow(s.n)}>
+                      {value(m, summary[m])}
+                    </RatingPill>
                     <span className="text-xs text-muted-foreground">
                       {Math.round(s.good)}% good{ok ? "" : ", needs 75%"}
                     </span>
@@ -307,6 +318,7 @@ export default function Overview(props: Props) {
 function MetricCard({ m, summary, previous, rating: rt, href }: { m: Metric; summary: Row; previous: Row; rating: Rating; href: string }) {
   const s = split(summary, m);
   const chg = delta(summary, previous, m);
+  const low = isLow(s.n);
   return (
     <AppLink href={href} className="group">
       <Card className="h-full gap-3 py-4 transition-colors group-hover:border-foreground/20 group-hover:bg-muted/30">
@@ -317,14 +329,15 @@ function MetricCard({ m, summary, previous, rating: rt, href }: { m: Metric; sum
           <CardTitle className="flex items-baseline gap-2 text-3xl font-semibold tabular-nums">
             {s.n ? value(m, summary[m]) : "–"}
             {s.n > 0 && (
-              <span className={cn("text-sm", TEXT[rt])} aria-label={rt}>
+              <span className={cn("text-sm", low ? "text-muted-foreground" : TEXT[rt])} aria-label={rt}>
                 {SHAPE[rt]}
               </span>
             )}
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-2 px-4">
-          <div className="flex items-center gap-1 text-xs">
+          <div className="flex flex-wrap items-center gap-1 text-xs">
+            {low && <LowSample n={s.n} className="mr-1" />}
             {chg !== null && Math.abs(chg) >= 1 && s.n ? (
               <span className={cn("inline-flex items-center gap-0.5 font-medium", chg < 0 ? "text-good" : "text-poor")}>
                 {chg > 0 ? <ArrowUpRight className="size-3.5" /> : <ArrowDownRight className="size-3.5" />}

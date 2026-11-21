@@ -1,0 +1,264 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\Site;
+use App\Models\User;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
+use Throwable;
+
+/**
+ * Everything PerfWatch needs to keep collecting data, checked in one place:
+ * the databases, the beacon flush, the lab worker, each scheduled job, disk,
+ * backups and email. Each check is ok, warn, down (data is being lost or not
+ * collected) or off (not set up, or nothing recorded yet).
+ */
+class SystemStatus
+{
+    public const LEVELS = ['off' => 0, 'ok' => 1, 'warn' => 2, 'down' => 3];
+
+    /** Scheduled jobs: heartbeat name, label, how often it should succeed, and when it matters. */
+    private const JOBS = [
+        'lab' => ['Lab test scheduler', 45 * 60, 'Queues each site’s Lighthouse tests every 15 minutes.'],
+        'psi' => ['Google PageSpeed Insights', 26 * 3600, 'Daily at 05:07 UTC for sites that turned it on.'],
+        'crux' => ['Google CrUX pull', 26 * 3600, 'Daily at 04:17 UTC.'],
+        'digest' => ['Weekly summary email', 8 * 86400, 'Mondays at 07:30 UTC, for people who turned it on.'],
+    ];
+
+    /** The lab worker writes this between jobs; a test can take a few minutes, so allow some slack. */
+    public const WORKER_STALE = 15 * 60;
+
+    /** @return array{level: string, checks: list<array>, checkedAt: string} */
+    public static function check(?int $now = null): array
+    {
+        $now ??= time();
+        $checks = [];
+        foreach (['ingest', 'redis', 'clickhouse', 'database', 'worker', 'jobs', 'backup', 'disk', 'mail'] as $name) {
+            try {
+                array_push($checks, ...self::$name($now));
+            } catch (Throwable $e) {
+                $checks[] = self::row($name, ucfirst($name), 'down', 'Couldn’t check: '.mb_substr($e->getMessage(), 0, 200));
+            }
+        }
+
+        return ['level' => self::worst(array_column($checks, 'level')), 'checks' => $checks, 'checkedAt' => gmdate('Y-m-d H:i:s', $now)];
+    }
+
+    /** The overall level, cached briefly: every admin page asks for it to colour the sidebar dot. */
+    public static function level(): string
+    {
+        return Cache::remember('perf:status:level', 30, fn () => self::check()['level']);
+    }
+
+    public static function worst(array $levels): string
+    {
+        $worst = 'ok';
+        foreach ($levels as $l) {
+            if (self::LEVELS[$l] > self::LEVELS[$worst]) {
+                $worst = $l;
+            }
+        }
+
+        return $worst;
+    }
+
+    // ----- Checks ---------------------------------------------------------
+
+    private static function ingest(int $now): array
+    {
+        $s = Ingest::status($now);
+        $summary = $s['ok']
+            ? ($s['lastFlush'] ? 'Page views last moved into ClickHouse '.self::ago($now - $s['lastFlush']).' ago' : 'Waiting for the first flush').
+                ' · '.$s['queued'].' waiting'
+            : $s['problem'];
+
+        $row = self::row('ingest', 'Page views from visitors', $s['ok'] ? 'ok' : 'down', $summary,
+            'The beacon endpoint queues each page view in Redis; the flush job moves them into ClickHouse every 10 seconds.');
+        $row['actions'] = ['flush', 'clearLocks', 'testBeacon'];
+        // Page views received per minute over the last hour, across all sites.
+        $row['spark'] = self::perMinute($now);
+
+        return [$row];
+    }
+
+    private static function redis(int $now): array
+    {
+        $ms = self::time(fn () => Redis::ping());
+
+        return [self::row('redis', 'Redis', $ms > 500 ? 'warn' : 'ok', "Answering in {$ms} ms", 'Holds incoming page views, the lab queue, the cache and sessions.')];
+    }
+
+    private static function clickhouse(int $now): array
+    {
+        $ch = ClickHouse::make();
+        $ms = self::time(fn () => $ch->select('SELECT 1 AS one'));
+        $bytes = (int) ($ch->select('SELECT sum(bytes_on_disk) AS b FROM system.parts WHERE database = currentDatabase() AND active')[0]['b'] ?? 0);
+
+        return [self::row('clickhouse', 'ClickHouse', $ms > 1000 ? 'warn' : 'ok', "Answering in {$ms} ms · ".self::bytes($bytes).' of data',
+            'Stores page views, errors, lab results and CrUX history.')];
+    }
+
+    private static function database(int $now): array
+    {
+        $ms = self::time(fn () => DB::select('select 1'));
+
+        return [self::row('database', 'App database', $ms > 500 ? 'warn' : 'ok', "Answering in {$ms} ms", 'Users, sites, settings and release markers.')];
+    }
+
+    private static function worker(int $now): array
+    {
+        $last = Heartbeat::get(['lab-worker'])['lab-worker'];
+        $queued = (int) Redis::llen(config('perf.lab_queue'));
+        $latest = ClickHouse::make()->select('SELECT toUnixTimestamp(max(run_at)) AS at, argMax(error, run_at) AS error FROM lab_runs WHERE source = {s:String}', ['s' => 'local'])[0] ?? [];
+
+        $level = match (true) {
+            $last === null => 'off',
+            $now - $last > self::WORKER_STALE => 'down',
+            default => 'ok',
+        };
+        $parts = [$last === null ? 'No sign of the worker yet' : 'Last seen '.self::ago($now - $last).' ago', "$queued tests queued"];
+        if (! empty($latest['at'])) {
+            $parts[] = 'last test '.self::ago($now - (int) $latest['at']).' ago'.(($latest['error'] ?? '') !== '' ? ' (failed: '.mb_substr($latest['error'], 0, 120).')' : '');
+        }
+
+        return [self::row('worker', 'Lab worker', $level, implode(' · ', $parts), 'Runs the Lighthouse tests. If it’s down, lab scores stop updating.')];
+    }
+
+    private static function jobs(int $now): array
+    {
+        $beats = Heartbeat::get(array_keys(self::JOBS));
+        $needed = [
+            'lab' => Site::query()->exists(),
+            'psi' => Site::where('psi_enabled', true)->exists(),
+            'crux' => Crux::globalKey() !== null || Site::whereNotNull('crux_key')->exists(),
+            'digest' => User::where('digest', true)->exists(),
+        ];
+        $rows = [];
+        foreach (self::JOBS as $job => [$label, $every, $help]) {
+            $last = $beats[$job];
+            [$level, $summary] = match (true) {
+                ! $needed[$job] => ['off', 'Not in use'],
+                $last === null => ['off', 'No run recorded yet'],
+                $now - $last > $every => ['warn', 'Last ran '.self::ago($now - $last).' ago, later than expected'],
+                default => ['ok', 'Last ran '.self::ago($now - $last).' ago'],
+            };
+            $rows[] = self::row("job-$job", $label, $level, $summary, $help);
+        }
+
+        return $rows;
+    }
+
+    private static function backup(int $now): array
+    {
+        $last = Backup::last();
+        $offsite = Backup::remote() !== null;
+        [$level, $summary] = match (true) {
+            $last === null => ['warn', 'No backup yet'],
+            ! $last['ok'] => ['warn', 'The last backup failed'.(isset($last['error']) ? ': '.mb_substr((string) $last['error'], 0, 160) : '')],
+            strtotime($last['at']) < $now - 26 * 3600 => ['warn', 'Last backup '.Carbon::parse($last['at'])->diffForHumans()],
+            default => ['ok', 'Last backup '.Carbon::parse($last['at'])->diffForHumans()],
+        };
+        $summary .= $offsite ? ' · copied to '.Backup::describe() : ' · kept on this server only';
+        if (! $offsite && $level === 'ok') {
+            $level = 'warn';
+        }
+
+        $row = self::row('backup', 'Backups', $level, $summary, 'Nightly at 03:47 UTC. A copy off the server survives the server being lost.');
+        $row['link'] = ['label' => 'Backup settings', 'href' => route('settings', [], false).'#backups'];
+
+        return [$row];
+    }
+
+    private static function disk(int $now): array
+    {
+        $path = storage_path();
+        $free = @disk_free_space($path) ?: 0;
+        $total = @disk_total_space($path) ?: 0;
+        if ($total <= 0) {
+            return [self::row('disk', 'Disk space', 'off', 'Couldn’t read the disk size')];
+        }
+        $pct = $free / $total * 100;
+        $level = $pct < 5 ? 'down' : ($pct < 15 ? 'warn' : 'ok');
+
+        return [self::row('disk', 'Disk space', $level, self::bytes((int) $free).' free of '.self::bytes((int) $total).' ('.round($pct).'%)',
+            'When the disk fills, ClickHouse stops accepting page views.')];
+    }
+
+    private static function mail(int $now): array
+    {
+        $ready = self::mailReady();
+        $row = self::row('mail', 'Email', $ready ? 'ok' : 'off',
+            $ready ? 'Set up · sent from '.(config('mail.from.address') ?: 'the default address') : 'Not set up, so outage alerts and weekly summaries can’t be sent',
+            'Admins get an email when something here goes down, and again when it recovers.');
+        $row['actions'] = $ready ? ['testMail'] : [];
+        $row['link'] = ['label' => 'Email settings', 'href' => route('settings', [], false).'#email'];
+
+        return [$row];
+    }
+
+    public static function mailReady(): bool
+    {
+        return MailSettings::saved() || ! in_array(config('mail.default'), ['log', 'array', null], true);
+    }
+
+    // ----- Helpers --------------------------------------------------------
+
+    private static function row(string $key, string $label, string $level, string $summary, ?string $help = null): array
+    {
+        return ['key' => $key, 'label' => $label, 'level' => $level, 'summary' => $summary, 'help' => $help];
+    }
+
+    /** @return list<array{t: string, n: int}> the last 60 minutes, oldest first, gaps filled with 0 */
+    private static function perMinute(int $now): array
+    {
+        try {
+            $rows = ClickHouse::make()->select('
+                SELECT toUnixTimestamp(toStartOfMinute(received_at)) AS t, count() AS n
+                FROM pageviews WHERE received_at >= now() - INTERVAL 60 MINUTE AND started_at >= now() - INTERVAL 1 DAY
+                GROUP BY t
+            ');
+        } catch (Throwable) {
+            return [];
+        }
+        $by = array_column($rows, 'n', 't');
+        $start = intdiv($now, 60) * 60 - 59 * 60;
+        $out = [];
+        for ($t = $start; $t <= $start + 59 * 60; $t += 60) {
+            $out[] = ['t' => gmdate('H:i', $t), 'n' => (int) ($by[$t] ?? 0)];
+        }
+
+        return $out;
+    }
+
+    private static function time(callable $fn): int
+    {
+        $t = hrtime(true);
+        $fn();
+
+        return (int) round((hrtime(true) - $t) / 1e6);
+    }
+
+    public static function ago(int $seconds): string
+    {
+        return match (true) {
+            $seconds < 90 => $seconds.' s',
+            $seconds < 5400 => round($seconds / 60).' min',
+            $seconds < 172800 => round($seconds / 3600).' h',
+            default => round($seconds / 86400).' days',
+        };
+    }
+
+    private static function bytes(int $b): string
+    {
+        foreach (['TB' => 1e12, 'GB' => 1e9, 'MB' => 1e6, 'KB' => 1e3] as $unit => $size) {
+            if ($b >= $size) {
+                return round($b / $size, $b >= 10 * $size ? 0 : 1)." $unit";
+            }
+        }
+
+        return "$b B";
+    }
+}

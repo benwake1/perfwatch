@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Site;
 use App\Support\BeaconRow;
+use App\Support\Ingest;
 use Illuminate\Support\Facades\Redis;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -80,6 +81,7 @@ class ErrorsDebugTest extends TestCase
         $queue = config('perf.beacon_queue');
         Redis::shouldReceive('lrange')->once()->andReturn([json_encode($row)]);
         Redis::shouldReceive('ltrim')->once()->with($queue, 1, -1);
+        Redis::shouldReceive('set')->once()->withArgs(fn ($key) => $key === Ingest::LAST_FLUSH_KEY);
 
         $this->artisan('perf:flush')->assertSuccessful();
         $this->assertSame("1\n", self::clickhouse("SELECT count() FROM pageviews WHERE pv_id = 'pv-flush' FORMAT TSV"));

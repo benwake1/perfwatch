@@ -1,0 +1,150 @@
+import { router, usePage } from "@inertiajs/react";
+import { RefreshCw } from "lucide-react";
+import { AppLink } from "@/components/app-link";
+import { ErrorBox } from "@/components/flash";
+import { LEVEL_WORD, LevelMark } from "@/components/health";
+import { PostButton, Section } from "@/components/kit";
+import { Button } from "@/components/ui/button";
+import { PlainShell } from "@/layouts/PlainShell";
+import type { HealthLevel, SharedProps } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+type Check = {
+  key: string;
+  label: string;
+  level: HealthLevel;
+  summary: string;
+  help: string | null;
+  actions?: ("flush" | "clearLocks" | "testBeacon" | "testMail")[];
+  link?: { label: string; href: string };
+  spark?: { t: string; n: number }[];
+};
+
+type Props = {
+  status: { level: HealthLevel; checks: Check[]; checkedAt: string };
+  urls: { flush: string; clearLocks: string; testBeacon: string; testMail: string };
+};
+
+const HEADLINE: Record<HealthLevel, string> = {
+  ok: "Everything is working",
+  warn: "Working, but something needs a look",
+  down: "PerfWatch isn’t collecting everything",
+  off: "Everything is working",
+};
+
+const ACTION_LABEL = {
+  flush: "Flush now",
+  clearLocks: "Clear stuck locks",
+  testBeacon: "Send a test page view",
+  testMail: "Send a test email",
+};
+
+export default function Status({ status, urls }: Props) {
+  const { errors } = usePage<SharedProps>().props;
+  const groups: { title: string; keys: (k: string) => boolean }[] = [
+    { title: "Collecting data", keys: (k) => ["ingest", "worker"].includes(k) || k.startsWith("job-") },
+    { title: "Services", keys: (k) => ["redis", "clickhouse", "database", "disk"].includes(k) },
+    { title: "Backups and email", keys: (k) => ["backup", "mail"].includes(k) },
+  ];
+
+  return (
+    <PlainShell
+      section="status"
+      title="System status"
+      intro="Whether PerfWatch is still collecting data, with buttons for the usual fixes. Admins get an email when something here goes down, and again when it recovers."
+    >
+      <ErrorBox errors={[errors.status, errors.mail]} />
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3">
+        <div className="flex items-center gap-3">
+          <LevelMark level={status.level} className="text-2xl" />
+          <div>
+            <div className="font-semibold">{HEADLINE[status.level]}</div>
+            <div className="text-xs text-muted-foreground">Checked {status.checkedAt} UTC</div>
+          </div>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => router.reload()}>
+          <RefreshCw />
+          Check again
+        </Button>
+      </div>
+
+      {groups.map((g) => {
+        const rows = status.checks.filter((c) => g.keys(c.key));
+        return (
+          rows.length > 0 && (
+            <Section key={g.title} title={g.title}>
+              <ul className="divide-y">
+                {rows.map((c) => (
+                  <CheckRow key={c.key} c={c} urls={urls} />
+                ))}
+              </ul>
+            </Section>
+          )
+        );
+      })}
+    </PlainShell>
+  );
+}
+
+function CheckRow({ c, urls }: { c: Check; urls: Props["urls"] }) {
+  return (
+    <li className="grid gap-2 py-3 first:pt-0 last:pb-0 md:grid-cols-[12rem_minmax(0,1fr)] md:items-start md:gap-x-4 xl:grid-cols-[13rem_minmax(0,1fr)_minmax(0,18rem)]">
+      <div className="flex items-center gap-2 font-medium">
+        <LevelMark level={c.level} />
+        {c.label}
+        <span className="sr-only">: {LEVEL_WORD[c.level]}</span>
+      </div>
+      <div className="min-w-0 text-sm">
+        <div className={cn("break-words", c.level === "down" && "text-poor", c.level === "off" && "text-muted-foreground")}>{c.summary}</div>
+        {c.help && <div className="mt-0.5 text-xs text-muted-foreground">{c.help}</div>}
+        {c.spark && c.spark.length > 0 && <Spark data={c.spark} />}
+      </div>
+      {(c.actions?.length || c.link) && (
+        <div className="flex flex-wrap gap-2 md:col-start-2 xl:col-start-3 xl:justify-end">
+          {c.actions?.map((a) => (
+            <PostButton key={a} url={urls[a]}>
+              {ACTION_LABEL[a]}
+            </PostButton>
+          ))}
+          {c.link && (
+            <Button variant="ghost" size="sm" asChild>
+              <AppLink href={c.link.href}>{c.link.label}</AppLink>
+            </Button>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** Page views received per minute over the last hour: a flat line at zero is the thing to notice. */
+function Spark({ data }: { data: { t: string; n: number }[] }) {
+  const max = Math.max(1, ...data.map((d) => d.n));
+  const total = data.reduce((s, d) => s + d.n, 0);
+  const w = 4;
+  const gap = 1;
+  const h = 28;
+  return (
+    <div className="mt-2 flex items-end gap-2">
+      <svg
+        role="img"
+        aria-label={`${total.toLocaleString()} page views received in the last hour`}
+        width={data.length * (w + gap)}
+        height={h}
+        className="text-primary"
+      >
+        <line x1={0} x2={data.length * (w + gap)} y1={h - 0.5} y2={h - 0.5} className="stroke-border" />
+        {data.map((d, i) => {
+          const bh = d.n ? Math.max(2, (d.n / max) * (h - 2)) : 0;
+          return (
+            <rect key={d.t} x={i * (w + gap)} y={h - bh} width={w} height={bh} rx={1} fill="currentColor">
+              <title>{`${d.t} UTC · ${d.n.toLocaleString()} page views`}</title>
+            </rect>
+          );
+        })}
+      </svg>
+      <span className="text-xs text-muted-foreground tabular-nums">{total.toLocaleString()} in the last hour</span>
+    </div>
+  );
+}

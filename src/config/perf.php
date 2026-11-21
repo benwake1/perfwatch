@@ -40,6 +40,9 @@ return [
     // How many beacons one flush moves into ClickHouse at most.
     'flush_batch' => (int) env('PERF_FLUSH_BATCH', 5000),
 
+    // How long the status page's "Send a test page view" waits for it to reach ClickHouse.
+    'test_beacon_wait' => 20,
+
     // Core Web Vitals thresholds: [good up to, poor above].
     'thresholds' => [
         'lcp' => [2500, 4000],

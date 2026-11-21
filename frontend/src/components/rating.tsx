@@ -14,21 +14,34 @@ const TONE: Record<Rating, string> = {
   none: "text-muted-foreground bg-muted ring-border",
 };
 
-export function RatingPill({ rating, children, className }: { rating: Rating; children: React.ReactNode; className?: string }) {
+/** muted: too few page views to trust, so the colour goes but the shape stays. */
+export function RatingPill({ rating, children, className, muted }: { rating: Rating; children: React.ReactNode; className?: string; muted?: boolean }) {
   return (
     <span
       className={cn(
         "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ring-1 ring-inset whitespace-nowrap",
-        TONE[rating],
+        TONE[muted ? "none" : rating],
         className,
       )}
-      title={WORD[rating]}
+      title={muted ? `${WORD[rating]}, from too few page views to rely on` : WORD[rating]}
     >
       <span aria-hidden className="text-[0.6rem] leading-none">
         {SHAPE[rating]}
       </span>
       {children}
       <span className="sr-only">({WORD[rating]})</span>
+    </span>
+  );
+}
+
+/** Says a number rests on too few page views, and why that matters. */
+export function LowSample({ n, className }: { n: number; className?: string }) {
+  return (
+    <span
+      className={cn("inline-flex items-center rounded-full border border-dashed px-1.5 py-px text-[11px] font-normal whitespace-nowrap text-muted-foreground", className)}
+      title={`Only ${n.toLocaleString()} page views. With fewer than 50, one slow visit can move the 75th percentile a long way, so treat this as a rough guide.`}
+    >
+      low sample
     </span>
   );
 }

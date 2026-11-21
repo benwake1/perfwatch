@@ -42,6 +42,13 @@ export function split(row: Row, m: string): { good: number; ni: number; poor: nu
   return { good, ni: Math.max(0, 100 - good - poor), poor, n };
 }
 
+/**
+ * Below this many page views a p75 is mostly noise: one slow visit (or a bot)
+ * can move it by seconds. Such numbers are shown grey with a "low sample" tag.
+ */
+export const LOW_SAMPLE = 50;
+export const isLow = (n: unknown) => num(n) > 0 && num(n) < LOW_SAMPLE;
+
 /** p75 change in percent, or null when either period is too thin to compare. */
 export function delta(now: Row, before: Row, m: string): number | null {
   const n = num(now[`${m}_n`]);

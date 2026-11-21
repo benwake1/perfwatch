@@ -5,11 +5,11 @@ import { usePage } from "@inertiajs/react";
 import { AppShell } from "@/layouts/AppShell";
 import { ChartFrame, TipBox, TipRow, markerLines } from "@/components/chart-kit";
 import { Empty, Hint, PostButton, Section, Tag } from "@/components/kit";
-import { RatingPill, SHAPE, TEXT } from "@/components/rating";
+import { LowSample, RatingPill, SHAPE, TEXT } from "@/components/rating";
 import { AppLink } from "@/components/app-link";
 import { ChartContainer, ChartLegend, ChartLegendContent } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { LABELS, int, maybe, num, rating, value, type Thresholds } from "@/lib/fmt";
+import { LABELS, int, isLow, maybe, num, rating, value, type Thresholds } from "@/lib/fmt";
 import type { Marker, Rating, Row, SharedProps, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -121,7 +121,12 @@ function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Scor
   const opps = labOk && r.opportunities.length ? r.opportunities : psiOk ? p!.opportunities : [];
   const issues = labOk && r.a11y_score != null ? r.a11y_issues : psiOk ? (p!.a11y_issues ?? []) : [];
   const psiUrl = `https://pagespeed.web.dev/report?${new URLSearchParams({ url: String(r.url), form_factor: r.device === "desktop" ? "desktop" : "mobile" })}`;
-  const pill = (m: string, v: unknown) => <RatingPill rating={rating(thresholds, m, v)}>{value(m, v)}</RatingPill>;
+  const pill = (m: string, v: unknown, muted = false) => (
+    <RatingPill rating={rating(thresholds, m, v)} muted={muted}>
+      {value(m, v)}
+    </RatingPill>
+  );
+  const fewVisits = isLow(f?.views);
 
   return (
     <Section
@@ -213,13 +218,16 @@ function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Scor
                     </TableCell>
                     {["lcp", "cls", "ttfb"].map((m) => (
                       <TableCell key={m} className="text-right">
-                        {pill(m, f?.[m])}
+                        {pill(m, f?.[m], fewVisits)}
                       </TableCell>
                     ))}
                     <TableCell className="text-right text-muted-foreground">–</TableCell>
                     <TableCell className="text-right text-muted-foreground">–</TableCell>
-                    <TableCell className="text-right">{pill("inp", f?.inp)}</TableCell>
-                    <TableCell className="text-right text-xs text-muted-foreground">{f ? `${int(num(f.views))} page views` : "no visits yet"}</TableCell>
+                    <TableCell className="text-right">{pill("inp", f?.inp, fewVisits)}</TableCell>
+                    <TableCell className="text-right text-xs whitespace-nowrap text-muted-foreground">
+                      {f ? `${int(num(f.views))} page views` : "no visits yet"}
+                      {fewVisits && <LowSample n={num(f!.views)} className="ml-1.5" />}
+                    </TableCell>
                   </TableRow>
                 </TableBody>
               </Table>

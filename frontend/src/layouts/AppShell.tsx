@@ -52,7 +52,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { FilterBar } from "@/components/filter-bar";
-import { Flash } from "@/components/flash";
+import { Flash, IngestWarning, SilenceWarning } from "@/components/flash";
+import { HealthLink } from "@/components/health";
 import { metricPath, withFilters } from "@/lib/filters";
 import type { Nav, SharedProps, ShellProps } from "@/lib/types";
 
@@ -74,7 +75,7 @@ export function AppShell({
   actions?: ReactNode;
   children: ReactNode;
 }) {
-  const { auth, shareLink, flash, nav } = usePage<SharedProps>().props;
+  const { auth, shareLink, flash, nav, ingest } = usePage<SharedProps>().props;
   const { site, sites, section, routes, filters } = shell;
   const shared = !!shareLink && !auth;
   const keep = (path: string) => withFilters(path, filters);
@@ -149,6 +150,7 @@ export function AppShell({
           ))}
         </SidebarContent>
         <SidebarFooter>
+          <HealthLink />
           {auth && nav ? (
             <UserMenu auth={auth} nav={nav} />
           ) : (
@@ -182,6 +184,8 @@ export function AppShell({
 
         <main className="flex flex-1 flex-col gap-5 p-4 md:p-6">
           <Flash status={flash?.status} />
+          <IngestWarning ingest={ingest} />
+          {ingest?.ok !== false && <SilenceWarning silence={shell.silence} installUrl={routes.install} />}
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="max-w-3xl">
               <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>

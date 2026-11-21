@@ -335,7 +335,7 @@ function Email({ mail, mailEnv, urls }: Props) {
     <Section
       id="email"
       title="Email"
-      description="Used for the weekly summary people can turn on from their account page. Any SMTP service works, e.g. Postmark, Mailgun, Amazon SES, or your Microsoft 365 or Google Workspace account."
+      description="Used for outage alerts to admins and the weekly summary people can turn on from their account page. Any SMTP service works, e.g. Resend, Postmark, Mailgun, Amazon SES, or your Microsoft 365 or Google Workspace account."
     >
       <form
         className="grid gap-4"
@@ -354,6 +354,23 @@ function Email({ mail, mailEnv, urls }: Props) {
               <strong>Email isn't set up</strong>, so nothing is sent.
             </p>
           )
+        )}
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Fill in for:</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => form.setData((d) => ({ ...d, host: "smtp.resend.com", port: "465", encryption: "ssl", username: "resend" }))}
+          >
+            Resend
+          </Button>
+        </div>
+        {form.data.host.trim() === "smtp.resend.com" && (
+          <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+            <strong>Resend:</strong> paste an API key from resend.com → API Keys as the password (sending access is enough). The From address must be on a
+            domain you’ve verified in Resend → Domains, or Resend rejects the email.
+          </p>
         )}
         <div className="grid gap-4 sm:grid-cols-[1fr_7rem_11rem]">
           <Field label="SMTP server" htmlFor="m-host" error={form.errors.host}>

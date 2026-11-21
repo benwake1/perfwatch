@@ -1,5 +1,6 @@
 <?php
 
+use App\Support\Heartbeat;
 use Illuminate\Support\Facades\Schedule;
 
 // Move buffered beacons from Redis into ClickHouse.
@@ -7,22 +8,25 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('perf:flush')->everyTenSeconds()->withoutOverlapping(1);
 
 // Pull CrUX history for every site and its competitors once a day.
-Schedule::command('perf:crux')->dailyAt('04:17')->withoutOverlapping();
+Schedule::command('perf:crux')->dailyAt('04:17')->withoutOverlapping()->onSuccess(fn () => Heartbeat::beat('crux'));
 
 // "Pull CrUX now" from the dashboard: picked up within a minute.
 Schedule::command('perf:crux --if-requested')->everyMinute()->withoutOverlapping();
 
 // Queue scheduled lab tests; each site sets its own interval.
-Schedule::command('perf:lab')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('perf:lab')->everyFifteenMinutes()->withoutOverlapping()->onSuccess(fn () => Heartbeat::beat('lab'));
 
 // Google PageSpeed Insights for sites that turned it on: daily, plus "Run tests now".
 // In the background, so slow PSI calls never hold up the beacon flush.
-Schedule::command('perf:psi')->dailyAt('05:07')->withoutOverlapping()->runInBackground();
+Schedule::command('perf:psi')->dailyAt('05:07')->withoutOverlapping()->runInBackground()->onSuccess(fn () => Heartbeat::beat('psi'));
 Schedule::command('perf:psi --if-requested')->everyMinute()->withoutOverlapping()->runInBackground();
 
 // Weekly summary email for people who turned it on (Monday morning, UTC).
-Schedule::command('perf:digest')->weeklyOn(1, '07:30')->withoutOverlapping();
+Schedule::command('perf:digest')->weeklyOn(1, '07:30')->withoutOverlapping()->onSuccess(fn () => Heartbeat::beat('digest'));
 
 // Nightly backup (skipped if the server's own cron already made one), plus "Back up now".
 Schedule::command('perf:backup --if-stale')->dailyAt('03:47')->withoutOverlapping()->runInBackground();
 Schedule::command('perf:backup --if-requested')->everyMinute()->withoutOverlapping()->runInBackground();
+
+// Email admins when something on the status page goes down, and again when it's back.
+Schedule::command('perf:health-alert')->everyMinute()->withoutOverlapping(5);
