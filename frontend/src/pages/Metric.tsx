@@ -104,7 +104,7 @@ function Headline({ metric, summary, previous, thresholds }: { metric: M; summar
       <div className="flex flex-wrap items-center gap-x-10 gap-y-4">
         <div>
           <div className="text-xs text-muted-foreground">75th percentile</div>
-          <div className={cn("flex items-baseline gap-2 text-4xl font-semibold tracking-tight tabular-nums", s.n && !isLow(s.n) ? TEXT[r] : "text-muted-foreground")}>
+          <div className={cn("flex items-baseline gap-2 text-4xl font-semibold tracking-tight tabular-nums", s.n ? TEXT[r] : "text-muted-foreground")}>
             {s.n ? value(metric, v) : "–"}
             {s.n > 0 && (
               <span className="text-base" aria-hidden>

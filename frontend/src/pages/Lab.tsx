@@ -121,8 +121,8 @@ function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Scor
   const opps = labOk && r.opportunities.length ? r.opportunities : psiOk ? p!.opportunities : [];
   const issues = labOk && r.a11y_score != null ? r.a11y_issues : psiOk ? (p!.a11y_issues ?? []) : [];
   const psiUrl = `https://pagespeed.web.dev/report?${new URLSearchParams({ url: String(r.url), form_factor: r.device === "desktop" ? "desktop" : "mobile" })}`;
-  const pill = (m: string, v: unknown, muted = false) => (
-    <RatingPill rating={rating(thresholds, m, v)} muted={muted}>
+  const pill = (m: string, v: unknown) => (
+    <RatingPill rating={rating(thresholds, m, v)}>
       {value(m, v)}
     </RatingPill>
   );
@@ -218,12 +218,12 @@ function LabCard({ r, history, deploys, thresholds }: { r: LabRow; history: Scor
                     </TableCell>
                     {["lcp", "cls", "ttfb"].map((m) => (
                       <TableCell key={m} className="text-right">
-                        {pill(m, f?.[m], fewVisits)}
+                        {pill(m, f?.[m])}
                       </TableCell>
                     ))}
                     <TableCell className="text-right text-muted-foreground">–</TableCell>
                     <TableCell className="text-right text-muted-foreground">–</TableCell>
-                    <TableCell className="text-right">{pill("inp", f?.inp, fewVisits)}</TableCell>
+                    <TableCell className="text-right">{pill("inp", f?.inp)}</TableCell>
                     <TableCell className="text-right text-xs whitespace-nowrap text-muted-foreground">
                       {f ? `${int(num(f.views))} page views` : "no visits yet"}
                       {fewVisits && <LowSample n={num(f!.views)} className="ml-1.5" />}

@@ -1,3 +1,4 @@
+import { TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { Rating } from "@/lib/types";
 
@@ -38,10 +39,14 @@ export function RatingPill({ rating, children, className, muted }: { rating: Rat
 export function LowSample({ n, className }: { n: number; className?: string }) {
   return (
     <span
-      className={cn("inline-flex items-center rounded-full border border-dashed px-1.5 py-px text-[11px] font-normal whitespace-nowrap text-muted-foreground", className)}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full bg-ni/10 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-ni ring-1 ring-ni/30 ring-inset",
+        className,
+      )}
       title={`Only ${n.toLocaleString()} page views. With fewer than 50, one slow visit can move the 75th percentile a long way, so treat this as a rough guide.`}
     >
-      low sample
+      <TriangleAlert className="size-3" aria-hidden />
+      Low sample · {n.toLocaleString()} {n === 1 ? "view" : "views"}
     </span>
   );
 }

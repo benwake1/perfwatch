@@ -77,9 +77,9 @@ export default function Overview(props: Props) {
         <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-3 px-4">
           <div className="flex items-center gap-3">
             {assessment === "good" ? (
-              <CircleCheck className={cn("size-8", lowVerdict ? "text-muted-foreground" : "text-good")} aria-hidden />
+              <CircleCheck className={cn("size-8", "text-good")} aria-hidden />
             ) : assessment === "poor" ? (
-              <CircleX className={cn("size-8", lowVerdict ? "text-muted-foreground" : "text-poor")} aria-hidden />
+              <CircleX className={cn("size-8", "text-poor")} aria-hidden />
             ) : (
               <CircleHelp className="size-8 text-muted-foreground" aria-hidden />
             )}
@@ -91,7 +91,7 @@ export default function Overview(props: Props) {
               <div className="text-sm text-muted-foreground">
                 {assessment === "good" && "LCP, INP and CLS are all good at the 75th percentile."}
                 {assessment === "poor" && `${listJoin(failing)} ${failing.length === 1 ? "needs" : "need"} work.`}
-                {lowVerdict && ` Based on as few as ${int(fewest)} page views, so it could easily change.`}
+                {lowVerdict && " Too few page views to rely on yet, so this could easily change."}
                 {assessment === "none" && (
                   <>
                     Install the snippet and visit a few pages. <a className="underline" href={routes.install}>Install</a>
@@ -112,12 +112,12 @@ export default function Overview(props: Props) {
                     className="flex items-center gap-2.5 rounded-lg border bg-muted/30 px-3 py-2 transition-colors hover:bg-muted/60"
                   >
                     {ok ? (
-                      <CircleCheck className={cn("size-4", isLow(s.n) ? "text-muted-foreground" : "text-good")} aria-hidden />
+                      <CircleCheck className={cn("size-4", "text-good")} aria-hidden />
                     ) : (
-                      <CircleX className={cn("size-4", isLow(s.n) ? "text-muted-foreground" : ratings[i] === "ni" ? "text-ni" : "text-poor")} aria-hidden />
+                      <CircleX className={cn("size-4", ratings[i] === "ni" ? "text-ni" : "text-poor")} aria-hidden />
                     )}
                     <span className="text-sm font-semibold">{LABELS[m]}</span>
-                    <RatingPill rating={ratings[i]} muted={isLow(s.n)}>
+                    <RatingPill rating={ratings[i]}>
                       {value(m, summary[m])}
                     </RatingPill>
                     <span className="text-xs text-muted-foreground">
@@ -329,7 +329,7 @@ function MetricCard({ m, summary, previous, rating: rt, href }: { m: Metric; sum
           <CardTitle className="flex items-baseline gap-2 text-3xl font-semibold tabular-nums">
             {s.n ? value(m, summary[m]) : "–"}
             {s.n > 0 && (
-              <span className={cn("text-sm", low ? "text-muted-foreground" : TEXT[rt])} aria-label={rt}>
+              <span className={cn("text-sm", TEXT[rt])} aria-label={rt}>
                 {SHAPE[rt]}
               </span>
             )}
