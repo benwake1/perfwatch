@@ -32,8 +32,8 @@ class StatusTest extends TestCase
         $this->actingAs($this->admin())->get(route('status'))->assertOk()
             ->assertInertia(fn (Assert $page) => $page->component('Status')
                 ->where('status.checks', fn ($checks) => collect($checks)->pluck('key')->intersect(
-                    ['ingest', 'redis', 'clickhouse', 'database', 'worker', 'job-lab', 'job-psi', 'job-crux', 'job-digest', 'backup', 'disk', 'mail']
-                )->count() === 12)
+                    ['ingest', 'redis', 'clickhouse', 'database', 'worker', 'job-lab', 'job-psi', 'job-crux', 'job-digest', 'job-regressions', 'backup', 'disk', 'mail']
+                )->count() === 13)
                 ->where('status.checks.0.spark', fn ($s) => count($s) === 60)
                 ->etc());
     }
@@ -77,6 +77,17 @@ class StatusTest extends TestCase
         $this->assertStringContainsString('3 h ago', $checks['job-lab']['summary']);
         $this->assertSame('down', $checks['worker']['level']);
         $this->assertStringContainsString('3 tests queued', $checks['worker']['summary']);
+    }
+
+    public function test_worker_row_explains_the_cpu_calibration(): void
+    {
+        Redis::shouldReceive('get')->with('perf:lab:calibration')->andReturn(json_encode(['index' => 312.5, 'multiplier' => 1, 'fixed' => false, 'target' => 450]));
+        $this->healthyRedis();
+
+        $help = collect(SystemStatus::check()['checks'])->firstWhere('key', 'worker')['help'];
+        $this->assertStringContainsString('scores 313 on Lighthouse’s CPU benchmark', $help);
+        $this->assertStringContainsString('slow it 1× instead of Lighthouse’s usual 4×', $help);
+        $this->assertStringContainsString('Desktop tests can’t be sped up', $help);
     }
 
     public function test_viewers_cant_see_status(): void

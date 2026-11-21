@@ -8,9 +8,9 @@ import { Input } from "@/components/ui/input";
 import type { SharedProps } from "@/lib/types";
 
 type Props = {
-  user: { name: string; email: string; role: string; digest: boolean };
+  user: { name: string; email: string; role: string; digest: boolean; alerts: boolean };
   mailReady: boolean;
-  urls: { digest: string; preview: string; password: string };
+  urls: { digest: string; alerts: string; preview: string; password: string };
 };
 
 export default function Account({ user, mailReady, urls }: Props) {
@@ -20,10 +20,10 @@ export default function Account({ user, mailReady, urls }: Props) {
   return (
     <PlainShell section="account" title="Your account" intro={`${user.name} · ${user.email} · ${user.role}`}>
       <Section
-        title="Weekly email"
+        title="Email"
         description={
           <>
-            A short summary every Monday: Core Web Vitals for each site over the last 7 days, targets, and what needs attention.{" "}
+            The weekly summary arrives every Monday: Core Web Vitals for each site over the last 7 days, targets, and what needs attention.{" "}
             <a href={urls.preview} target="_blank" rel="noopener" className="inline-flex items-center gap-0.5 text-primary hover:underline">
               Preview it <ExternalLink className="size-3" />
             </a>
@@ -50,6 +50,14 @@ export default function Account({ user, mailReady, urls }: Props) {
           )}
           <CheckField id="digest" checked={user.digest} onChange={(v) => router.put(urls.digest, { digest: v ? 1 : 0 }, { preserveScroll: true })}>
             Email me the weekly summary at {user.email}
+          </CheckField>
+          <CheckField
+            id="alerts"
+            checked={user.alerts}
+            onChange={(v) => router.put(urls.alerts, { alerts: v ? 1 : 0 }, { preserveScroll: true })}
+            hint="Checked every hour: the last 24 hours against the 7 days before, for every site. Only clear changes count: at least 20% worse, enough page views, and no longer rated good. Each one is emailed once, with the release that went out in that time if there was one."
+          >
+            Email me when a site’s LCP, INP or CLS gets clearly worse
           </CheckField>
         </div>
       </Section>

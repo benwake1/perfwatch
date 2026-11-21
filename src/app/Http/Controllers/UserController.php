@@ -82,10 +82,11 @@ class UserController extends Controller
         $u = $request->user();
 
         return Inertia::render('Account', [
-            'user' => ['name' => $u->name, 'email' => $u->email, 'role' => User::ROLES[$u->role] ?? $u->role, 'digest' => (bool) $u->digest],
+            'user' => ['name' => $u->name, 'email' => $u->email, 'role' => User::ROLES[$u->role] ?? $u->role, 'digest' => (bool) $u->digest, 'alerts' => (bool) $u->alerts],
             'mailReady' => Digest::mailReady(),
             'urls' => [
                 'digest' => route('account.digest', [], false),
+                'alerts' => route('account.alerts', [], false),
                 'preview' => route('account.digest.preview', [], false),
                 'password' => route('account.password', [], false),
             ],
@@ -109,6 +110,13 @@ class UserController extends Controller
         $request->user()->update(['digest' => $request->boolean('digest')]);
 
         return back()->with('status', $request->boolean('digest') ? 'Weekly email turned on. It goes out on Monday mornings.' : 'Weekly email turned off.');
+    }
+
+    public function updateAlerts(Request $request)
+    {
+        $request->user()->update(['alerts' => $request->boolean('alerts')]);
+
+        return back()->with('status', $request->boolean('alerts') ? 'Regression alerts turned on.' : 'Regression alerts turned off.');
     }
 
     /** The weekly email as it would look now, in the browser. */

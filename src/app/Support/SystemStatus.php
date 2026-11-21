@@ -26,6 +26,7 @@ class SystemStatus
         'psi' => ['Google PageSpeed Insights', 26 * 3600, 'Daily at 05:07 UTC for sites that turned it on.'],
         'crux' => ['Google CrUX pull', 26 * 3600, 'Daily at 04:17 UTC.'],
         'digest' => ['Weekly summary email', 8 * 86400, 'Mondays at 07:30 UTC, for people who turned it on.'],
+        'regressions' => ['Regression alerts', 3 * 3600, 'Hourly: emails people who turned it on when a site’s LCP, INP or CLS gets clearly worse.'],
     ];
 
     /** The lab worker writes this between jobs; a test can take a few minutes, so allow some slack. */
@@ -124,7 +125,25 @@ class SystemStatus
             $parts[] = 'last test '.self::ago($now - (int) $latest['at']).' ago'.(($latest['error'] ?? '') !== '' ? ' (failed: '.mb_substr($latest['error'], 0, 120).')' : '');
         }
 
-        return [self::row('worker', 'Lab worker', $level, implode(' · ', $parts), 'Runs the Lighthouse tests. If it’s down, lab scores stop updating.')];
+        return [self::row('worker', 'Lab worker', $level, implode(' · ', $parts), 'Runs the Lighthouse tests. If it’s down, lab scores stop updating.'.self::calibration())];
+    }
+
+    /** How the worker matched its CPU slowdown to this server's speed, written after each test. */
+    private static function calibration(): string
+    {
+        $c = json_decode((string) Redis::get('perf:lab:calibration'), true);
+        if (! is_array($c) || empty($c['index'])) {
+            return '';
+        }
+        $index = (int) round($c['index']);
+        $x = rtrim(rtrim(number_format((float) $c['multiplier'], 1), '0'), '.');
+        $text = " This server scores {$index} on Lighthouse’s CPU benchmark (a mid-range phone is about ".($c['target'] ?? 450).')'
+            .(! empty($c['fixed']) ? ", and mobile tests slow it {$x}× as set in LAB_CPU_MULTIPLIER." : ", so mobile tests slow it {$x}× instead of Lighthouse’s usual 4×.");
+        if ($index < 1000) {
+            $text .= ' Desktop tests can’t be sped up, so desktop TBT reads higher than on a fast computer.';
+        }
+
+        return $text;
     }
 
     private static function jobs(int $now): array
@@ -135,6 +154,7 @@ class SystemStatus
             'psi' => Site::where('psi_enabled', true)->exists(),
             'crux' => Crux::globalKey() !== null || Site::whereNotNull('crux_key')->exists(),
             'digest' => User::where('digest', true)->exists(),
+            'regressions' => User::where('alerts', true)->exists(),
         ];
         $rows = [];
         foreach (self::JOBS as $job => [$label, $every, $help]) {

@@ -73,6 +73,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/', [DashboardController::class, 'index'])->name('sites');
     Route::put('/account/digest', [UserController::class, 'updateDigest'])->name('account.digest');
     Route::get('/account/digest', [UserController::class, 'previewDigest'])->name('account.digest.preview');
+    Route::put('/account/alerts', [UserController::class, 'updateAlerts'])->name('account.alerts');
     Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->name('site.lab.run');
     Route::post('/sites/{site}/notes', [ReleaseController::class, 'storeNote'])->name('note.store');
     Route::delete('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'destroy'])->name('release.destroy');

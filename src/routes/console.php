@@ -24,6 +24,9 @@ Schedule::command('perf:psi --if-requested')->everyMinute()->withoutOverlapping(
 // Weekly summary email for people who turned it on (Monday morning, UTC).
 Schedule::command('perf:digest')->weeklyOn(1, '07:30')->withoutOverlapping()->onSuccess(fn () => Heartbeat::beat('digest'));
 
+// Email people who turned on alerts when a site's Core Web Vitals get clearly worse.
+Schedule::command('perf:regressions')->hourlyAt(23)->withoutOverlapping()->runInBackground()->onSuccess(fn () => Heartbeat::beat('regressions'));
+
 // Nightly backup (skipped if the server's own cron already made one), plus "Back up now".
 Schedule::command('perf:backup --if-stale')->dailyAt('03:47')->withoutOverlapping()->runInBackground();
 Schedule::command('perf:backup --if-requested')->everyMinute()->withoutOverlapping()->runInBackground();
