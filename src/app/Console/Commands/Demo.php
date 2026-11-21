@@ -10,12 +10,17 @@ use Illuminate\Console\Command;
 
 class Demo extends Command
 {
-    protected $signature = 'perf:demo {--views=20000 : Synthetic page views to generate over 28 days}';
+    protected $signature = 'perf:demo {--views=20000 : Synthetic page views to generate over 28 days}
+        {--seed= : Seed the random numbers, for the same data every time (the tests use this)}';
 
     protected $description = 'Create a "Demo shop" site filled with realistic synthetic data, to explore the dashboard';
 
     public function handle(): int
     {
+        $seeded = $this->option('seed') !== null;
+        if ($seeded) {
+            mt_srand((int) $this->option('seed'));
+        }
         $site = Site::firstOrCreate(['origin' => 'https://demo-shop.example'], [
             'name' => 'Demo shop',
             'lab_urls' => [],
@@ -102,7 +107,8 @@ class Demo extends Command
                     'pc' => str_starts_with($path, '/checkout') ? '0' : '1', 'server_timing' => $timing,
                     'sid' => $sid, 'land' => $v === 0 ? 1 : 0, 'cur' => $cur,
                     'ttfb' => $ttfb, 'fcp' => $ttfb + mt_rand(200, 1500),
-                    'lcp' => $instant ? mt_rand(50, 400) : $ttfb + mt_rand(500, ($mobile ? 3400 : 2000) + ($slowGallery && $isProduct ? 1600 : 0)),
+                    // The gallery adds about 1.8 s, clear enough to call even in a small demo.
+                    'lcp' => $instant ? mt_rand(50, 400) : $ttfb + mt_rand(500 + ($slowGallery && $isProduct ? 1200 : 0), ($mobile ? 3400 : 2000) + ($slowGallery && $isProduct ? 2400 : 0)),
                     'cls' => (mt_rand(0, 9) < 7 ? mt_rand(0, 60) : mt_rand(60, 400)) / 1000,
                     'lcp_el' => $isProduct ? 'img.product-hero' : ($path === '/' ? 'img.home-banner' : 'h1.page-title'),
                     'lcp_url' => $isProduct ? "$base/media/product-".mt_rand(1, 3).'.jpg?v=2' : ($path === '/' ? "$base/media/banner.webp" : ''),
@@ -153,6 +159,9 @@ class Demo extends Command
         [$labRuns, $labDebug] = DemoLab::rows($site->id, $base, (int) ($now / 1000));
         $ch->insert('lab_runs', $labRuns);
         $ch->insert('lab_debug', $labDebug);
+        if ($seeded) {
+            mt_srand(); // Back to unpredictable numbers for whatever runs next.
+        }
 
         $this->info(sprintf('Demo shop (site #%d) now has %d page views over 28 days. Open the dashboard to explore.', $site->id, $made));
 

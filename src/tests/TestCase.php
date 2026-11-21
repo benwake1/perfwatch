@@ -94,7 +94,9 @@ abstract class TestCase extends BaseTestCase
     /** The demo site with a small amount of synthetic data. */
     protected function demoSite(int $views = 1500): Site
     {
-        $this->artisan('perf:demo', ['--views' => $views])->assertSuccessful();
+        // Seeded so every run gets the same data: a small random demo is too noisy
+        // for checks like v2.3.0's verdict, which would then fail now and again.
+        $this->artisan('perf:demo', ['--views' => $views, '--seed' => 1])->assertSuccessful();
 
         return Site::where('origin', 'https://demo-shop.example')->firstOrFail();
     }
