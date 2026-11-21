@@ -26,7 +26,7 @@ class SystemStatus
         'psi' => ['Google PageSpeed Insights', 26 * 3600, 'Daily at 05:07 UTC for sites that turned it on.'],
         'crux' => ['Google CrUX pull', 26 * 3600, 'Daily at 04:17 UTC.'],
         'digest' => ['Weekly summary email', 8 * 86400, 'Mondays at 07:30 UTC, for people who turned it on.'],
-        'regressions' => ['Regression alerts', 3 * 3600, 'Hourly: emails people who turned it on when a site’s LCP, INP or CLS gets clearly worse.'],
+        'regressions' => ['Regression alerts', 3 * 3600, 'Hourly: tells people who turned it on (and the Slack or Teams channel) when a site gets clearly slower, for real visitors or in lab tests.'],
     ];
 
     /** The lab worker writes this between jobs; a test can take a few minutes, so allow some slack. */
@@ -154,7 +154,7 @@ class SystemStatus
             'psi' => Site::where('psi_enabled', true)->exists(),
             'crux' => Crux::globalKey() !== null || Site::whereNotNull('crux_key')->exists(),
             'digest' => User::where('digest', true)->exists(),
-            'regressions' => User::where('alerts', true)->exists(),
+            'regressions' => User::where('alerts', true)->exists() || AlertWebhook::url() !== null,
         ];
         $rows = [];
         foreach (self::JOBS as $job => [$label, $every, $help]) {
@@ -165,10 +165,29 @@ class SystemStatus
                 $now - $last > $every => ['warn', 'Last ran '.self::ago($now - $last).' ago, later than expected'],
                 default => ['ok', 'Last ran '.self::ago($now - $last).' ago'],
             };
+            if ($job === 'regressions' && $needed[$job]) {
+                $help .= ' '.self::alertRules();
+            }
             $rows[] = self::row("job-$job", $label, $level, $summary, $help);
         }
 
         return $rows;
+    }
+
+    /** The alert thresholds in a sentence, then this week's near misses, to show whether they're set right. */
+    private static function alertRules(): string
+    {
+        $a = config('perf.alerts');
+        $text = sprintf('It alerts at %d%% worse and at least %s LCP, %s INP or %s CLS, with %d page views in the last day; lab tests at a %d-point score drop. Change these with the ALERT_ settings in .env.',
+            round($a['min_change'] * 100), Regressions::amount('lcp', $a['min_absolute']['lcp']), Regressions::amount('inp', $a['min_absolute']['inp']),
+            Regressions::amount('cls', $a['min_absolute']['cls']), $a['min_views_recent'], $a['lab']['score_drop']);
+        $near = array_values(NearMisses::all());
+        if (! $near) {
+            return $text.' No near misses in the last 7 days.';
+        }
+        $list = array_map(fn ($n) => "{$n['site']} {$n['what']} {$n['change']}: {$n['why']}", array_slice($near, 0, 3));
+
+        return $text.' Near misses in the last 7 days ('.count($near).'): '.implode('; ', $list).(count($near) > 3 ? '; …' : '').'.';
     }
 
     private static function backup(int $now): array

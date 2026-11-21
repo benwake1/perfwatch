@@ -82,7 +82,9 @@ class UserController extends Controller
         $u = $request->user();
 
         return Inertia::render('Account', [
-            'user' => ['name' => $u->name, 'email' => $u->email, 'role' => User::ROLES[$u->role] ?? $u->role, 'digest' => (bool) $u->digest, 'alerts' => (bool) $u->alerts],
+            'user' => ['name' => $u->name, 'email' => $u->email, 'role' => User::ROLES[$u->role] ?? $u->role, 'digest' => (bool) $u->digest, 'alerts' => (bool) $u->alerts,
+                'alertSites' => $u->alert_sites],
+            'sites' => Site::orderBy('name')->get(['id', 'name']),
             'mailReady' => Digest::mailReady(),
             'urls' => [
                 'digest' => route('account.digest', [], false),
@@ -114,9 +116,28 @@ class UserController extends Controller
 
     public function updateAlerts(Request $request)
     {
-        $request->user()->update(['alerts' => $request->boolean('alerts')]);
+        $data = $request->validate([
+            'alerts' => ['sometimes', 'boolean'],
+            'sites' => ['sometimes', 'nullable', 'array'],
+            'sites.*' => ['integer', 'exists:sites,id'],
+        ]);
+        $user = $request->user();
+        if (array_key_exists('alerts', $data)) {
+            $user->update(['alerts' => (bool) $data['alerts']]);
 
-        return back()->with('status', $request->boolean('alerts') ? 'Regression alerts turned on.' : 'Regression alerts turned off.');
+            return back()->with('status', $user->alerts ? 'Regression alerts turned on.' : 'Regression alerts turned off.');
+        }
+        if (array_key_exists('sites', $data)) {
+            // Null means every site, including ones added later.
+            $sites = $data['sites'] === null ? null : array_values(array_unique(array_map('intval', $data['sites'])));
+            $user->update(['alert_sites' => $sites]);
+
+            return back()->with('status', $sites === null ? 'You get alerts for every site.'
+                : ($sites ? 'Alerts limited to '.Site::whereIn('id', $sites)->orderBy('name')->pluck('name')->join(', ', ' and ').'.'
+                    : 'No sites picked, so no alert emails will come.'));
+        }
+
+        return back()->with('status', 'Nothing changed.');
     }
 
     /** The weekly email as it would look now, in the browser. */

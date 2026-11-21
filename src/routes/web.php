@@ -62,6 +62,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/backup/run', [SettingsController::class, 'runBackup'])->name('settings.backup.run');
         Route::put('/settings/mail', [SettingsController::class, 'updateMail'])->name('settings.mail');
         Route::post('/settings/mail/test', [SettingsController::class, 'testMail'])->middleware('throttle:5,1')->name('settings.mail.test');
+        Route::put('/settings/webhook', [SettingsController::class, 'updateWebhook'])->middleware('throttle:10,1')->name('settings.webhook');
+        Route::post('/settings/webhook/test', [SettingsController::class, 'testWebhook'])->middleware('throttle:5,1')->name('settings.webhook.test');
         Route::get('/status', [StatusController::class, 'show'])->name('status');
         Route::post('/status/flush', [StatusController::class, 'flush'])->middleware('throttle:10,1')->name('status.flush');
         Route::post('/status/locks', [StatusController::class, 'clearLocks'])->middleware('throttle:10,1')->name('status.locks');

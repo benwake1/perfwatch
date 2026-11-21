@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Console\Commands\HealthAlert;
+use App\Support\AlertWebhook;
 use App\Support\Heartbeat;
 use App\Support\SystemStatus;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Redis;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -218,6 +221,23 @@ class StatusTest extends TestCase
         $sent = app('mailer')->getSymfonyTransport()->messages();
         $this->assertCount(1, $sent);
         $this->assertSame('PerfWatch problem: Page views from visitors', $sent[0]->getOriginalMessage()->getSubject());
+        $this->assertTrue(cache()->get(HealthAlert::STATE)['sent']);
+    }
+
+    public function test_outage_goes_to_the_webhook_without_email(): void
+    {
+        Http::fake(['hooks.slack.com/*' => Http::response('ok')]);
+        AlertWebhook::save('https://hooks.slack.com/services/T0/B0/xyz');
+        Redis::shouldReceive('get')->andReturn((string) (time() - 3600));
+        Redis::shouldReceive('llen')->andReturn(500);
+        Redis::shouldReceive('ping')->andReturn(true);
+        Redis::shouldReceive('mget')->andReturnUsing(fn (array $keys) => array_fill(0, count($keys), null));
+        cache()->forever(HealthAlert::STATE, ['keys' => ['ingest'], 'since' => time() - 600, 'sent' => false, 'sentAt' => null]);
+
+        $this->artisan('perf:health-alert')->assertSuccessful();
+
+        Http::assertSent(fn (HttpRequest $r) => str_contains($r->url(), 'hooks.slack.com')
+            && str_starts_with($r['text'], '*PerfWatch problem: Page views from visitors*'));
         $this->assertTrue(cache()->get(HealthAlert::STATE)['sent']);
     }
 }

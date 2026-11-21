@@ -12,7 +12,7 @@ class User extends Authenticatable
 
     public const ROLES = ['admin' => 'Admin', 'viewer' => 'Viewer'];
 
-    protected $fillable = ['name', 'email', 'password', 'role', 'digest', 'alerts'];
+    protected $fillable = ['name', 'email', 'password', 'role', 'digest', 'alerts', 'alert_sites'];
 
     protected $hidden = ['password', 'remember_token'];
 
@@ -24,6 +24,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'digest' => 'boolean',
             'alerts' => 'boolean',
+            'alert_sites' => 'array',
         ];
     }
 

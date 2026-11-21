@@ -4,8 +4,11 @@ namespace App\Console\Commands;
 
 use App\Models\Site;
 use App\Models\User;
+use App\Support\AlertWebhook;
 use App\Support\ClickHouse;
 use App\Support\Fmt;
+use App\Support\LabRegressions;
+use App\Support\NearMisses;
 use App\Support\Regressions;
 use App\Support\SystemStatus;
 use Illuminate\Console\Command;
@@ -14,97 +17,171 @@ use Illuminate\Support\Facades\Mail;
 use Throwable;
 
 /**
- * Hourly: email people who turned on alerts when a site's LCP, INP or CLS has
- * clearly got worse. Each regression is emailed once; again only if it gets
- * another 20% worse, or comes back after recovering.
+ * Hourly: tell people when a site clearly got slower, for real visitors (LCP,
+ * INP, CLS) or in lab tests (score, LCP, TBT). Email goes to people who turned
+ * alerts on, for the sites they picked; the Slack/Teams webhook gets every
+ * site. Each regression is sent once; again only if it gets clearly worse
+ * still, or comes back after recovering. Near misses are logged for the
+ * status page.
  */
 class SendRegressionAlerts extends Command
 {
     protected $signature = 'perf:regressions {--dry-run : Show what would be sent without sending or remembering it}';
 
-    protected $description = 'Email people when a site’s Core Web Vitals get clearly worse';
+    protected $description = 'Email people when a site’s Core Web Vitals or lab results get clearly worse';
 
     /** How long an alert is remembered. A regression still there a week later is old news. */
     public const REMEMBER_DAYS = 7;
 
     public function handle(): int
     {
-        $to = User::where('alerts', true)->pluck('email')->all();
-        if (! $to) {
-            $this->info('Nobody has regression alerts turned on.');
+        $users = User::where('alerts', true)->get(['email', 'alert_sites']);
+        $hook = AlertWebhook::url();
+        if ($users->isEmpty() && ! $hook) {
+            $this->info('Nobody has regression alerts turned on, and no webhook is set up.');
 
             return self::SUCCESS;
         }
+        $dry = (bool) $this->option('dry-run');
 
         $ch = ClickHouse::make();
+        $near = [];
         foreach (Site::orderBy('name')->get() as $site) {
             try {
-                $found = Regressions::detect($site, $ch);
+                $rum = Regressions::assess($site, $ch);
+                $lab = LabRegressions::assess($site, $ch);
             } catch (Throwable $e) {
                 $this->error("{$site->name}: {$e->getMessage()}");
 
                 continue;
             }
-            $new = [];
-            foreach (Regressions::METRICS as $m) {
-                $key = "perf:regression:{$site->id}:$m";
-                $r = collect($found)->firstWhere('metric', $m);
-                if (! $r) {
-                    Cache::forget($key); // recovered: a later regression alerts again
 
-                    continue;
+            $newRum = [];
+            foreach ($rum as $a) {
+                if ($a['status'] === 'near') {
+                    $near["rum:{$site->id}:{$a['metric']}"] = ['site' => $site->name, 'what' => Fmt::LABELS[$a['metric']],
+                        'change' => Fmt::value($a['metric'], $a['before']).' → '.Fmt::value($a['metric'], $a['after']), 'why' => $a['why']];
                 }
-                $last = Cache::get($key);
-                if ($last !== null && $r['after'] < $last * (1 + Regressions::MIN_CHANGE)) {
-                    continue; // already told them, and it hasn't got much worse
-                }
-                $new[] = $r;
-                if (! $this->option('dry-run')) {
-                    Cache::put($key, $r['after'], now()->addDays(self::REMEMBER_DAYS));
+                if ($this->isNew("perf:regression:{$site->id}:{$a['metric']}", $a, $dry)) {
+                    $newRum[] = $a;
                 }
             }
-            if (! $new) {
+            $newLab = [];
+            foreach ($lab as $a) {
+                if ($a['status'] === 'near') {
+                    $near["lab:{$site->id}:{$a['key']}:{$a['metric']}"] = ['site' => $site->name,
+                        'what' => 'Lab '.($a['metric'] === 'score' ? 'score' : Fmt::LABELS[$a['metric']]).', '.LabRegressions::where($a),
+                        'change' => LabRegressions::describe($a), 'why' => $a['why']];
+                }
+                if ($this->isNew("perf:lab-regression:{$site->id}:{$a['key']}:{$a['metric']}", $a, $dry)) {
+                    $newLab[] = $a;
+                }
+            }
+            if (! $newRum && ! $newLab) {
                 continue;
             }
 
-            [$subject, $body] = self::message($site, $new);
-            if ($this->option('dry-run')) {
+            [$subject, $body] = self::message($site, $newRum, $newLab);
+            if ($dry) {
                 $this->line("Would send: $subject\n\n$body\n");
 
                 continue;
             }
-            if (! SystemStatus::mailReady()) {
-                $this->warn("Email isn't set up, so this wasn't sent: $subject");
 
-                continue;
+            $to = $users->filter(fn (User $u) => $u->alert_sites === null || in_array($site->id, $u->alert_sites, true))->pluck('email')->all();
+            if ($to && ! SystemStatus::mailReady()) {
+                $this->warn("Email isn't set up, so this wasn't emailed: $subject");
+            } elseif ($to) {
+                try {
+                    Mail::raw($body, fn ($msg) => $msg->to($to)->subject($subject));
+                    $this->info("Emailed: $subject");
+                } catch (Throwable $e) {
+                    $this->error("Email failed: {$e->getMessage()}");
+                }
             }
-            Mail::raw($body, fn ($msg) => $msg->to($to)->subject($subject));
-            $this->info("Sent: $subject");
+            if ($hook) {
+                [, $text] = self::message($site, $newRum, $newLab, forEmail: false);
+                $error = AlertWebhook::send($subject, $text, $hook);
+                $error ? $this->error("Webhook failed: $error") : $this->info("Posted to the webhook: $subject");
+            }
+        }
+
+        if (! $dry) {
+            NearMisses::record($near);
+        } elseif ($near) {
+            $this->line('Near misses: '.implode('; ', array_map(fn ($n) => "{$n['site']} {$n['what']} {$n['change']} ({$n['why']})", $near)));
         }
 
         return self::SUCCESS;
     }
 
+    /**
+     * Whether an alert hasn't been sent yet, or has got clearly worse since it
+     * was. Anything not alerting forgets its key, so a later regression alerts.
+     */
+    private function isNew(string $key, array $a, bool $dry): bool
+    {
+        if ($a['status'] !== 'alert') {
+            $dry || Cache::forget($key);
+
+            return false;
+        }
+        $last = Cache::get($key);
+        $worse = match (true) {
+            $last === null => true,
+            $a['metric'] === 'score' => $a['after'] <= $last - (float) config('perf.alerts.lab.score_drop'),
+            default => $a['after'] >= $last * (1 + (float) config('perf.alerts.min_change')),
+        };
+        if ($worse && ! $dry) {
+            Cache::put($key, $a['after'], now()->addDays(self::REMEMBER_DAYS));
+        }
+
+        return $worse;
+    }
+
     /** @return array{0: string, 1: string} */
-    public static function message(Site $site, array $regressions): array
+    public static function message(Site $site, array $regressions, array $lab = [], bool $forEmail = true): array
     {
         $names = array_map(fn ($r) => Fmt::LABELS[$r['metric']], $regressions);
-        $subject = "{$site->name}: ".implode(' and ', $names).' got worse';
+        $subject = match (true) {
+            $regressions && $lab => "{$site->name}: ".implode(' and ', $names).' got worse, and lab tests too',
+            (bool) $regressions => "{$site->name}: ".implode(' and ', $names).' got worse',
+            default => "{$site->name}: lab tests got worse",
+        };
 
-        $lines = [];
-        foreach ($regressions as $r) {
-            $m = $r['metric'];
-            $lines[] = sprintf('- %s: %s → %s at the 75th percentile (%d%% worse, now %s)',
-                Fmt::LABELS[$m], Fmt::value($m, $r['before']), Fmt::value($m, $r['after']), round($r['change'] * 100),
-                $r['rating'] === 'poor' ? 'poor' : 'needs improvement');
+        $parts = [];
+        if ($regressions) {
+            $lines = [];
+            foreach ($regressions as $r) {
+                $m = $r['metric'];
+                $lines[] = sprintf('- %s: %s → %s at the 75th percentile (%d%% worse, now %s)',
+                    Fmt::LABELS[$m], Fmt::value($m, $r['before']), Fmt::value($m, $r['after']), round($r['change'] * 100), self::ratingWord($r['rating']));
+            }
+            $parts[] = "Real visitors to {$site->name} had a slower experience in the last 24 hours than in the week before:\n\n".implode("\n", $lines);
+            $release = $regressions[0]['release'] ?? null;
+            if ($release) {
+                $parts[] = "Release {$release['name']} went out {$release['at']}. Compare before and after:\n{$release['url']}";
+            }
         }
-        $release = $regressions[0]['release'] ?? null;
-        $body = "Real visitors to {$site->name} had a slower experience in the last 24 hours than in the week before:\n\n"
-            .implode("\n", $lines)."\n\n"
-            .($release ? "Release {$release['name']} went out {$release['at']}. Compare before and after:\n{$release['url']}\n\n" : '')
-            ."See what changed:\n".route('site', $site)."\n\n"
-            .'You get this because regression alerts are on in your PerfWatch account. Turn them off there: '.route('account');
+        if ($lab) {
+            $recent = (int) config('perf.alerts.lab.recent_runs');
+            $byPage = [];
+            foreach ($lab as $a) {
+                $byPage[LabRegressions::where($a)][] = LabRegressions::describe($a).' (now '.self::ratingWord($a['rating']).')';
+            }
+            $lines = array_map(fn ($where, $changes) => "- $where: ".implode(', ', $changes), array_keys($byPage), $byPage);
+            $parts[] = "Lab tests of {$site->name} got worse (the middle of the last $recent tests against the ones before):\n\n".implode("\n", $lines);
+        }
+        $parts[] = "See what changed:\n".route('site', $site);
+        if ($forEmail) {
+            $parts[] = 'You get this because regression alerts are on in your PerfWatch account. Change which sites, or turn them off: '.route('account');
+        }
 
-        return [$subject, $body];
+        return [$subject, implode("\n\n", $parts)];
+    }
+
+    private static function ratingWord(string $rating): string
+    {
+        return ['poor' => 'poor', 'ni' => 'needs improvement', 'good' => 'good'][$rating] ?? $rating;
     }
 }

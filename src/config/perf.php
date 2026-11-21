@@ -51,4 +51,31 @@ return [
         'fcp' => [1800, 3000],
         'ttfb' => [800, 1800],
     ],
+
+    // When an alert goes out (Account → regression alerts, and the Slack/Teams
+    // webhook in Settings). Change these in .env if alerts come too often or too late.
+    'alerts' => [
+        // Real visitors: the last 24 hours' p75 against the 7 days before.
+        'min_change' => (float) env('ALERT_MIN_CHANGE', 0.2),            // 20% worse...
+        'min_absolute' => [                                               // ...and at least this much
+            'lcp' => (float) env('ALERT_MIN_LCP_MS', 250),
+            'inp' => (float) env('ALERT_MIN_INP_MS', 40),
+            'cls' => (float) env('ALERT_MIN_CLS', 0.03),
+        ],
+        'min_views_recent' => (int) env('ALERT_MIN_VIEWS_RECENT', 100),
+        'min_views_baseline' => (int) env('ALERT_MIN_VIEWS_BASELINE', 300),
+        // Worse by this much but not alerted shows on the status page as a near miss.
+        'near_change' => (float) env('ALERT_NEAR_CHANGE', 0.1),
+
+        // Lab tests: the median of the last few runs of a URL against the runs before.
+        'lab' => [
+            'recent_runs' => (int) env('ALERT_LAB_RECENT_RUNS', 3),
+            'baseline_runs' => (int) env('ALERT_LAB_BASELINE_RUNS', 10),
+            'score_drop' => (float) env('ALERT_LAB_SCORE_DROP', 10),      // points out of 100
+            'min_absolute' => [
+                'lcp' => (float) env('ALERT_LAB_MIN_LCP_MS', 500),
+                'tbt' => (float) env('ALERT_LAB_MIN_TBT_MS', 200),
+            ],
+        ],
+    ],
 ];

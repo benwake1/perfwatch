@@ -1,0 +1,65 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Laravel tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Compose reads .env for every service, so give it the example file with a
+      # throwaway ClickHouse password. Nothing here is a real secret.
+      - name: Prepare .env
+        run: |
+          cp .env.example .env
+          sed -i 's/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=ci-only-password/' .env
+      - name: Run PHPUnit
+        run: docker compose --profile test run --rm --build test
+      - name: Show ClickHouse logs on failure
+        if: failure()
+        run: docker compose logs clickhouse --tail 100
+
+  frontend:
+    name: Frontend type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  lab-worker:
+    name: Lab worker tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: lab-worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: lab-worker/package-lock.json
+      # The tests only import the calibration helpers, so skip Chrome's download.
+      - run: npm ci
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "1"
+      - run: npm test

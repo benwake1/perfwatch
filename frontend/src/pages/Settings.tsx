@@ -36,7 +36,8 @@ type Props = {
   backupRequested: boolean;
   mail: Mail;
   mailEnv: boolean;
-  urls: { crux: string; cruxPull: string; backup: string; backupRun: string; mail: string; mailTest: string };
+  webhook: { kind: string; masked: string } | null;
+  urls: { crux: string; cruxPull: string; backup: string; backupRun: string; mail: string; mailTest: string; webhook: string; webhookTest: string };
 };
 
 const kb = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -58,18 +59,23 @@ export default function Settings(props: Props) {
           <a className="text-primary hover:underline" href="#backups">
             backups
           </a>{" "}
-          and{" "}
+          ,{" "}
           <a className="text-primary hover:underline" href="#email">
             email
+          </a>{" "}
+          and{" "}
+          <a className="text-primary hover:underline" href="#chat">
+            Slack or Teams alerts
           </a>
           .
         </>
       }
     >
-      <ErrorBox errors={[errors.mail, errors.backup, errors.crux]} />
+      <ErrorBox errors={[errors.mail, errors.backup, errors.crux, errors.webhook]} />
       <CruxKey {...props} />
       <Backups {...props} />
       <Email {...props} />
+      <Webhook {...props} />
       {props.sites.length > 0 && <SiteKeys {...props} />}
     </PlainShell>
   );
@@ -423,6 +429,75 @@ function Email({ mail, mailEnv, urls }: Props) {
             <PostButton url={urls.mailTest} size="default">
               Send a test to {auth.email}
             </PostButton>
+          )}
+        </div>
+      </form>
+    </Section>
+  );
+}
+
+function Webhook({ webhook, urls }: Props) {
+  const form = useForm({ url: "" });
+
+  return (
+    <Section
+      id="chat"
+      title="Slack or Teams alerts"
+      description="Posts to a channel when a site gets clearly slower (any site, for real visitors or in lab tests) and when PerfWatch itself goes down or recovers. Emails still go to the people who turned them on."
+    >
+      <form
+        className="grid gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          form.put(urls.webhook, { preserveScroll: true, onSuccess: () => form.reset() });
+        }}
+      >
+        <p className="text-sm">
+          {webhook ? (
+            <>
+              <strong>Posting to {webhook.kind}</strong> at <Code>{webhook.masked}</Code>.
+            </>
+          ) : (
+            <>
+              <strong>Not set up</strong>, so alerts go by email only.
+            </>
+          )}
+        </p>
+        <Field
+          label={webhook ? "Replace with a new webhook address" : "Webhook address"}
+          htmlFor="w-url"
+          error={form.errors.url}
+          hint={
+            <>
+              Slack: create an app with an incoming webhook for the channel (api.slack.com/apps → Incoming Webhooks). Teams: in the channel, ⋯ → Workflows →
+              “Post to a channel when a webhook request is received”, then copy the URL it gives. Discord’s channel webhooks work too. PerfWatch posts a
+              hello when you save, to check it.
+            </>
+          }
+        >
+          <Input
+            id="w-url"
+            type="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://hooks.slack.com/services/…"
+            value={form.data.url}
+            onChange={(e) => form.setData("url", e.target.value)}
+          />
+        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" disabled={form.processing || form.data.url.trim() === ""}>
+            {form.processing ? "Checking…" : "Save"}
+          </Button>
+          {webhook && (
+            <>
+              <PostButton url={urls.webhookTest} size="default">
+                Send a test message
+              </PostButton>
+              <ConfirmAction url={urls.webhook} method="put" data={{ remove: 1 }} title="Remove the webhook?" description="Alerts stop going to the channel. Emails carry on." size="default">
+                Remove
+              </ConfirmAction>
+            </>
           )}
         </div>
       </form>

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Setting;
 use App\Models\Site;
+use App\Support\AlertWebhook;
 use App\Support\Backup;
 use App\Support\Crux;
 use App\Support\MailSettings;
@@ -26,6 +27,7 @@ class SettingsController extends Controller
         $mail = MailSettings::all();
         $last = Backup::last();
         $local = Backup::local();
+        $hook = AlertWebhook::url();
 
         return Inertia::render('Settings', [
             'cruxSource' => Crux::globalSource(),
@@ -43,6 +45,8 @@ class SettingsController extends Controller
             'backupLocal' => ['count' => count($local), 'size' => array_sum(array_column($local, 'size'))],
             'backupRequested' => Backup::isRequested(),
             'mail' => array_diff_key($mail, ['password' => 1]) + ['hasPassword' => ($mail['password'] ?? '') !== ''],
+            // The URL is a secret: anyone with it can post to the channel.
+            'webhook' => $hook ? ['kind' => AlertWebhook::label(AlertWebhook::kind($hook)), 'masked' => AlertWebhook::mask($hook)] : null,
             'mailEnv' => ! MailSettings::saved() && ! in_array(config('mail.default'), ['log', 'array', null], true),
             'urls' => [
                 'crux' => route('settings.update', [], false),
@@ -51,6 +55,8 @@ class SettingsController extends Controller
                 'backupRun' => route('settings.backup.run', [], false),
                 'mail' => route('settings.mail', [], false),
                 'mailTest' => route('settings.mail.test', [], false),
+                'webhook' => route('settings.webhook', [], false),
+                'webhookTest' => route('settings.webhook.test', [], false),
             ],
         ]);
     }
@@ -190,5 +196,33 @@ class SettingsController extends Controller
         }
 
         return back()->with('status', 'Test email sent to '.$request->user()->email.'. Check the inbox (and spam).');
+    }
+
+    public function updateWebhook(Request $request)
+    {
+        if ($request->boolean('remove')) {
+            AlertWebhook::save(null);
+
+            return back()->with('status', 'Webhook removed. Alerts go by email only.');
+        }
+        $data = $request->validate(['url' => ['required', 'url:https', 'max:1000']], ['url.url' => 'Paste the whole https:// webhook address.']);
+
+        // Post a hello first, so a wrong URL is caught now rather than when something breaks.
+        $kind = AlertWebhook::kind($data['url']);
+        if ($error = AlertWebhook::send('PerfWatch is connected', 'Alerts about slower sites and outages will be posted here. '.url('/'), $data['url'])) {
+            throw ValidationException::withMessages(['url' => "Couldn't post to that address: $error"]);
+        }
+        AlertWebhook::save($data['url']);
+
+        return back()->with('status', 'Saved, and a test message was posted to '.AlertWebhook::label($kind).'.');
+    }
+
+    public function testWebhook()
+    {
+        if ($error = AlertWebhook::send('PerfWatch test message', 'If you can read this, alerts reach this channel. '.url('/'))) {
+            return back()->withErrors(['webhook' => "Posting failed: $error"]);
+        }
+
+        return back()->with('status', 'Test message posted.');
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\AlertWebhook;
 use App\Support\SystemStatus;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Cache;
@@ -79,24 +80,26 @@ class HealthAlert extends Command
             ."\n\nThe status page shows the details and has buttons for the usual fixes:\n".url('/status')]];
     }
 
+    /** Email the admins and post to the chat webhook, whichever are set up. True if either got through. */
     private function send(string $subject, string $body): bool
     {
-        if (! SystemStatus::mailReady()) {
-            return false;
-        }
+        $sent = false;
         $to = User::where('role', 'admin')->pluck('email')->all();
-        if (! $to) {
-            return false;
+        if ($to && SystemStatus::mailReady()) {
+            try {
+                Mail::raw($body, fn ($m) => $m->to($to)->subject($subject));
+                $this->info("Emailed: $subject");
+                $sent = true;
+            } catch (Throwable $e) {
+                $this->error('Alert email failed: '.$e->getMessage());
+            }
         }
-        try {
-            Mail::raw($body, fn ($m) => $m->to($to)->subject($subject));
-        } catch (Throwable $e) {
-            $this->error('Alert email failed: '.$e->getMessage());
-
-            return false;
+        if (AlertWebhook::url()) {
+            $error = AlertWebhook::send($subject, $body);
+            $error ? $this->error("Webhook failed: $error") : $this->info("Posted to the webhook: $subject");
+            $sent = $sent || $error === null;
         }
-        $this->info("Sent: $subject");
 
-        return true;
+        return $sent;
     }
 }

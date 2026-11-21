@@ -51,7 +51,7 @@ export default function Status({ status, urls }: Props) {
     <PlainShell
       section="status"
       title="System status"
-      intro="Whether PerfWatch is still collecting data, with buttons for the usual fixes. Admins get an email when something here goes down, and again when it recovers."
+      intro="Whether PerfWatch is still collecting data, with buttons for the usual fixes. Admins get an email (and the Slack or Teams channel a message, if one is set up) when something here goes down, and again when it recovers."
     >
       <ErrorBox errors={[errors.status, errors.mail]} />
 

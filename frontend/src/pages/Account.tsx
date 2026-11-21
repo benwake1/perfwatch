@@ -8,12 +8,13 @@ import { Input } from "@/components/ui/input";
 import type { SharedProps } from "@/lib/types";
 
 type Props = {
-  user: { name: string; email: string; role: string; digest: boolean; alerts: boolean };
+  user: { name: string; email: string; role: string; digest: boolean; alerts: boolean; alertSites: number[] | null };
+  sites: { id: number; name: string }[];
   mailReady: boolean;
   urls: { digest: string; alerts: string; preview: string; password: string };
 };
 
-export default function Account({ user, mailReady, urls }: Props) {
+export default function Account({ user, sites, mailReady, urls }: Props) {
   const { auth, nav } = usePage<SharedProps>().props;
   const pw = useForm({ current_password: "", password: "", password_confirmation: "" });
 
@@ -55,10 +56,11 @@ export default function Account({ user, mailReady, urls }: Props) {
             id="alerts"
             checked={user.alerts}
             onChange={(v) => router.put(urls.alerts, { alerts: v ? 1 : 0 }, { preserveScroll: true })}
-            hint="Checked every hour: the last 24 hours against the 7 days before, for every site. Only clear changes count: at least 20% worse, enough page views, and no longer rated good. Each one is emailed once, with the release that went out in that time if there was one."
+            hint="Checked every hour. Real visitors: the last 24 hours against the 7 days before. Lab tests: the last 3 runs of each page against the ones before. Only clear changes count (for example at least 20% worse, with enough data, and no longer rated good), and each one is emailed once."
           >
-            Email me when a site’s LCP, INP or CLS gets clearly worse
+            Email me when a site gets clearly slower, for real visitors or in lab tests
           </CheckField>
+          {user.alerts && sites.length > 1 && <AlertSites sites={sites} picked={user.alertSites} url={urls.alerts} />}
         </div>
       </Section>
 
@@ -95,5 +97,32 @@ export default function Account({ user, mailReady, urls }: Props) {
         </form>
       </Section>
     </PlainShell>
+  );
+}
+
+/** Which sites the alert emails cover: every site (the default, including new ones) or a chosen few. */
+function AlertSites({ sites, picked, url }: { sites: Props["sites"]; picked: number[] | null; url: string }) {
+  const put = (next: number[] | null) => router.put(url, { sites: next }, { preserveScroll: true });
+  return (
+    <fieldset className="ml-6 grid gap-2 rounded-lg border p-3">
+      <legend className="px-1 text-xs font-medium text-muted-foreground">Sites to alert me about</legend>
+      <CheckField id="alert-all" checked={picked === null} onChange={(v) => put(v ? null : sites.map((s) => s.id))}>
+        All sites, including ones added later
+      </CheckField>
+      {picked !== null && (
+        <div className="grid gap-2 pl-6 sm:grid-cols-2">
+          {sites.map((s) => (
+            <CheckField
+              key={s.id}
+              id={`alert-site-${s.id}`}
+              checked={picked.includes(s.id)}
+              onChange={(v) => put(v ? [...picked, s.id] : picked.filter((id) => id !== s.id))}
+            >
+              {s.name}
+            </CheckField>
+          ))}
+        </div>
+      )}
+    </fieldset>
   );
 }

@@ -10,24 +10,33 @@ use App\Models\Site;
  * the 7 days before. A week of baseline evens out weekday/weekend swings, and
  * a few rules keep it from crying wolf: enough page views on both sides, a
  * real change (relative and absolute), and a result that's no longer good.
+ * The numbers live in config/perf.php under 'alerts'.
+ *
+ * A change that broke the "worse by" line but failed another rule is a near
+ * miss: no email, but the status page lists it, so the rules can be tuned.
  */
 class Regressions
 {
     public const METRICS = ['lcp', 'inp', 'cls'];
 
-    /** Page views each side needs for that metric. INP needs an interaction, so it has fewer. */
-    public const MIN_RECENT = 100;
+    public static function rule(string $key)
+    {
+        return config("perf.alerts.$key");
+    }
 
-    public const MIN_BASELINE = 300;
-
-    /** Worse by at least this share of the baseline... */
-    public const MIN_CHANGE = 0.2;
-
-    /** ...and at least this much, so tiny numbers don't alert (0.01 to 0.02 CLS is +100%). */
-    public const MIN_ABSOLUTE = ['lcp' => 250, 'inp' => 40, 'cls' => 0.03];
-
-    /** @return list<array{metric: string, before: float, after: float, change: float, rating: string, release: ?array}> */
+    /** Clear regressions only, each with the release that may have caused it. */
     public static function detect(Site $site, ClickHouse $ch, ?int $now = null): array
+    {
+        return array_values(array_filter(self::assess($site, $ch, $now), fn ($a) => $a['status'] === 'alert'));
+    }
+
+    /**
+     * Every metric's verdict: 'alert', 'near' (worse, but a rule held it back,
+     * with 'why') or 'ok'.
+     *
+     * @return list<array{metric: string, status: string, before: ?float, after: ?float, change: ?float, rating: string, why: ?string, release?: ?array}>
+     */
+    public static function assess(Site $site, ClickHouse $ch, ?int $now = null): array
     {
         $now ??= time();
         $recent = self::summary($site, $ch, $now - 86400, $now);
@@ -35,30 +44,56 @@ class Regressions
 
         $out = [];
         foreach (self::METRICS as $m) {
-            $r = self::judge($m, $recent[$m] ?? null, (int) ($recent[$m.'_n'] ?? 0), $baseline[$m] ?? null, (int) ($baseline[$m.'_n'] ?? 0));
-            if ($r) {
-                $out[] = $r + ['release' => self::release($site, $now)];
+            $a = self::verdict($m, $recent[$m] ?? null, (int) ($recent[$m.'_n'] ?? 0), $baseline[$m] ?? null, (int) ($baseline[$m.'_n'] ?? 0));
+            if ($a['status'] === 'alert') {
+                $a['release'] = self::release($site, $now);
             }
+            $out[] = $a;
         }
 
         return $out;
     }
 
-    /** The rule on its own, so it can be tested without data. */
+    /** The rule on its own, so it can be tested without data. Null unless it's an alert. */
     public static function judge(string $m, $after, int $afterN, $before, int $beforeN): ?array
     {
-        if ($after === null || $before === null || $afterN < self::MIN_RECENT || $beforeN < self::MIN_BASELINE || (float) $before <= 0) {
-            return null;
+        $v = self::verdict($m, $after, $afterN, $before, $beforeN);
+
+        return $v['status'] === 'alert' ? array_diff_key($v, ['status' => 1, 'why' => 1]) : null;
+    }
+
+    public static function verdict(string $m, $after, int $afterN, $before, int $beforeN): array
+    {
+        $out = ['metric' => $m, 'status' => 'ok', 'before' => null, 'after' => null, 'change' => null, 'rating' => 'none', 'why' => null];
+        if ($after === null || $before === null || (float) $before <= 0) {
+            return $out;
         }
         $after = (float) $after;
         $before = (float) $before;
         $change = $after / $before - 1;
-        $rating = Fmt::rating($m, $after);
-        if ($change < self::MIN_CHANGE || $after - $before < self::MIN_ABSOLUTE[$m] || $rating === 'good') {
-            return null;
+        $out = ['before' => $before, 'after' => $after, 'change' => $change, 'rating' => Fmt::rating($m, $after)] + $out;
+        if ($change < self::rule('near_change')) {
+            return $out;
         }
 
-        return ['metric' => $m, 'before' => $before, 'after' => $after, 'change' => $change, 'rating' => $rating];
+        $minChange = self::rule('min_change');
+        $minAbs = self::rule("min_absolute.$m");
+        $why = match (true) {
+            $afterN < self::rule('min_views_recent') => "only $afterN page views in the last day (needs ".self::rule('min_views_recent').')',
+            $beforeN < self::rule('min_views_baseline') => "only $beforeN page views in the week before (needs ".self::rule('min_views_baseline').')',
+            $change < $minChange => round($change * 100).'% worse (alerts at '.round($minChange * 100).'%)',
+            $after - $before < $minAbs => 'only '.self::amount($m, $after - $before).' worse (alerts at '.self::amount($m, $minAbs).')',
+            $out['rating'] === 'good' => 'still good',
+            default => null,
+        };
+
+        return ['status' => $why === null ? 'alert' : 'near', 'why' => $why] + $out;
+    }
+
+    /** A difference in a metric's own units: "120 ms", "0.02". */
+    public static function amount(string $m, float $d): string
+    {
+        return $m === 'cls' ? number_format($d, 2) : number_format($d).' ms';
     }
 
     private static function summary(Site $site, ClickHouse $ch, int $from, int $to): array
