@@ -13,7 +13,23 @@
         if (abs($c) < 2) return '<span class="chg flat">±'.number_format(abs($c), 0).'%'.$vs.'</span>';
         return '<span class="chg '.($better ? 'up' : 'down').'">'.($c < 0 ? '▼ ' : '▲ ').number_format(abs($c), 0).'%'.$vs.'</span>';
     };
-    $labPages = array_chunk($r['lab'], 2);
+    // Pack lab cards onto pages by estimated height (mm), so budgets or a long legend never push one into the footer.
+    $labHeight = function ($l) {
+        $content = 42 + ($l['types'] ? 14 : 0) + ($l['frames'] ? 27 : 0) + ($l['budgets'] ? 3 + 5.5 * (int) ceil(count($l['budgets']) / 3) : 0);
+        $shot = $l['screenshot'] ? ($l['device'] === 'desktop' ? 30 : 86) : 20;
+        return max($content, $shot) + 9 + 4;
+    };
+    $labPages = [];
+    $room = 0;
+    foreach ($r['lab'] as $l) {
+        $h = $labHeight($l);
+        if (! $labPages || $h > $room || count(end($labPages)) >= 2) {
+            $labPages[] = [];
+            $room = count($labPages) === 1 ? 205 : 242; // free height under the heading (first page) or page header
+        }
+        $labPages[array_key_last($labPages)][] = $l;
+        $room -= $h;
+    }
     $hasRum = ($r['summary']['views'] ?? 0) > 0;
     $sections = ['cover', 'summary'];
     if ($hasRum) { $sections[] = 'trends'; $sections[] = 'pages'; }
@@ -120,13 +136,14 @@ th.r, td.r { text-align: right; }
 .noshot { height: 86mm; border-radius: 3mm; background: var(--soft); display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 8pt; text-align: center; padding: 4mm; }
 .labtop { display: flex; justify-content: space-between; align-items: flex-start; gap: 4mm; }
 .labstats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2.5mm; margin: 4mm 0; }
-.labstats div { background: var(--soft); border-radius: 2mm; padding: 2.5mm; }
+.labstats > div { background: var(--soft); border-radius: 2mm; padding: 2.5mm 3mm; min-width: 0; }
 .labstats .k { font-size: 7pt; color: var(--muted); font-weight: 600; }
-.labstats .v { font-size: 12pt; font-weight: 700; }
+.labstats .v { font-size: 12pt; font-weight: 700; white-space: nowrap; margin-top: .5mm; }
 .film { display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.5mm; margin-top: 2mm; }
 .film div { text-align: center; font-size: 6.5pt; color: var(--muted); }
 .film img { width: 100%; height: 17mm; object-fit: cover; object-position: top; border-radius: 1mm; border: 0.5pt solid var(--line); display: block; margin-bottom: .8mm; }
-.chips { display: flex; flex-wrap: wrap; gap: 1.5mm; margin-top: 3mm; }
+.chips { display: flex; flex-wrap: wrap; gap: 1.2mm; margin-top: 3mm; }
+.chips .pill { font-size: 6.5pt; padding: .4mm 1.8mm; }
 .wlegend { display: flex; flex-wrap: wrap; gap: 1.5mm 3mm; font-size: 6.8pt; color: var(--muted); margin-top: 1.5mm; }
 .wlegend span { display: inline-flex; align-items: center; gap: 1mm; }
 .wlegend i { width: 2mm; height: 2mm; border-radius: .5mm; display: inline-block; }
