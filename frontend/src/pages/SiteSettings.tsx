@@ -204,11 +204,12 @@ export default function SiteSettings(props: Create | Edit) {
         </div>
       </Section>
       <SettingsForm {...p} action={p.urls.update} />
+      {/* Straight after the form, whose last field is the uptime check it's built from. */}
+      <StatusPage {...p} />
       <Templates {...p} />
       <Targets {...p} />
       <Budgets {...p} />
       <Sharing {...p} />
-      <StatusPage {...p} />
       <ReportEmails {...p} />
       <AlertWebhookSection {...p} />
       <Section
