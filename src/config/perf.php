@@ -59,6 +59,11 @@ return [
         'ttfb' => [800, 1800],
     ],
 
+    // The alert webhook may only go to public addresses, so a URL can't reach
+    // the database or other services on the server's network. Turn on for a
+    // chat server on your own network.
+    'webhook_allow_private' => (bool) env('WEBHOOK_ALLOW_PRIVATE', false),
+
     // When an alert goes out (Account → regression alerts, and the Slack/Teams
     // webhook in Settings). Change these in .env if alerts come too often or too late.
     'alerts' => [

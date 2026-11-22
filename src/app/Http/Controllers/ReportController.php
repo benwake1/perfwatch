@@ -5,10 +5,11 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\SiteShell;
 use App\Models\Site;
 use App\Support\Report;
+use App\Support\ReportMail;
+use App\Support\SystemStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Str;
 use Inertia\Inertia;
 
 /**
@@ -19,7 +20,7 @@ class ReportController extends Controller
 {
     use SiteShell;
 
-    public const PDF_QUEUE = 'perf:pdf_jobs';
+    public const PDF_QUEUE = ReportMail::PDF_QUEUE;
 
     public const PDF_TTL = 600;
 
@@ -39,7 +40,7 @@ class ReportController extends Controller
 
     private function filename(Site $site, string $month): string
     {
-        return Str::slug($site->name).'-performance-'.$month.'.pdf';
+        return ReportMail::filename($site, $month);
     }
 
     public function show(Request $request, Site $site)
@@ -94,16 +95,52 @@ class ReportController extends Controller
         return back()->with('status', 'Report branding saved.');
     }
 
+    /** Who gets the monthly report by email: one address per line (or comma separated), up to 10. Empty turns it off. */
+    public function updateSchedule(Request $request, Site $site)
+    {
+        $list = array_values(array_unique(array_filter(array_map('trim', preg_split('/[\s,;]+/', (string) $request->input('recipients', '')) ?: []))));
+        $request->merge(['list' => $list]);
+        $request->validate(['list' => ['array', 'max:'.ReportMail::MAX_RECIPIENTS], 'list.*' => ['email:filter', 'max:200']], [
+            'list.max' => 'Up to '.ReportMail::MAX_RECIPIENTS.' addresses.',
+            'list.*.email' => '“:input” isn’t an email address.',
+        ]);
+        $first = ! $site->report_recipients && $list;
+        $site->forceFill([
+            'report_recipients' => $list ?: null,
+            // Starting now: the first email is next month's, for this month, not a report from before it was set up.
+            'report_sent_month' => $first ? ReportMail::lastMonth(now()) : $site->report_sent_month,
+        ])->save();
+
+        return back()->with('status', $list
+            ? 'The monthly report will be emailed to '.count($list).' '.(count($list) === 1 ? 'address' : 'addresses').' on the 1st of each month.'
+            : 'Monthly report emails turned off.');
+    }
+
+    /** Email last month's report to the list now, to check it arrives. */
+    public function sendNow(Site $site)
+    {
+        if (! $site->report_recipients) {
+            return back()->withErrors(['recipients' => 'Add at least one address first.']);
+        }
+        if (! SystemStatus::mailReady()) {
+            return back()->withErrors(['recipients' => 'Email isn’t set up yet (Settings → Email).']);
+        }
+        if (ReportMail::pending($site)) {
+            return back()->with('status', 'A report is already being prepared. It’ll arrive in a few minutes.');
+        }
+        ReportMail::start($site, ReportMail::lastMonth(now()));
+
+        return back()->with('status', 'Preparing last month’s report. It’ll be emailed within about 5 minutes.');
+    }
+
     /** Queue a PDF; the page polls pdf() until the worker has printed it. */
     public function requestPdf(Request $request, Site $site)
     {
         $month = $this->month($request, $site);
-        $id = (string) Str::uuid();
-        $key = "perf:pdf:$id";
-        Redis::setex("$key:meta", self::PDF_TTL, json_encode([
+        $id = ReportMail::queuePdf($site, $month);
+        Redis::setex("perf:pdf:$id:meta", self::PDF_TTL, json_encode([
             'site' => $site->id, 'user' => $request->user()->id, 'filename' => $this->filename($site, $month),
         ]));
-        Redis::rpush(self::PDF_QUEUE, json_encode(['id' => $id, 'path' => $this->renderPath($site, $month, 10)], JSON_UNESCAPED_SLASHES));
 
         return response()->json(['id' => $id, 'url' => route('report.pdf.get', [$site, $id], false)], 202);
     }

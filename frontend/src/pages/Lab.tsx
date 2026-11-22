@@ -82,6 +82,7 @@ type Props = ShellProps & {
   labDeploys: Marker[];
   interval: string;
   psiEnabled: boolean;
+  labPicks: Record<string, { type: string; views: number }>;
   runUrl: string | null;
 };
 
@@ -164,6 +165,7 @@ export default function Lab(props: Props) {
             weights={props.weights[`${r.url}|${r.device}`] ?? []}
             deploys={props.labDeploys}
             thresholds={props.thresholds}
+            pick={props.labPicks[String(r.url)]}
           />
         ))
       )}
@@ -198,12 +200,14 @@ function LabCard({
   weights,
   deploys,
   thresholds,
+  pick,
 }: {
   r: LabRow;
   history: Score[];
   weights: Weight[];
   deploys: Marker[];
   thresholds: Thresholds;
+  pick?: { type: string; views: number };
 }) {
   const p = r.psi;
   const labOk = num(r.runs_total) > 0 && !r.error;
@@ -267,6 +271,14 @@ function LabCard({
             {r.path}
           </a>
           <Tag>{r.device}</Tag>
+          {pick && (
+            <span
+              className="rounded-md border border-dashed px-1.5 py-0.5 text-xs font-normal text-muted-foreground"
+              title={`The busiest ${pick.type} page last week (${int(pick.views)} page views). Chosen automatically; change this in Site settings.`}
+            >
+              Picked from traffic: {pick.type}
+            </span>
+          )}
           {r.debugUrl && (
             <AppLink
               href={String(r.debugUrl)}

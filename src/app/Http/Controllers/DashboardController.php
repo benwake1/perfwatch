@@ -156,6 +156,11 @@ class DashboardController extends Controller
             'since' => $site->uptime_changed_at?->toIso8601String(),
             'lastCheck' => $site->uptime_checked_at?->diffForHumans(),
             'lastError' => $site->uptime_error,
+            'cert' => $site->cert_expires_at ? [
+                'expires' => $site->cert_expires_at->utc()->format('j M Y'),
+                'days' => \App\Support\Certificate::daysLeft($site->cert_expires_at, now()),
+                'issuer' => $site->cert_issuer,
+            ] : null,
             'window' => $window,
             'windows' => collect(Uptime::WINDOWS)->map(fn ($w) => $w[2]),
             'report' => $report,
@@ -216,6 +221,10 @@ class DashboardController extends Controller
                 ->map(fn ($d) => ['t' => $d->deployed_at->utc()->format('Y-m-d H:i'), 'release' => $d->release, 'kind' => $d->kind]),
             'interval' => $mins >= 60 ? ($mins / 60).' hours' : $mins.' minutes',
             'psiEnabled' => (bool) $site->psi_enabled,
+            // Pages added from real traffic (Site settings), by URL, so the cards can say why they're there.
+            'labPicks' => (object) collect((int) $site->lab_auto > 0 ? ($site->lab_auto_urls ?? []) : [])
+                ->filter(fn ($p) => isset($p['url'], $p['type']) && ! in_array($p['url'], $site->lab_urls ?? [], true))
+                ->mapWithKeys(fn ($p) => [$p['url'] => ['type' => $p['type'], 'views' => (int) ($p['views'] ?? 0)]])->all(),
             'runUrl' => auth()->check() ? route('site.lab.run', $site, false) : null,
         ]);
     }

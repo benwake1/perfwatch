@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Setting;
+use Closure;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
@@ -14,6 +15,9 @@ use Throwable;
 class AlertWebhook
 {
     public const SETTING = 'alert_webhook';
+
+    /** Tests swap DNS for this: fn (string $host) => ['203.0.113.5', ...]. */
+    public static ?Closure $resolver = null;
 
     public static function url(): ?string
     {
@@ -75,6 +79,48 @@ class AlertWebhook
         };
     }
 
+    /** The host's addresses: A and AAAA records, or the host itself when it's an IP. */
+    public static function resolve(string $host): array
+    {
+        $host = trim($host, '[]');
+        if (filter_var($host, FILTER_VALIDATE_IP)) {
+            return [$host];
+        }
+        if (self::$resolver) {
+            return (self::$resolver)($host);
+        }
+        $ips = [];
+        foreach (@dns_get_record($host, DNS_A | DNS_AAAA) ?: [] as $r) {
+            $ips[] = $r['ip'] ?? $r['ipv6'] ?? null;
+        }
+
+        return array_values(array_filter($ips));
+    }
+
+    /**
+     * Where to connect: one public address of the URL's host, or why not.
+     * The webhook is posted from inside the server's network, so an address
+     * on it (the database, Redis, a cloud metadata service) is refused unless
+     * WEBHOOK_ALLOW_PRIVATE is on. Returns [ip, null] or [null, reason].
+     */
+    public static function target(string $url): array
+    {
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        $ips = $host === '' ? [] : self::resolve($host);
+        if (! $ips) {
+            return [null, "Couldn't find the address of ".($host ?: 'that URL').'.'];
+        }
+        if (! config('perf.webhook_allow_private')) {
+            foreach ($ips as $ip) {
+                if (! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
+                    return [null, "$host is on a private network ($ip). Webhooks can only go to public addresses (set WEBHOOK_ALLOW_PRIVATE=true to allow it)."];
+                }
+            }
+        }
+
+        return [$ips[0], null];
+    }
+
     /** Post to the saved URL (or $url). Returns null on success, else why it failed. */
     public static function send(string $title, string $text, ?string $url = null): ?string
     {
@@ -82,8 +128,17 @@ class AlertWebhook
         if (! $url) {
             return 'No webhook is set up.';
         }
+        [$ip, $error] = self::target($url);
+        if ($error) {
+            return $error;
+        }
+        // Connect to the address just checked, so a second DNS answer can't point it somewhere else.
+        $host = trim((string) parse_url($url, PHP_URL_HOST), '[]');
+        $port = parse_url($url, PHP_URL_PORT) ?: (str_starts_with(strtolower($url), 'http://') ? 80 : 443);
+        $pin = $host.':'.$port.':'.(str_contains($ip, ':') ? "[$ip]" : $ip);
         try {
             $res = Http::timeout(10)->connectTimeout(5)->withoutRedirecting()->asJson()
+                ->withOptions(['curl' => [CURLOPT_RESOLVE => [$pin]]])
                 ->post($url, self::payload(self::kind($url), $title, $text));
         } catch (Throwable $e) {
             return mb_substr($e->getMessage(), 0, 200);

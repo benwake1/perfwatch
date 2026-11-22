@@ -10,6 +10,8 @@ use App\Support\LabBudgets;
 use App\Support\Exclude;
 use App\Support\Metrics;
 use App\Support\Psi;
+use App\Support\ReportMail;
+use App\Support\SystemStatus;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
@@ -112,6 +114,16 @@ YAML;
                 'target' => route('target.store', $site, false),
                 'budget' => route('budget.store', $site, false),
                 'share' => route('share.store', $site, false),
+                'reportSchedule' => route('report.schedule', $site, false),
+                'reportSend' => route('report.send', $site, false),
+            ],
+            'reportMail' => [
+                'recipients' => implode("\n", $site->report_recipients ?? []),
+                'lastSent' => $site->report_sent_month && $site->report_recipients
+                    ? \Illuminate\Support\Carbon::createFromFormat('!Y-m', $site->report_sent_month)->format('F Y') : null,
+                'pending' => ReportMail::pending($site)['month'] ?? null,
+                'error' => ReportMail::lastError($site),
+                'mailReady' => SystemStatus::mailReady(),
             ],
         ]);
     }

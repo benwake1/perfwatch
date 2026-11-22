@@ -101,4 +101,15 @@ class SiteAccessTest extends TestCase
         $this->get(route('users'))->assertInertia(fn (Assert $p) => $p->has('sites', 2)
             ->where('users.1.allSites', false)->where('users.1.siteIds', [$acme->id])->etc());
     }
+
+    public function test_alert_sites_can_only_be_sites_you_can_see(): void
+    {
+        [$acme, $other] = $this->sites();
+        $client = $this->client($acme);
+
+        $this->actingAs($client)->put(route('account.alerts'), ['sites' => [$acme->id, $other->id]])->assertSessionHasErrors('sites.1');
+        $this->assertNull($client->fresh()->alert_sites);
+        $this->put(route('account.alerts'), ['sites' => [$acme->id]])->assertSessionHasNoErrors();
+        $this->assertSame([$acme->id], $client->fresh()->alert_sites);
+    }
 }

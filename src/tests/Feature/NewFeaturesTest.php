@@ -168,4 +168,17 @@ class NewFeaturesTest extends TestCase
             'lab_urls' => 'https://shop.example/', 'lab_auto' => 5])->assertSessionHasNoErrors();
         $this->get(route('site.settings', $site))->assertInertia(fn (Assert $p) => $p->where('labPicks.0.url', 'https://shop.example/p/red-shoe')->etc());
     }
+
+    public function test_the_lab_page_says_which_pages_were_picked_from_traffic(): void
+    {
+        $site = $this->shop(['lab_auto' => 3, 'lab_urls' => ['https://shop.example/'], 'lab_auto_urls' => [
+            ['type' => 'Product page', 'url' => 'https://shop.example/p/kettle', 'views' => 4210],
+            ['type' => 'Home', 'url' => 'https://shop.example/', 'views' => 9000],
+        ]]);
+        $this->actingAs($this->admin())->get(route('site.lab', $site))->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->where('labPicks', ['https://shop.example/p/kettle' => ['type' => 'Product page', 'views' => 4210]])->etc());
+
+        $site->update(['lab_auto' => 0]);
+        $this->get(route('site.lab', $site))->assertInertia(fn (Assert $p) => $p->where('labPicks', [])->etc());
+    }
 }

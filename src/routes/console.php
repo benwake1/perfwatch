@@ -42,3 +42,6 @@ Schedule::command('perf:lab-pages')->dailyAt('02:53')->withoutOverlapping()->run
 
 // Uptime checks: every minute, each site on its own interval.
 Schedule::command('perf:uptime')->everyMinute()->withoutOverlapping(2)->runInBackground();
+
+// The monthly client report by email: queued on the 1st from 07:00 UTC, sent once printed.
+Schedule::command('perf:send-reports')->everyFiveMinutes()->withoutOverlapping(10);

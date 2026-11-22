@@ -110,6 +110,15 @@ type Edit = Common &
       target: string;
       budget: string;
       share: string;
+      reportSchedule: string;
+      reportSend: string;
+    };
+    reportMail: {
+      recipients: string;
+      lastSent: string | null;
+      pending: string | null;
+      error: string | null;
+      mailReady: boolean;
     };
   };
 
@@ -181,6 +190,7 @@ export default function SiteSettings(props: Create | Edit) {
       <Targets {...p} />
       <Budgets {...p} />
       <Sharing {...p} />
+      <ReportEmails {...p} />
       <Section
         title="Remove site"
         description="Stops collecting and removes the site from the dashboard. The snippet on the site will be ignored."
@@ -987,6 +997,81 @@ function Budgets({ budgets, budgetMetrics, labPaths, urls }: Edit) {
       </div>
     </Section>
   );
+}
+
+function ReportEmails({ reportMail, urls }: Edit) {
+  const form = useForm({ recipients: reportMail.recipients });
+  const send = useForm({});
+  const on = reportMail.recipients.trim() !== "";
+  return (
+    <Section
+      id="report-email"
+      title="Monthly report by email"
+      description="On the 1st of each month, last month's client report is emailed as a PDF to these addresses, each separately. Leave empty to turn it off."
+    >
+      <div className="grid gap-4">
+        {!reportMail.mailReady && (
+          <Hint>
+            Email isn't set up yet, so nothing will be sent. Set it up under
+            Settings, Email.
+          </Hint>
+        )}
+        <ErrorBox errors={[reportMail.error ?? undefined]} />
+        <form
+          className="grid gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.put(urls.reportSchedule, { preserveScroll: true });
+          }}
+        >
+          <Field
+            label="Send to"
+            htmlFor="rm-recipients"
+            error={form.errors.recipients ?? firstError(form.errors)}
+          >
+            <Textarea
+              id="rm-recipients"
+              rows={3}
+              placeholder={"marketing@client.example\nowner@client.example"}
+              value={form.data.recipients}
+              onChange={(e) => form.setData("recipients", e.target.value)}
+            />
+          </Field>
+          <Hint>
+            One address per line, up to 10.
+            {on &&
+              (reportMail.pending
+                ? ` The ${reportMail.pending} report is being prepared now.`
+                : reportMail.lastSent
+                  ? ` Last sent: the ${reportMail.lastSent} report.`
+                  : "")}
+          </Hint>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" disabled={form.processing}>
+              Save
+            </Button>
+            {on && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={send.processing || !reportMail.mailReady}
+                onClick={() =>
+                  send.post(urls.reportSend, { preserveScroll: true })
+                }
+              >
+                Send last month's report now
+              </Button>
+            )}
+          </div>
+          <ErrorBox errors={Object.values(send.errors)} />
+        </form>
+      </div>
+    </Section>
+  );
+}
+
+function firstError(errors: Record<string, string>): string | undefined {
+  return Object.values(errors)[0];
 }
 
 function Sharing({ shares, shareUrl, urls }: Edit) {

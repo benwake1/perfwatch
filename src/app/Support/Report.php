@@ -99,6 +99,17 @@ class Report
         }
 
         $assess = self::assessment($devices['mobile']['now']['views'] ?? 0 ? $devices['mobile']['now'] : $summary);
+        try {
+            $uptime = Uptime::period($site, $from, $to, $ch);
+        } catch (\Throwable) {
+            $uptime = null;
+        }
+        $highlights = self::highlights($metrics, $summary, $previous, $releases, $lab, $assess);
+        if ($uptime) {
+            // Second, after the Core Web Vitals verdict; the card fits six lines.
+            array_splice($highlights, $highlights ? 1 : 0, 0, [self::uptimeHighlight($uptime)]);
+            $highlights = array_slice($highlights, 0, 6);
+        }
         $months = self::months($site, 24);
 
         return [
@@ -126,7 +137,8 @@ class Report
             'checks' => self::checks($site, $from, $to),
             'flows' => self::flows($site, $ch),
             'fixes' => self::fixes($lab),
-            'highlights' => self::highlights($metrics, $summary, $previous, $releases, $lab, $assess),
+            'highlights' => $highlights,
+            'uptime' => $uptime,
             'thresholds' => config('perf.thresholds'),
             'hasPrevious' => ($previous['views'] ?? 0) > 0,
         ];
@@ -306,6 +318,19 @@ class Report
     }
 
     /** Plain-English headline points for the summary page. */
+    /** "Online 99.98% of the time: 2 short outages, 14 minutes in all." */
+    public static function uptimeHighlight(array $u): array
+    {
+        $text = 'The site answered '.Uptime::pct($u['availability']).' of uptime checks';
+        if ($u['outages']) {
+            $text .= ': '.($u['outages'] === 1 ? 'one outage' : "{$u['outages']} outages").', '.Fmt::duration($u['down_seconds']).($u['outages'] === 1 ? '' : ' in all');
+        } else {
+            $text .= ', with no outages';
+        }
+
+        return ['tone' => $u['availability'] >= 99.9 ? 'good' : ($u['availability'] < 99.5 ? 'poor' : 'neutral'), 'text' => $text.'.'];
+    }
+
     public static function highlights(array $metrics, array $now, array $before, array $releases, array $lab, array $assess): array
     {
         $out = [];

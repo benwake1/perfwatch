@@ -4,6 +4,7 @@ import { Check, Link2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { filterQuery, withFilters } from "@/lib/filters";
+import { valueName } from "@/lib/fmt";
 import type { FilterProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -62,7 +63,7 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
                 <SelectItem value={ALL}>{all}</SelectItem>
                 {list.map((v) => (
                   <SelectItem key={v} value={v}>
-                    {v}
+                    {valueName(key, v)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -93,7 +94,7 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
             <Chip label="Time" value={f.label} href={withFilters(path, f, { range: f.range })} remove={`Back to ${f.ranges.find((r) => r.value === f.range)?.label.toLowerCase()}`} />
           )}
           {active.map(([k, v]) => (
-            <Chip key={k} label={f.labels[k] ?? k} value={v} href={withFilters(path, f, { [k]: null })} remove={`Remove ${f.labels[k] ?? k} filter`} />
+            <Chip key={k} label={f.labels[k] ?? k} value={valueName(k, v)} href={withFilters(path, f, { [k]: null })} remove={`Remove ${f.labels[k] ?? k} filter`} />
           ))}
           {active.length > 1 && (
             <Link href={withFilters(path, { ...f, active: {}, window: null })} className="px-1 text-xs text-muted-foreground underline-offset-2 hover:underline" preserveScroll>

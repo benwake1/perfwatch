@@ -79,6 +79,7 @@ export default function MetricPage(props: Props) {
               <SplitTable
                 m={metric}
                 label={s.label}
+                filterKey={s.key}
                 rows={s.rows}
                 sparks={s.sparks}
                 thresholds={thresholds}

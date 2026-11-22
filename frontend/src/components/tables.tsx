@@ -4,7 +4,7 @@ import { AppLink, visit } from "@/components/app-link";
 import { Code, Tag } from "@/components/kit";
 import { RatingBar, RatingPill } from "@/components/rating";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { int, isLow, maybe, num, rating, split, value, views, type Thresholds } from "@/lib/fmt";
+import { int, isLow, maybe, num, rating, split, value, valueName, views, type Thresholds } from "@/lib/fmt";
 import type { Row } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -86,9 +86,12 @@ export function SplitTable({
   sparks,
   thresholds,
   hrefFor,
+  filterKey,
 }: {
   m: string;
   label: string;
+  /** The filter this split is for, so values get readable names. */
+  filterKey?: string | null;
   rows: Row[];
   sparks?: Record<string, (number | null)[]>;
   thresholds: Thresholds;
@@ -116,7 +119,7 @@ export function SplitTable({
             return (
               <LinkRow key={v} href={href}>
                 <TableCell className="max-w-56 truncate font-medium" title={v}>
-                  <RowLink href={href}>{v}</RowLink>
+                  <RowLink href={href}>{valueName(filterKey, v)}</RowLink>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">
                   <Views row={r} />

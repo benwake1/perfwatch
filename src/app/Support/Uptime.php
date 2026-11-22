@@ -146,6 +146,12 @@ class Uptime
             $text = "$url is answering again".($length ? " after about $length" : '').".\n\n$page";
         }
 
+        return [$subject, self::tell($site, $subject, $text)];
+    }
+
+    /** Email the people with alerts on who can see the site, and post to the chat webhook. Returns what was done. */
+    public static function tell(Site $site, string $subject, string $text): array
+    {
         $done = [];
         $to = User::where('alerts', true)->get()
             ->filter(fn (User $u) => $u->canSee($site) && ($u->alert_sites === null || in_array($site->id, $u->alert_sites, true)))
@@ -163,7 +169,7 @@ class Uptime
             $done[] = $error ? "webhook failed: $error" : 'posted to the webhook';
         }
 
-        return [$subject, $done];
+        return $done;
     }
 
     /** Availability, response times and outages for the Uptime page. */
@@ -198,11 +204,44 @@ class Uptime
     }
 
     /**
+     * Availability between two times, for the client report and assistants:
+     * null when there were no checks at all.
+     */
+    public static function period(Site $site, int $from, int $to, ?ClickHouse $ch = null): ?array
+    {
+        $ch ??= ClickHouse::make();
+        $row = $ch->select('SELECT count() AS n, countIf(ok) AS ok, quantileIf(0.5)(ms, ok) AS median FROM uptime_checks
+            WHERE site_id = {site:UInt32} AND checked_at >= {from:DateTime} AND checked_at < {to:DateTime}',
+            ['site' => $site->id, 'from' => gmdate('Y-m-d H:i:s', $from), 'to' => gmdate('Y-m-d H:i:s', $to)])[0] ?? [];
+        if (! (int) ($row['n'] ?? 0)) {
+            return null;
+        }
+        $outages = self::outages($site, $ch, $from, $to);
+
+        return [
+            'availability' => round(100 * (int) $row['ok'] / (int) $row['n'], 3),
+            'checks' => (int) $row['n'],
+            'median_ms' => is_numeric($row['median'] ?? null) && (int) $row['ok'] ? (int) round($row['median']) : null,
+            'outages' => count($outages),
+            'down_seconds' => array_sum(array_column($outages, 'seconds')),
+            'longest' => $outages ? max(array_column($outages, 'seconds')) : 0,
+        ];
+    }
+
+    /** "99.98%": two decimals near 100, one below 99. */
+    public static function pct(float $p): string
+    {
+        return $p >= 100 ? '100%' : ($p >= 99 ? number_format($p, 2) : number_format($p, 1)).'%';
+    }
+
+    /**
      * Runs of failed checks in the last 30 days long enough to alert, newest
      * first: when they started, when the next good check came, and the error.
      */
-    public static function outages(Site $site, ClickHouse $ch): array
+    public static function outages(Site $site, ClickHouse $ch, ?int $from = null, ?int $to = null): array
     {
+        $to ??= time() + 60;
+        $from ??= time() - 30 * 86400;
         $runs = $ch->select('
             SELECT run, min(checked_at) AS start, count() AS n, any(ok) AS ok, argMax(error, checked_at) AS error
             FROM (
@@ -210,10 +249,10 @@ class Uptime
                 FROM (
                     SELECT checked_at, ok, error,
                            if(ok != lagInFrame(ok, 1, ok) OVER (ORDER BY checked_at ROWS BETWEEN 1 PRECEDING AND CURRENT ROW), 1, 0) AS changed
-                    FROM uptime_checks WHERE site_id = {site:UInt32} AND checked_at >= now() - INTERVAL 30 DAY
+                    FROM uptime_checks WHERE site_id = {site:UInt32} AND checked_at >= {from:DateTime} AND checked_at < {to:DateTime}
                 )
             )
-            GROUP BY run ORDER BY run', ['site' => $site->id]);
+            GROUP BY run ORDER BY run', ['site' => $site->id, 'from' => gmdate('Y-m-d H:i:s', $from), 'to' => gmdate('Y-m-d H:i:s', $to)]);
 
         $out = [];
         foreach ($runs as $i => $r) {
@@ -221,7 +260,7 @@ class Uptime
                 continue;
             }
             $end = $runs[$i + 1]['start'] ?? null;
-            $seconds = Carbon::parse($r['start'], 'UTC')->diffInSeconds($end ? Carbon::parse($end, 'UTC') : now());
+            $seconds = Carbon::parse($r['start'], 'UTC')->diffInSeconds($end ? Carbon::parse($end, 'UTC') : Carbon::createFromTimestampUTC(min($to, time())));
             $out[] = ['start' => $r['start'], 'end' => $end, 'seconds' => (int) $seconds, 'checks' => (int) $r['n'], 'error' => (string) $r['error']];
         }
 

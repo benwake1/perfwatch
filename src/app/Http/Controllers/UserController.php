@@ -192,7 +192,9 @@ class UserController extends Controller
         $data = $request->validate([
             'alerts' => ['sometimes', 'boolean'],
             'sites' => ['sometimes', 'nullable', 'array'],
-            'sites.*' => ['integer', 'exists:sites,id'],
+            'sites.*' => ['integer', 'exists:sites,id',
+                // Only sites this person can see; others get the same answer as a missing site.
+                fn ($attr, $value, $fail) => $request->user()->canSee((int) $value) ? null : $fail('The selected site is invalid.')],
         ]);
         $user = $request->user();
         if (array_key_exists('alerts', $data)) {

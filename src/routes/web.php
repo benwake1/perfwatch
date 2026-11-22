@@ -62,6 +62,8 @@ Route::middleware('auth')->group(function () {
         Route::put('/sites/{site}/flows/{flow}', [LabTaskController::class, 'updateFlow'])->name('flow.update');
         Route::delete('/sites/{site}/flows/{flow}', [LabTaskController::class, 'destroyFlow'])->name('flow.destroy');
         Route::post('/settings/report', [ReportController::class, 'updateBrand'])->name('settings.report');
+        Route::put('/sites/{site}/report-mail', [ReportController::class, 'updateSchedule'])->name('report.schedule');
+        Route::post('/sites/{site}/report-mail/send', [ReportController::class, 'sendNow'])->middleware('throttle:3,10')->name('report.send');
         Route::post('/sites/{site}/shares', [ShareController::class, 'store'])->name('share.store');
         Route::delete('/sites/{site}/shares/{link}', [ShareController::class, 'destroy'])->name('share.destroy');
 

@@ -327,6 +327,8 @@ function content(t: Thresholds): Group[] {
             "When an admin turns it on in Site settings, PerfWatch requests one page of the site (the home page unless you pick another path) every 1, 5 or 15 minutes from its own server, following up to five redirects and waiting up to 15 seconds.",
             "A check fails on a timeout, a connection or certificate error, or an error status (400 and above). Two failures in a row mark the site down and send an alert, by email to people with alerts on and to the chat webhook; the first success after that sends a recovery. A single failure is treated as a blip.",
             "The Uptime page shows availability over 24 hours, 7 and 30 days, response time with failed periods striped red, and each outage with its length and error. Response time here is PerfWatch's own request, not what visitors wait for: use Time to First Byte for that.",
+            "For https sites PerfWatch also reads the certificate every 6 hours and shows when it expires. It warns, in the same places as outages, 14 days and 3 days before it expires and again if it does: once each, until it's renewed. That gives time to fix automatic renewal before visitors see a security warning.",
+            "The client report mentions availability for the month when uptime checks ran, and AI assistants can ask about it too.",
           ],
         },
         {
@@ -356,6 +358,7 @@ function content(t: Thresholds): Group[] {
             "Pick a month to see a preview, then download it as a PDF. It covers real-visitor results against the month before, daily trends with releases, the busiest pages and page types, lab tests with screenshots and filmstrips, budgets, CrUX, releases and their verdicts, staging checks, experiments and flows, and the biggest fixes Lighthouse found.",
             "Admins set the agency name, accent colour, logo, contact line and introduction under Branding on the same page. Branding applies to every site’s report.",
             "The PDF is printed by the lab worker’s browser, so it may wait behind a lab test that’s already running, usually for less than a minute.",
+            "To have it sent automatically, an admin adds addresses under Monthly report by email in Site settings. On the 1st of each month, from 07:00 UTC, last month’s PDF is emailed to each address separately. The first one goes out the month after it’s set up; “Send last month’s report now” sends one straight away to check it arrives. A report that can’t be printed is tried three times, then Site settings says what went wrong. It needs email set up in Settings.",
           ],
         },
         {
@@ -375,6 +378,7 @@ function content(t: Thresholds): Group[] {
           body: [
             "From your account page you can turn on a weekly summary email and alerts for the sites you choose. Alerts go out when a site gets clearly slower for real visitors or in lab tests.",
             "Admins can also add a webhook (Slack, Teams, Discord or any URL) in Settings, which gets the same slowdowns plus warnings when PerfWatch itself goes down or recovers. Email needs an SMTP service set up in Settings.",
+            "The webhook must be a public address: PerfWatch refuses one on a private network (such as 10.x, 192.168.x or localhost), so a pasted URL can’t reach services on the server. If your chat server is on your own network, set WEBHOOK_ALLOW_PRIVATE=true in the server’s .env.",
           ],
         },
       ],
@@ -398,7 +402,7 @@ function content(t: Thresholds): Group[] {
                 "Budgets for lab tests, which pages to lab-test, on which devices and how often.",
                 "Competitors to compare in CrUX, and the site’s own CrUX API key if you want its usage billed to a client’s Google project.",
                 "The sample rate for very busy sites, conversions tracking, share links and the deploy token for CI.",
-                "Single-page-app tracking: for storefronts that change page without a full reload (Hyvä checkout, PWA Studio, Next.js), each route change becomes its own page view with navigation type `soft-navigation`. These have no TTFB, and Google CrUX leaves them out of its headline numbers, so filter Navigation to compare like with like. It needs Chrome 151 or later; other browsers report full page loads only. Turning it on also means the first page's CLS and INP stop at the first route change.",
+                "Single-page-app tracking: for storefronts that change page without a full reload (Hyvä checkout, PWA Studio, Next.js), each route change becomes its own page view with navigation type “Single-page navigation”. These have no TTFB, and Google CrUX leaves them out of its headline numbers, so filter Navigation to compare like with like. It needs Chrome 151 or later; other browsers report full page loads only. Turning it on also means the first page's CLS and INP stop at the first route change.",
                 "Uptime checks and pages picked from traffic for lab tests (see Uptime and Lab tests).",
               ],
             },
@@ -427,7 +431,7 @@ function content(t: Thresholds): Group[] {
           title: "Connect an AI assistant (MCP)",
           summary: "Ask Claude about your sites' speed.",
           body: [
-            "PerfWatch can answer an AI assistant's questions over MCP (Model Context Protocol), so you can ask things like “why is checkout slow on mobile?” or “did yesterday's release make anything worse?”. The assistant sees the same numbers as the dashboard, with links back to it.",
+            "PerfWatch can answer an AI assistant's questions over MCP (Model Context Protocol), so you can ask things like “why is checkout slow on mobile?” or “did yesterday's release make anything worse?”. The assistant sees the same numbers as the dashboard (real visitors, lab tests, CrUX, releases and uptime), with links back to it.",
             "On your Account page, under AI assistant access, create a token and copy it: it's shown once. Then connect your assistant with it:",
             {
               list: [
@@ -598,7 +602,7 @@ const GLOSSARY: [string, string][] = [
   ],
   [
     "Navigation type",
-    "How the page was reached: a normal navigation, a reload, back/forward (often instant from cache), prerendered, or soft-navigation (a single-page-app route change, when that's turned on).",
+    "How the page was reached: a normal navigation, a reload, back/forward (often instant from cache), prerendered, or single-page navigation (a single-page-app route change, when that's turned on).",
   ],
   [
     "Sample rate",

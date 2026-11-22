@@ -40,6 +40,9 @@ abstract class TestCase extends BaseTestCase
         foreach (['pageviews', 'lab_runs', 'crux', 'errors', 'lab_debug', 'uptime_checks'] as $table) {
             self::clickhouse("TRUNCATE TABLE IF EXISTS $table");
         }
+        // No real TLS connections from tests: certificate reads find nothing unless a test says otherwise.
+        \App\Support\Certificate::$reader = fn () => null;
+        \App\Support\AlertWebhook::$resolver = fn () => ['203.0.113.10'];
     }
 
     /** Stop before RefreshDatabase if the settings point at anything real. */

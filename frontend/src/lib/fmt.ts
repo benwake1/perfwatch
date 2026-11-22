@@ -73,3 +73,18 @@ export function shortLabel(l: string): string {
   const d = new Date(`${l}T00:00:00Z`);
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 }
+
+/** Readable names for navigation types (filter key "nav"); other values show as they are. */
+const NAV_NAMES: Record<string, string> = {
+  navigate: "Normal page load",
+  reload: "Reload",
+  "back-forward": "Back/forward",
+  "back-forward-cache": "Back/forward cache",
+  prerender: "Prerendered",
+  restore: "Restored tab",
+  "soft-navigation": "Single-page navigation",
+};
+
+export function valueName(key: string | null | undefined, v: string): string {
+  return key === "nav" ? (NAV_NAMES[v] ?? v) : v;
+}

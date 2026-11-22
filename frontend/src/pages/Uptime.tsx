@@ -60,6 +60,7 @@ type Props = ShellProps & {
   since: string | null;
   lastCheck: string | null;
   lastError: string | null;
+  cert: { expires: string; days: number; issuer: string | null } | null;
   window: string;
   windows: Record<string, string>;
   report: Report | null;
@@ -97,6 +98,7 @@ export default function Uptime(props: Props) {
     since,
     lastCheck,
     lastError,
+    cert,
     window,
     windows,
     report,
@@ -192,6 +194,7 @@ export default function Uptime(props: Props) {
               </Card>
             ))}
           </div>
+          {cert && <CertLine cert={cert} />}
 
           <Section
             title="Response time"
@@ -410,6 +413,30 @@ function StatusStrip({ series }: { series: Point[] }) {
         <span>Striped: at least one failed check</span>
         <span>Now</span>
       </div>
+    </div>
+  );
+}
+
+/** The HTTPS certificate's expiry: amber within 14 days, red within 3 or once expired. */
+function CertLine({ cert }: { cert: NonNullable<Props["cert"]> }) {
+  const { days } = cert;
+  const tone =
+    days < 3
+      ? "border-[var(--poor)] text-[var(--poor)]"
+      : days < 14
+        ? "border-[var(--ni)] text-[var(--ni)]"
+        : "text-muted-foreground";
+  const left =
+    days < 0
+      ? "expired"
+      : days === 0
+        ? "less than a day left"
+        : `${days} ${days === 1 ? "day" : "days"} left`;
+  return (
+    <div className={cn("rounded-lg border px-4 py-2.5 text-sm", tone)}>
+      HTTPS certificate {days < 0 ? "expired" : "expires"} {cert.expires} (
+      {left}){cert.issuer && `, issued by ${cert.issuer}`}. PerfWatch warns at
+      14 days, 3 days and on expiry.
     </div>
   );
 }

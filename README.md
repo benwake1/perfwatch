@@ -60,11 +60,11 @@ Each site has its own sidebar, and a filter bar runs across every page: date ran
 | Pages | Every URL with its metrics. Click one to filter the whole dashboard to it |
 | Scripts & third parties | Which script hosts run during interactions, and how much of that time is third-party |
 | Lab tests | Lighthouse (median of 3 runs) next to field data for the same page, with top opportunities. Optionally also the busiest page of the top page types from real traffic |
-| Uptime | Optional checks every 1, 5 or 15 minutes: availability, response time and outages, with alerts |
+| Uptime | Optional checks every 1, 5 or 15 minutes: availability, response time and outages, with alerts. HTTPS certificate expiry, with warnings 14 and 3 days ahead |
 | Google CrUX | Your origin, test pages and competitors, with history |
 | Install & status | The snippet, platform guides, page types, releases and live data status |
 
-Pages and Lab tests download as CSV with the current filters. Single-page-app route changes (soft navigations, Chrome 151+) can be tracked per site. For CI, `integrations/github-action` marks releases or runs a staging check and fails the job when it fails.
+Pages and Lab tests download as CSV with the current filters. Single-page-app route changes (soft navigations, Chrome 151+) can be tracked per site. For CI, `integrations/github-action` marks releases or runs a staging check and fails the job when it fails. The monthly client report can be emailed as a PDF on the 1st of each month (Site settings → Monthly report by email). Alert webhooks may only post to public addresses unless `WEBHOOK_ALLOW_PRIVATE=true`.
 
 ## How it fits together
 
