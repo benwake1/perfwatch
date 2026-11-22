@@ -6,6 +6,7 @@ import { AppLink } from "@/components/app-link";
 import { StatusPill, usePollWhile } from "@/components/lab-kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ShellProps } from "@/lib/types";
@@ -48,9 +49,15 @@ export default function Checks(props: Props) {
       title="Staging checks"
       intro={
         <>
-          Before a release, test staging the way the lab tests production: the same {props.paths} page{props.paths === 1 ? "" : "s"} on {props.devices.join(" and ")} ({tests} test
-          {tests === 1 ? "" : "s"}, three runs each). A page fails if it’s clearly slower than production’s recent lab tests (the same rules as lab alerts) or misses one of the{" "}
-          {props.budgetCount} lab budget{props.budgetCount === 1 ? "" : "s"}. Start one from CI to stop a slow release, or by hand below.
+          Before a release, test staging the way the lab tests production: {props.paths === 0 ? "the same pages (none are set up for lab tests yet)" : props.paths === 1 ? "the same page" : `the same ${props.paths} pages`} on{" "}
+          {props.devices.join(" and ")}{tests > 0 && ` (${tests === 1 ? "1 test" : `${tests} tests`}, three runs each)`}. A page fails if it’s clearly slower than production’s recent lab tests
+          (the same rules as lab alerts)
+          {props.budgetCount === 0
+            ? ""
+            : props.budgetCount === 1
+              ? " or misses the lab budget"
+              : ` or misses one of the ${props.budgetCount} lab budgets`}
+          . Start one from CI to stop a slow release, or by hand below.
         </>
       }
     >
@@ -118,7 +125,7 @@ function RunForm({ url, hosts }: { url: string; hosts: string[] }) {
   return (
     <Section title="Check now" description={staging.length ? undefined : "No staging host is set up yet, so only production can be checked. An admin can add one below."}>
       <form
-        className="grid items-end gap-3 sm:grid-cols-[1fr_14rem_auto]"
+        className="grid items-start gap-3 sm:grid-cols-[1fr_14rem_auto]"
         onSubmit={(e) => {
           e.preventDefault();
           form.post(url);
@@ -130,9 +137,15 @@ function RunForm({ url, hosts }: { url: string; hosts: string[] }) {
         <Field label="Release (optional)" htmlFor="c-release" error={form.errors.release}>
           <Input id="c-release" value={form.data.release} placeholder="v2.14 or a commit" onChange={(e) => form.setData("release", e.target.value)} />
         </Field>
-        <Button type="submit" disabled={form.processing} className="sm:mb-[1.35rem]">
-          Run check
-        </Button>
+        {/* An empty label row, so the button lines up with the inputs whatever hint or error is under them. */}
+        <div className="grid gap-1.5">
+          <Label aria-hidden className="invisible max-sm:hidden">
+            &nbsp;
+          </Label>
+          <Button type="submit" disabled={form.processing}>
+            Run check
+          </Button>
+        </div>
       </form>
     </Section>
   );
