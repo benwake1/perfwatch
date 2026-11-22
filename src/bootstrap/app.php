@@ -13,6 +13,8 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->trustProxies(at: '*');
+        // Outermost for /mcp: sees every request and the final response (see the class).
+        $middleware->prepend(\App\Http\Middleware\McpAccess::class);
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo('/');
         $middleware->web(append: [\App\Http\Middleware\HandleInertiaRequests::class]);

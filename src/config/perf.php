@@ -1,6 +1,9 @@
 <?php
 
 return [
+
+    // Log the shape of each /mcp request (never the token), to debug connectors.
+    'mcp_log' => (bool) env('MCP_LOG', true),
     'clickhouse' => [
         'url' => env('CLICKHOUSE_URL', 'http://clickhouse:8123'),
         'database' => env('CLICKHOUSE_DB', 'perf'),

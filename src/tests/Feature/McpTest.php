@@ -74,7 +74,8 @@ class McpTest extends TestCase
     {
         $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize', 'params' => []])
             ->assertStatus(401)
-            ->assertHeader('WWW-Authenticate');
+            // No Bearer challenge: claude.ai reads one as "sign in with OAuth", which PerfWatch doesn't have.
+            ->assertHeaderMissing('WWW-Authenticate');
         // A browser session isn't enough either: tokens only.
         $this->actingAs($this->admin())->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'])->assertStatus(401);
         $this->postJson('/mcp', [], ['Authorization' => 'Bearer nope'])->assertStatus(401);
@@ -93,6 +94,14 @@ class McpTest extends TestCase
             ->assertJsonPath('result.serverInfo.name', 'PerfWatch')
             ->assertSee('p75', false);
         $this->assertNotNull($user->tokens()->first()->last_used_at);
+
+        // Connector forms that send the token without "Bearer", or as X-API-Key, work too.
+        $init = ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'initialize',
+            'params' => ['protocolVersion' => '2025-06-18', 'capabilities' => (object) [], 'clientInfo' => ['name' => 'test', 'version' => '1']]];
+        foreach ([['Authorization' => $token], ['X-API-Key' => $token], ['Authorization' => 'Bearer '.$token, 'Origin' => 'https://claude.ai']] as $form) {
+            $this->app['auth']->forgetGuards();
+            $this->postJson('/mcp', $init, $form + ['Accept' => 'application/json, text/event-stream'])->assertOk();
+        }
 
         // A token without the read ability is turned away.
         $this->app['auth']->forgetGuards();
