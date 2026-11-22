@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\SiteShell;
+use App\Support\Audit;
 use App\Models\LabFlow;
 use App\Models\LabTask;
 use App\Models\Site;
@@ -129,6 +130,9 @@ class LabTaskController extends Controller
             if (! preg_match('/^[a-z0-9.-]+$/', $host) || ! str_contains($host, '.') && $host !== 'localhost') {
                 throw ValidationException::withMessages(['hosts' => "\"$h\" isn't a host name, like staging.example.com."]);
             }
+            if (LabTasks::privateHost($host)) {
+                throw ValidationException::withMessages(['hosts' => "\"$host\" is a private or local address, which the lab can't test. Use a public host name; if your staging really is on a private network, an admin can set LAB_ALLOW_PRIVATE_HOSTS."]);
+            }
             $hosts[] = $host;
         }
         $hosts = array_values(array_unique($hosts));
@@ -140,7 +144,10 @@ class LabTaskController extends Controller
             $user = trim((string) ($data['username'] ?? ''));
             $auth = $user === '' ? null : ['username' => $user, 'password' => ($data['password'] ?? '') !== '' ? $data['password'] : ($auth['password'] ?? '')];
         }
+        $hadAuth = ! empty($site->staging_auth);
+        $oldHosts = $site->staging_hosts ?? [];
         $site->update(['staging_hosts' => $hosts ?: null, 'staging_auth' => $auth]);
+        Audit::record('staging.updated', $site, Audit::diff(['hosts' => $oldHosts], ['hosts' => $hosts]) + ($hadAuth || $auth ? ['auth' => $request->boolean('remove_auth') ? 'removed' : ($auth ? Audit::REDACTED : null)] : []));
 
         return back()->with('status', 'Staging settings saved.'.($auth && ! $hosts ? ' Add a staging host too: the login is only ever sent to those.' : ''));
     }
@@ -305,6 +312,13 @@ class LabTaskController extends Controller
                 if (str_starts_with($url, '/')) {
                     $url = rtrim($site->origin, '/').$url;
                 }
+                if (filter_var($url, FILTER_VALIDATE_URL)) {
+                    try {
+                        LabTasks::assertPublic($url, "steps.$i.url");
+                    } catch (ValidationException $e) {
+                        throw ValidationException::withMessages(["steps.$i.url" => "Step $n: ".$e->errors()["steps.$i.url"][0]]);
+                    }
+                }
                 if (! filter_var($url, FILTER_VALIDATE_URL) || ! LabTasks::allowed($site, $url)) {
                     throw ValidationException::withMessages(["steps.$i.url" => "Step $n: a page on ".implode(', ', LabTasks::allowedHosts($site)).', like / or '.rtrim($site->origin, '/').'/basket.']);
                 }
@@ -333,7 +347,9 @@ class LabTaskController extends Controller
 
     public function storeFlow(Request $request, Site $site)
     {
-        $site->flows()->create($this->flowData($request, $site));
+        $data = $this->flowData($request, $site);
+        $flow = $site->flows()->create($data);
+        Audit::record('flow.created', $flow, ['name' => $data['name'], 'devices' => $data['devices'], 'steps' => count($data['steps'])]);
 
         return back()->with('status', 'Flow saved. It runs with the scheduled lab tests, or press Run now.');
     }
@@ -341,7 +357,9 @@ class LabTaskController extends Controller
     public function updateFlow(Request $request, Site $site, LabFlow $flow)
     {
         abort_unless($flow->site_id === $site->id, 404);
-        $flow->update($this->flowData($request, $site));
+        $data = $this->flowData($request, $site);
+        Audit::record('flow.updated', $flow, ['name' => $data['name'], 'devices' => $data['devices'], 'enabled' => $data['enabled'], 'steps' => count($data['steps'])]);
+        $flow->update($data);
 
         return back()->with('status', 'Flow saved.');
     }
@@ -349,6 +367,7 @@ class LabTaskController extends Controller
     public function destroyFlow(Site $site, LabFlow $flow)
     {
         abort_unless($flow->site_id === $site->id, 404);
+        Audit::record('flow.deleted', $flow, ['name' => $flow->name]);
         $flow->delete();
 
         return back()->with('status', 'Flow removed. Its past results age out on their own.');

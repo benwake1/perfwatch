@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Audit;
 use App\Models\User;
+use App\Support\Digest;
 use App\Support\Sso;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -15,15 +17,19 @@ class AuthController extends Controller
     /** Failed sign-ins for one email in 15 minutes before it's locked for the rest of them. */
     public const FAILS_PER_ACCOUNT = 10;
 
-    public function showLogin()
+    public function showLogin(Request $request)
     {
         // Fresh install: create the first admin instead.
         if (! User::query()->exists()) {
             return redirect()->route('setup');
         }
 
+        $request->session()->forget(TwoFactorController::PENDING);
+
         return Inertia::render('Login', [
             'providers' => array_map(fn ($p) => ['label' => Sso::LABELS[$p], 'href' => route('sso.redirect', $p, false)], Sso::providers()),
+            // "Forgot password" only shows when the server can send the email.
+            'canReset' => Digest::mailReady(),
         ]);
     }
 
@@ -45,8 +51,10 @@ class AuthController extends Controller
                 ->onlyInput('email');
         }
 
-        if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+        // Check the password without signing in yet: a person with two-factor still has a code to give.
+        if (! Auth::validate($credentials)) {
             RateLimiter::hit($key, 15 * 60);
+            Audit::record('auth.login_failed', null, ['email' => $credentials['email']]);
 
             return back()
                 ->withErrors(['email' => "That email and password don't match an account."])
@@ -54,12 +62,25 @@ class AuthController extends Controller
         }
 
         RateLimiter::clear($key);
+        $user = Auth::getLastAttempted();
 
-        return $this->signedIn($request);
+        if ($user->hasTwoFactor()) {
+            // Not signed in: just the id and when, until a code is given (TwoFactorController).
+            $request->session()->put(TwoFactorController::PENDING, [
+                'id' => $user->id, 'remember' => $request->boolean('remember'), 'at' => now()->timestamp,
+            ]);
+
+            return redirect()->route('two-factor');
+        }
+
+        Auth::login($user, $request->boolean('remember'));
+
+        return $this->signedIn($request, 'password');
     }
 
     public function logout(Request $request)
     {
+        Audit::record('auth.logout', $request->user());
         Auth::logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
@@ -93,21 +114,22 @@ class AuthController extends Controller
 
         Auth::login($user, true);
 
-        return $this->signedIn($request)->with('status', 'Your admin account is ready. Add your first site to get started.');
+        return $this->signedIn($request, 'password')->with('status', 'Your admin account is ready. Add your first site to get started.');
     }
 
-    /** Shared by password and SSO sign-in. */
-    public static function finishSignIn(Request $request, User $user, bool $remember = true)
+    /** Shared by SSO and the two-factor step. $via is 'sso' or 'password' (SSO skips two-factor: the provider handles it). */
+    public static function finishSignIn(Request $request, User $user, bool $remember = true, string $via = 'sso')
     {
         Auth::login($user, $remember);
 
-        return (new self)->signedIn($request);
+        return (new self)->signedIn($request, $via);
     }
 
-    private function signedIn(Request $request)
+    private function signedIn(Request $request, string $via)
     {
         $request->session()->regenerate();
-        Auth::user()->forceFill(['last_login_at' => now()])->save();
+        Auth::user()->forceFill(['last_login_at' => now(), 'last_login_via' => $via])->save();
+        Audit::record('auth.login', Auth::user(), ['via' => $via]);
 
         return redirect()->intended(route('sites'));
     }

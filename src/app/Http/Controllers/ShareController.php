@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Audit;
 use App\Models\ShareLink;
 use App\Models\Site;
 use Illuminate\Http\Request;
@@ -29,7 +30,9 @@ class ShareController extends Controller
             'label' => ['required', 'string', 'max:100'],
             'days' => ['required', 'integer', 'in:0,7,30,90,365'],
         ]);
-        [, $token] = ShareLink::issue($site, $data['label'], $data['days'] ? now()->addDays((int) $data['days']) : null, $request->user());
+        [$link, $token] = ShareLink::issue($site, $data['label'], $data['days'] ? now()->addDays((int) $data['days']) : null, $request->user());
+
+        Audit::record('share.created', $link, ['label' => $data['label'], 'days' => (int) $data['days']]);
 
         return back()->with('share_url', route('share.open', $token))->with('status', "Share link for \"{$data['label']}\" created. Copy it now: it isn't shown again.");
     }
@@ -37,6 +40,7 @@ class ShareController extends Controller
     public function destroy(Site $site, ShareLink $link)
     {
         abort_unless($link->site_id === $site->id, 404);
+        Audit::record('share.revoked', $link, ['label' => $link->label]);
         $link->delete();
 
         return back()->with('status', "Share link \"{$link->label}\" turned off. Anyone using it loses access straight away.");

@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { router, useForm, usePage } from "@inertiajs/react";
 import { ExternalLink } from "lucide-react";
 import { PlainShell } from "@/layouts/PlainShell";
 import { AppLink } from "@/components/app-link";
-import { CheckField, Code, ConfirmAction, CopyBlock, Field, Hint, Section } from "@/components/kit";
+import { CheckField, Code, ConfirmAction, CopyBlock, Field, Hint, NativeSelect, Section, Tag } from "@/components/kit";
+import { ErrorBox } from "@/components/flash";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { SharedProps } from "@/lib/types";
@@ -12,18 +14,28 @@ type Props = {
   sites: { id: number; name: string }[];
   mailReady: boolean;
   mcp: Mcp;
-  urls: { digest: string; alerts: string; preview: string; password: string };
+  twoFactor: TwoFactorState;
+  urls: { digest: string; alerts: string; preview: string; password: string; twoFactor: string; twoFactorConfirm: string; twoFactorDisable: string; recoveryCodes: string };
+};
+
+type TwoFactorState = {
+  on: boolean;
+  required: boolean;
+  setup: { secret: string; uri: string } | null;
+  recoveryCodes: string[] | null;
+  recoveryLeft: number;
 };
 
 type Mcp = {
   url: string;
   canRun: boolean;
   newToken: { name: string; token: string } | null;
-  tokens: { id: number; name: string; canRun: boolean; created: string | null; lastUsed: string | null; revoke: string }[];
+  tokens: { id: number; name: string; canRun: boolean; created: string | null; lastUsed: string | null; expires: string | null; expiry: "expired" | "soon" | null; revoke: string }[];
   store: string;
+  expiryChoices: Record<string, string>;
 };
 
-export default function Account({ user, sites, mailReady, mcp, urls }: Props) {
+export default function Account({ user, sites, mailReady, mcp, twoFactor, urls }: Props) {
   const { auth, nav } = usePage<SharedProps>().props;
   const pw = useForm({ current_password: "", password: "", password_confirmation: "" });
 
@@ -72,6 +84,8 @@ export default function Account({ user, sites, mailReady, mcp, urls }: Props) {
           {user.alerts && sites.length > 1 && <AlertSites sites={sites} picked={user.alertSites} url={urls.alerts} />}
         </div>
       </Section>
+
+      <TwoFactor state={twoFactor} urls={urls} />
 
       <AiAccess mcp={mcp} />
 
@@ -140,7 +154,7 @@ function AlertSites({ sites, picked, url }: { sites: Props["sites"]; picked: num
 
 /** Personal tokens for AI assistants (MCP), and how to connect one. */
 function AiAccess({ mcp }: { mcp: Mcp }) {
-  const form = useForm({ name: "", run: false });
+  const form = useForm({ name: "", run: false, expires: "90" });
   const token = mcp.newToken?.token ?? "TOKEN";
   const command = `claude mcp add --scope user --transport http perfwatch ${mcp.url} --header "Authorization: Bearer ${token}"`;
 
@@ -160,6 +174,15 @@ function AiAccess({ mcp }: { mcp: Mcp }) {
         >
           <Field label="Token name" htmlFor="token-name" hint="So you can tell tokens apart, e.g. Claude Code on my laptop." error={form.errors.name}>
             <Input id="token-name" required maxLength={100} value={form.data.name} onChange={(e) => form.setData("name", e.target.value)} />
+          </Field>
+          <Field label="Expires" htmlFor="token-expires" hint="After this the token stops working and you create a new one. Shorter is safer if it's ever leaked." error={form.errors.expires}>
+            <NativeSelect id="token-expires" className="w-40" value={form.data.expires} onChange={(e) => form.setData("expires", e.target.value)}>
+              {Object.entries(mcp.expiryChoices).map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </NativeSelect>
           </Field>
           {mcp.canRun && (
             <CheckField
@@ -219,14 +242,134 @@ function AiAccess({ mcp }: { mcp: Mcp }) {
                   <span className="min-w-0 flex-1 font-medium break-words">{t.name}</span>
                   <span className="text-xs text-muted-foreground">{t.canRun ? "Read and run lab tests" : "Read only"}</span>
                   <span className="text-xs text-muted-foreground">
-                    Created {t.created ?? "–"} · {t.lastUsed ? `last used ${t.lastUsed}` : "never used"}
+                    Created {t.created ?? "–"} · {t.lastUsed ? `last used ${t.lastUsed}` : "never used"} · {t.expires ? `${t.expiry === "expired" ? "expired" : "expires"} ${t.expires}` : "never expires"}
                   </span>
+                  {t.expiry === "expired" && <Tag className="border-destructive/40 text-destructive">Expired</Tag>}
+                  {t.expiry === "soon" && <Tag className="border-amber-500/50 text-amber-700 dark:text-amber-400">Expires soon</Tag>}
                   <ConfirmAction url={t.revoke} title={`Revoke ${t.name}?`} description="Anything using this token stops working straight away." confirm="Revoke">
                     Revoke
                   </ConfirmAction>
                 </li>
               ))}
             </ul>
+          </div>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** Two-factor sign-in with an authenticator app (TOTP). Password sign-ins only: SSO has its own. */
+function TwoFactor({ state, urls }: { state: TwoFactorState; urls: Props["urls"] }) {
+  const { errors } = usePage<SharedProps>().props;
+  const confirm = useForm({ code: "" });
+  const proof = useForm({ password: "", code: "" });
+  const [mode, setMode] = useState<null | "disable" | "codes">(null);
+
+  const proofFields = (
+    <div className="grid max-w-sm gap-3">
+      <Field label="Your password" htmlFor="tf-password" error={proof.errors.password}>
+        <Input id="tf-password" type="password" autoComplete="current-password" value={proof.data.password} onChange={(e) => proof.setData("password", e.target.value)} />
+      </Field>
+      <Field label="Or a code from your app" htmlFor="tf-proof-code" hint="A recovery code works too.">
+        <Input id="tf-proof-code" autoComplete="off" value={proof.data.code} onChange={(e) => proof.setData("code", e.target.value)} />
+      </Field>
+    </div>
+  );
+  const send = (method: "delete" | "post", url: string) =>
+    proof.submit(method, url, { preserveScroll: true, onSuccess: () => { proof.reset(); setMode(null); } });
+
+  return (
+    <Section
+      id="two-factor"
+      title="Two-factor sign-in"
+      description="Ask for a 6-digit code from an authenticator app (Google Authenticator, 1Password, Authy and so on) after your password. It doesn't apply when you sign in with Google or GitHub: they do their own."
+    >
+      <div className="grid gap-4">
+        {state.required && !state.on && <Hint>An admin requires two-factor for password sign-ins. Set it up here to carry on.</Hint>}
+        <ErrorBox errors={[errors.two_factor]} />
+
+        {state.recoveryCodes && (
+          <div className="grid gap-2 text-sm">
+            <p>
+              <strong>Recovery codes.</strong> Keep these somewhere safe, such as a password manager. Each works once if you lose your phone. They won't be shown again.
+            </p>
+            <CopyBlock text={state.recoveryCodes.join("\n")} />
+          </div>
+        )}
+
+        {state.on ? (
+          <div className="grid gap-3 text-sm">
+            <p className="flex items-center gap-2">
+              <Tag>On</Tag>
+              <span className="text-muted-foreground">{state.recoveryLeft} recovery {state.recoveryLeft === 1 ? "code" : "codes"} left.</span>
+            </p>
+            {mode && (
+              <form
+                className="grid gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (mode === "disable") send("delete", urls.twoFactorDisable);
+                  else send("post", urls.recoveryCodes);
+                }}
+              >
+                {proofFields}
+                <div className="flex gap-2">
+                  <Button type="submit" variant={mode === "disable" ? "destructive" : "default"} disabled={proof.processing}>
+                    {mode === "disable" ? "Turn off two-factor" : "Make new recovery codes"}
+                  </Button>
+                  <Button type="button" variant="ghost" onClick={() => { setMode(null); proof.reset(); proof.clearErrors(); }}>
+                    Cancel
+                  </Button>
+                </div>
+              </form>
+            )}
+            {!mode && (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => setMode("codes")}>
+                  New recovery codes
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => setMode("disable")}>
+                  Turn off
+                </Button>
+              </div>
+            )}
+          </div>
+        ) : state.setup ? (
+          <div className="grid max-w-md gap-3 text-sm">
+            <p>
+              In your authenticator app, add an account with this secret (choose "enter a setup key", time-based), or{" "}
+              <a className="text-primary hover:underline" href={state.setup.uri}>
+                open it in an app on this device
+              </a>
+              .
+            </p>
+            <CopyBlock text={state.setup.secret} />
+            <form
+              className="grid gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                confirm.post(urls.twoFactorConfirm, { preserveScroll: true, onSuccess: () => confirm.reset() });
+              }}
+            >
+              <Field label="Then enter the 6-digit code it shows" htmlFor="tf-code" error={confirm.errors.code}>
+                <Input id="tf-code" required inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={confirm.data.code} onChange={(e) => confirm.setData("code", e.target.value)} />
+              </Field>
+              <div className="flex gap-2">
+                <Button type="submit" disabled={confirm.processing}>
+                  Turn on
+                </Button>
+                <ConfirmAction url={urls.twoFactorDisable} title="Cancel setup?" description="The secret is discarded. You can start again any time." confirm="Cancel setup" size="sm">
+                  Cancel
+                </ConfirmAction>
+              </div>
+            </form>
+          </div>
+        ) : (
+          <div>
+            <Button variant="outline" onClick={() => router.post(urls.twoFactor, {}, { preserveScroll: true })}>
+              Set up two-factor
+            </Button>
           </div>
         )}
       </div>

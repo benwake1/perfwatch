@@ -1,4 +1,4 @@
-import { useForm, usePage } from "@inertiajs/react";
+import { router, useForm, usePage } from "@inertiajs/react";
 import { CircleAlert, CircleCheck, CircleDashed, ExternalLink } from "lucide-react";
 import { PlainShell } from "@/layouts/PlainShell";
 import { AppLink } from "@/components/app-link";
@@ -37,8 +37,9 @@ type Props = {
   mail: Mail;
   mailEnv: boolean;
   webhook: { kind: string; masked: string } | null;
+  security: { requireTwoFactor: boolean; mine: boolean };
   lab: { throttling: "simulate" | "devtools"; env: "simulate" | "devtools"; saved: boolean };
-  urls: { crux: string; cruxPull: string; backup: string; backupRun: string; mail: string; mailTest: string; webhook: string; webhookTest: string; lab: string };
+  urls: { crux: string; cruxPull: string; backup: string; backupRun: string; mail: string; mailTest: string; webhook: string; webhookTest: string; lab: string; security: string };
 };
 
 const kb = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -82,6 +83,7 @@ export default function Settings(props: Props) {
       <Email {...props} />
       <Webhook {...props} />
       <LabThrottling {...props} />
+      <SignInSecurity {...props} />
       {props.sites.length > 0 && <SiteKeys {...props} />}
     </PlainShell>
   );
@@ -246,9 +248,11 @@ function Backups({ backup, backupLast: last, backupLocal, backupRequested, urls 
                   <option value="Other">Other (Backblaze B2, Wasabi, MinIO…)</option>
                 </NativeSelect>
               </Field>
-              <Field label="Endpoint" htmlFor="b-endpoint" hint="R2: on the bucket's Settings page in Cloudflare. Not needed for Amazon S3." error={form.errors.endpoint}>
-                <Input id="b-endpoint" spellCheck={false} placeholder="https://<account id>.r2.cloudflarestorage.com" value={form.data.endpoint} onChange={set("endpoint")} />
-              </Field>
+              {form.data.provider !== "AWS" && (
+                <Field label="Endpoint" htmlFor="b-endpoint" hint="R2: on the bucket's Settings page in Cloudflare." error={form.errors.endpoint}>
+                  <Input id="b-endpoint" spellCheck={false} placeholder="https://<account id>.r2.cloudflarestorage.com" value={form.data.endpoint} onChange={set("endpoint")} />
+                </Field>
+              )}
               <div className="grid gap-4 sm:grid-cols-3">
                 <Field label="Bucket" htmlFor="b-bucket" error={form.errors.bucket}>
                   <Input id="b-bucket" spellCheck={false} placeholder="perfwatch-backups" value={form.data.bucket} onChange={set("bucket")} />
@@ -256,8 +260,8 @@ function Backups({ backup, backupLast: last, backupLocal, backupRequested, urls 
                 <Field label="Folder in the bucket" htmlFor="b-path" error={form.errors.path}>
                   <Input id="b-path" spellCheck={false} placeholder="optional" value={form.data.path} onChange={set("path")} />
                 </Field>
-                <Field label="Region" htmlFor="b-region" error={form.errors.region}>
-                  <Input id="b-region" spellCheck={false} placeholder="R2: auto" value={form.data.region} onChange={set("region")} />
+                <Field label={form.data.provider === "AWS" ? "Region (required)" : "Region"} htmlFor="b-region" error={form.errors.region}>
+                  <Input id="b-region" spellCheck={false} placeholder={form.data.provider === "AWS" ? "eu-west-2" : "R2: auto"} value={form.data.region} onChange={set("region")} />
                 </Field>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
@@ -276,7 +280,13 @@ function Backups({ backup, backupLast: last, backupLocal, backupRequested, urls 
                 </Field>
               </div>
               <Hint>
+                {form.data.provider === "AWS" ? (
+                  <>Amazon S3: create the bucket first and use an IAM user whose policy covers just that bucket. The region is where the bucket lives, e.g. eu-west-2. No endpoint is needed.</>
+                ) : (
+                  <>
                 For R2: create the bucket, then <strong>Manage API tokens → Create API token</strong> with <strong>Object Read &amp; Write</strong> on just that bucket.
+                  </>
+                )}
               </Hint>
             </div>
           )}
@@ -580,6 +590,32 @@ function LabThrottling({ lab, urls }: Props) {
           </Button>
         </div>
       </form>
+    </Section>
+  );
+}
+
+function SignInSecurity({ security, urls }: Props) {
+  return (
+    <Section
+      id="security"
+      title="Sign-in security"
+      description="Everyone can turn on two-factor (an authenticator app) from their account page. Single sign-on with Google or GitHub is never asked for it: those providers have their own."
+    >
+      <div className="grid gap-2">
+        <CheckField
+          id="require-2fa"
+          checked={security.requireTwoFactor}
+          onChange={(v) => router.put(urls.security, { require_two_factor: v ? 1 : 0 }, { preserveScroll: true })}
+          hint={
+            <>
+              People who sign in with a password and haven't set it up are sent to their account page to do so before they can use PerfWatch. AI assistant tokens aren't affected.
+              {!security.requireTwoFactor && !security.mine && " You'd be asked too: set yours up first on your account page so you don't have to do it in a hurry."}
+            </>
+          }
+        >
+          Require two-factor for password sign-ins
+        </CheckField>
+      </div>
     </Section>
   );
 }

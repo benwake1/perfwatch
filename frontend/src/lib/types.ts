@@ -28,6 +28,7 @@ export type Routes = {
   releases: string;
   cache: string;
   conversions: string;
+  custom: string;
   errors: string;
   lab: string;
   crux: string;
@@ -41,7 +42,7 @@ export type Routes = {
   settings: string;
 };
 
-export type Nav = { sites: string; account: string; users: string; appSettings: string; newSite: string; logout: string };
+export type Nav = { sites: string; account: string; users: string; appSettings: string; audit: string; newSite: string; logout: string };
 
 /** Props every page inside the site shell gets. */
 export type ShellProps = {

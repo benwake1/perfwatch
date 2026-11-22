@@ -26,6 +26,51 @@ class LabTasks
         return array_values(array_unique(array_merge([$site->host()], $site->staging_hosts ?? [])));
     }
 
+    /** True for localhost and for an IP address in a private, loopback, link-local or reserved range. */
+    public static function privateHost(string $host): bool
+    {
+        $host = strtolower(trim($host, "[] \t."));
+        $allow = array_filter(array_map('trim', explode(',', strtolower((string) config('perf.lab_allow_private_hosts')))));
+        if ($host === '' || in_array($host, $allow, true)) {
+            return false;
+        }
+        if ($host === 'localhost' || str_ends_with($host, '.localhost')) {
+            return true;
+        }
+        // An address Chrome would read as one, like 2130706433 or 0x7f.1, counts too.
+        $ip = filter_var($host, FILTER_VALIDATE_IP) ? $host : (preg_match('/^(0x[0-9a-f]+|\d+)(\.(0x[0-9a-f]+|\d+)){0,3}$/', $host) ? 'numeric' : null);
+        if ($ip === null) {
+            return false;
+        }
+        if ($ip === 'numeric') {
+            return true;
+        }
+        // IPv4-mapped IPv6 (::ffff:10.0.0.1) is judged by its IPv4 address.
+        if (preg_match('/^::ffff:(\d+\.\d+\.\d+\.\d+)$/', $ip, $m)) {
+            $ip = $m[1];
+        }
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+            return true;
+        }
+
+        // PHP's flags miss a few ranges the lab also refuses.
+        return (bool) preg_match('/^(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|169\.254\.|198\.1[89]\.|2(2[4-9]|[3-5]\d)\.|fe[89ab][0-9a-f]:|f[cd][0-9a-f]{2}:|ff[0-9a-f]{2}:|::1?$|64:ff9b:)/', $ip);
+    }
+
+    /**
+     * Refuse a URL whose host is localhost or a private IP address, with a message
+     * that says why. The worker checks again, including what a name resolves to.
+     *
+     * @throws ValidationException
+     */
+    public static function assertPublic(string $url, string $field): void
+    {
+        $host = (string) parse_url($url, PHP_URL_HOST);
+        if (self::privateHost($host)) {
+            throw ValidationException::withMessages([$field => "\"$host\" is a private or local address, which the lab can't test. Use a public host name; if your staging really is on a private network, an admin can set LAB_ALLOW_PRIVATE_HOSTS."]);
+        }
+    }
+
     public static function allowed(Site $site, string $url): bool
     {
         $host = strtolower((string) parse_url($url, PHP_URL_HOST));
@@ -91,6 +136,7 @@ class LabTasks
             'base_url' => ['required', 'url:http,https', 'max:255'],
             'release' => ['nullable', 'string', 'max:100'],
         ])->validate();
+        self::assertPublic($data['base_url'], 'base_url');
         if (! self::allowed($site, $data['base_url'])) {
             throw ValidationException::withMessages(['base_url' => 'Only '.implode(', ', self::allowedHosts($site)).' can be checked. An admin can add staging hosts on the Checks page.']);
         }
@@ -117,6 +163,7 @@ class LabTasks
             'replace.*.find' => ['nullable', 'string', 'max:2000'],
             'replace.*.replace' => ['nullable', 'string', 'max:2000'],
         ])->validate();
+        self::assertPublic($data['url'], 'url');
         if (! self::allowed($site, $data['url'])) {
             throw ValidationException::withMessages(['url' => 'Only pages on '.implode(', ', self::allowedHosts($site)).' can be tested.']);
         }

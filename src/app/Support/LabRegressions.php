@@ -44,7 +44,7 @@ class LabRegressions
             SELECT url, any(path) AS path, device, source, toUnixTimestamp(max(run_at)) AS last,
                    {$newest('score')} AS scores, {$newest('lcp')} AS lcps, {$newest('tbt')} AS tbts
             FROM lab_runs
-            WHERE site_id = {site:UInt32} AND error = '' AND score IS NOT NULL
+            WHERE site_id = {site:UInt32} AND source != 'competitor' AND error = '' AND score IS NOT NULL
               AND run_at >= toDateTime({from:UInt32}) AND run_at <= toDateTime({to:UInt32})
               AND (source = 'psi' OR throttling = {method:String})
             GROUP BY url, device, source

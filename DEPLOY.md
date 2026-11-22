@@ -70,7 +70,21 @@ The scheduler container backs up Postgres (sites, users, settings) and ClickHous
 
 **Off-server copy.** A backup on the same disk doesn't survive losing the server. Under **Settings → Backups**, pick where each backup is copied:
 
-- **S3-compatible storage**: Cloudflare R2, Backblaze B2, Amazon S3, Wasabi and so on. Create a bucket and an access key limited to it, then enter the endpoint, bucket and key. R2 has 10 GB free.
+- **S3-compatible storage**: Cloudflare R2, Backblaze B2, Amazon S3, Wasabi and so on. Create a bucket and an access key limited to it, then enter the endpoint, bucket and key. Amazon S3 needs the bucket's region and no endpoint. R2 has 10 GB free.
+
+  For Amazon S3: keep **Block all public access** on, and turn on **Versioning** with a lifecycle rule that expires old versions after about 30 days. The copy mirrors the server's last 7 backups, so a pruned backup is deleted remotely too, and versioning is the safety net. Give the access key only this (replace `BUCKET` and `PREFIX`, the "Folder in the bucket"):
+
+  ```json
+  {
+    "Version": "2012-10-17",
+    "Statement": [
+      { "Effect": "Allow", "Action": "s3:ListBucket", "Resource": "arn:aws:s3:::BUCKET",
+        "Condition": { "StringLike": { "s3:prefix": ["PREFIX", "PREFIX/*"] } } },
+      { "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        "Resource": "arn:aws:s3:::BUCKET/PREFIX/*" }
+    ]
+  }
+  ```
 - **Google Drive**: run `rclone authorize drive` on your own computer, sign in, and paste the token it prints.
 
 Saving writes a test file first, so a typo shows straight away. A failed copy shows on the Settings page.
@@ -81,16 +95,21 @@ Saving writes a test file first, so a typo shows straight away. A failed copy sh
 c="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
 env_get() { grep -E "^$1=" .env | head -1 | cut -d= -f2-; }
 gunzip -c backups/<ts>/postgres.sql.gz | $c exec -T postgres psql -U "$(env_get DB_USERNAME)" -d "$(env_get DB_DATABASE)"
-for t in pageviews lab_runs crux; do
-  gunzip -c backups/<ts>/clickhouse-$t.native.gz | $c exec -T clickhouse \
+for f in backups/<ts>/clickhouse-*.native.gz; do
+  t=$(basename "$f" .native.gz); t=${t#clickhouse-}
+  gunzip -c "$f" | $c exec -T clickhouse \
     clickhouse-client --user "$(env_get CLICKHOUSE_USER)" --password "$(env_get CLICKHOUSE_PASSWORD)" \
     --database perf --query "INSERT INTO $t FORMAT Native"
 done
 ```
 
+Backups hold every ClickHouse table except `lab_debug` (run details, kept 30 days anyway). Older backups simply have fewer files.
+
 ## Weekly email
 
-People can turn on a Monday summary email from their **Account** page. Set up the SMTP server under **Settings → Email** (Postmark, Mailgun, Amazon SES, Microsoft 365 and so on) and send yourself a test from there. `MAIL_*` values in `.env` work too; the Settings page wins when both are set.
+People can turn on a Monday summary email from their **Account** page. Set up the SMTP server under **Settings → Email** (Postmark, Mailgun, Amazon SES, Microsoft 365 and so on) and send yourself a test from there. `MAIL_*` values in `.env` work too; the Settings page wins when both are set. Email also turns on **Forgot password** on the sign-in page.
+
+Locked out of the only admin account, with two-factor on and no recovery codes? `docker compose exec app php artisan perf:user you@example.com --admin` prints a temporary password and turns two-factor off for that account.
 
 ## Already running a web server on 80/443?
 
@@ -104,4 +123,7 @@ If nginx, Traefik or another proxy already owns ports 80 and 443, don't use the 
 - [ ] Add a site, put the snippet on one of its pages, open that page in a browser, then switch tabs. Within about 20 seconds the site's Install page says **Receiving data**.
 - [ ] Lab tests: click **Run tests now** on the Lab page. A result appears within a few minutes.
 - [ ] Optional: add a CrUX API key under **Settings** (or per site in its settings), then check the site's Google CrUX page a few minutes later. Small sites often have no CrUX data; the page says so after a pull.
+- [ ] Set up an off-server backup copy under **Settings → Backups**. A backup on the same disk doesn't survive losing the server.
+- [ ] Point an external uptime monitor (UptimeRobot, Better Stack and so on) at `https://your-domain/health`. It returns 503 when page views stop reaching ClickHouse, and it's the only warning if the scheduler itself stops, since PerfWatch's own outage emails come from the scheduler.
+- [ ] Set up email under **Settings → Email** and send the test email, so alerts and reports can go out.
 - [ ] Optional: tick **Also run Google PageSpeed Insights** in a site's settings. It uses the same key, which must also allow the PageSpeed Insights API. Results show on the Lab page next to your own lab tests.

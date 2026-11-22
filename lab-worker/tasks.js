@@ -6,6 +6,7 @@ import puppeteer from 'puppeteer-core';
 import { lookup } from 'node:dns/promises';
 import lighthouse, { startFlow } from 'lighthouse';
 import * as chromeLauncher from 'chrome-launcher';
+import { blockedMessage, createGuard } from './ipguard.js';
 
 export const STEP_TIMEOUT = 15000;
 
@@ -39,14 +40,53 @@ export function rewrittenHeaders(headers) {
 }
 
 /**
- * Answer HTTP auth only for the staging hosts it was given (never for a third
- * party that happens to ask), and rewrite the tested page's HTML if asked.
+ * Fail a paused request that goes to a private address, else let it through.
+ * Redirects come back as a new paused request, so each hop is checked too.
  */
-async function intercept(page, { auth, html, url }) {
-  if (!auth && !html) return;
+async function screen(cdp, guard, e) {
+  const verdict = await guard.decide(e.request.url, e.resourceType);
+  if (verdict.blocked) {
+    await cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'BlockedByClient' });
+  } else {
+    await cdp.send('Fetch.continueRequest', { requestId: e.requestId });
+  }
+  return verdict.blocked;
+}
+
+/**
+ * Also guard the other targets Chrome starts (cross-origin iframes, workers,
+ * popups). They are held at start until the guard is on, so no request slips
+ * out first. Best effort: the page itself is always guarded in intercept().
+ */
+async function guardOtherTargets(browser, guard) {
+  try {
+    const root = await browser.target().createCDPSession();
+    root.on('Target.attachedToTarget', async (ev) => {
+      // Puppeteer registers the child session just after this event.
+      await new Promise((r) => setTimeout(r, 0));
+      const child = root.connection()?.session(ev.sessionId);
+      if (!child) return;
+      try {
+        child.on('Fetch.requestPaused', (e) => screen(child, guard, e).catch(() => child.send('Fetch.failRequest', { requestId: e.requestId, errorReason: 'Failed' }).catch(() => {})));
+        await child.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+        await child.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }).catch(() => {});
+      } catch {}
+      await child.send('Runtime.runIfWaitingForDebugger').catch(() => {});
+    });
+    await root.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+  } catch {}
+}
+
+/**
+ * Answer HTTP auth only for the staging hosts it was given (never for a third
+ * party that happens to ask), rewrite the tested page's HTML if asked, and
+ * (with a guard) fail every request to a private address.
+ */
+async function intercept(page, { auth, html, url, guard }) {
+  if (!auth && !html && !guard) return;
   const cdp = await page.createCDPSession();
   const patterns = [];
-  if (auth) patterns.push({ urlPattern: '*', requestStage: 'Request' });
+  if (auth || guard) patterns.push({ urlPattern: '*', requestStage: 'Request' });
   if (html) patterns.push({ resourceType: 'Document', requestStage: 'Response' });
   await cdp.send('Fetch.enable', { patterns, handleAuthRequests: !!auth });
 
@@ -63,6 +103,10 @@ async function intercept(page, { auth, html, url }) {
   cdp.on('Fetch.requestPaused', async (e) => {
     try {
       const atResponse = e.responseStatusCode != null || e.responseErrorReason != null;
+      if (guard && !atResponse) {
+        await screen(cdp, guard, e);
+        return;
+      }
       if (html && atResponse && e.resourceType === 'Document' && samePage(e.request.url, url) && e.responseStatusCode >= 200 && e.responseStatusCode < 300) {
         const { body, base64Encoded } = await cdp.send('Fetch.getResponseBody', { requestId: e.requestId });
         const text = base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body;
@@ -81,7 +125,7 @@ async function intercept(page, { auth, html, url }) {
   });
 }
 
-async function withPage(fn) {
+async function withPage(fn, { guard } = {}) {
   const chrome = await chromeLauncher.launch({
     chromePath: process.env.CHROME_PATH || undefined,
     chromeFlags: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
@@ -89,6 +133,7 @@ async function withPage(fn) {
   let browser;
   try {
     browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${chrome.port}`, defaultViewport: null });
+    if (guard) await guardOtherTargets(browser, guard);
     const page = (await browser.pages())[0] ?? (await browser.newPage());
     return await fn(page);
   } finally {
@@ -119,13 +164,20 @@ export async function renderPdf(path, base = process.env.APP_INTERNAL_URL || 'ht
 }
 
 /** One Lighthouse run of a URL through a Puppeteer page. */
-export async function runOnPage(url, config, flags, { auth, html } = {}) {
+export async function runOnPage(url, config, flags, { auth, html, guard = createGuard() } = {}) {
   return withPage(async (page) => {
-    await intercept(page, { auth, html, url });
-    const result = await lighthouse(url, flags, config, page);
+    await intercept(page, { auth, html, url, guard });
+    let result;
+    try {
+      result = await lighthouse(url, flags, config, page);
+    } catch (e) {
+      throw new Error(blockedMessage(guard) || e.message);
+    }
+    // A page that was refused is a failed run, whatever Lighthouse made of it.
+    if (guard.blocked.some((b) => b.type === 'Document')) throw new Error(blockedMessage(guard));
     result.lhr.__console = result.artifacts?.ConsoleMessages ?? [];
     return result.lhr;
-  });
+  }, { guard });
 }
 
 /**
@@ -172,8 +224,9 @@ async function act(page, s) {
  * stopped it early, if any (with the steps measured before it).
  */
 export async function runFlow(steps, config, { auth } = {}) {
+  const guard = createGuard();
   return withPage(async (page) => {
-    await intercept(page, { auth, url: '' });
+    await intercept(page, { auth, url: '', guard });
     const flow = await startFlow(page, { config });
     let error = '';
     let failedStep = '';
@@ -197,13 +250,15 @@ export async function runFlow(steps, config, { auth } = {}) {
             await flow.endTimespan();
           }
         }
+        // A refused page can still leave Lighthouse a report; the step failed all the same.
+        if (guard.blocked.some((b) => b.type === 'Document')) throw new Error('refused');
       } catch (e) {
-        error = e.message;
+        error = blockedMessage(guard) || e.message;
         failedStep = p.name;
         break;
       }
     }
     const result = await flow.createFlowResult();
     return { steps: result.steps.map((s) => ({ name: s.name, lhr: s.lhr })), error: error ? `${failedStep}: ${error}` : '' };
-  });
+  }, { guard });
 }

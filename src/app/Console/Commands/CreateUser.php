@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Support\TwoFactor;
 use Illuminate\Console\Command;
 use Illuminate\Support\Str;
 
@@ -33,9 +34,17 @@ class CreateUser extends Command
             $user->role = 'viewer';
         }
         $user->save();
+        // This is the way back in for someone locked out, so it clears two-factor too.
+        $hadTwoFactor = $user->hasTwoFactor();
+        if ($hadTwoFactor || $user->two_factor_secret) {
+            TwoFactor::disable($user);
+        }
 
         $this->info(($isNew ? 'Created' : 'Reset password for')." {$user->email} ({$user->role}).");
         $this->line("Temporary password: $password");
+        if ($hadTwoFactor) {
+            $this->line('Two-factor was turned off. They can set it up again from their account page.');
+        }
 
         return self::SUCCESS;
     }

@@ -75,6 +75,28 @@ class SettingsTest extends TestCase
         $this->assertSame('', Backup::settings()['secret']);
     }
 
+    public function test_amazon_s3_needs_a_region_but_no_endpoint(): void
+    {
+        Process::fake();
+        $this->actingAs($this->admin());
+        $aws = ['dest' => 's3', 'provider' => 'AWS', 'bucket' => 'my-perf-backups', 'path' => 'prod', 'key' => 'AKIATEST', 'secret' => 'test-secret', 'keep' => 7];
+
+        $this->put(route('settings.backup'), $aws)->assertSessionHasErrors('region');
+        $this->put(route('settings.backup'), $aws + ['region' => 'eu-west-2', 'endpoint' => ''])->assertSessionHasNoErrors();
+
+        $remote = Backup::remote();
+        $this->assertSame('dest:my-perf-backups/prod', $remote['path']);
+        $this->assertSame('AWS', $remote['env']['RCLONE_CONFIG_DEST_PROVIDER']);
+        $this->assertSame('eu-west-2', $remote['env']['RCLONE_CONFIG_DEST_REGION']);
+        $this->assertSame('true', $remote['env']['RCLONE_CONFIG_DEST_NO_CHECK_BUCKET']);
+        $this->assertArrayNotHasKey('RCLONE_CONFIG_DEST_ENDPOINT', $remote['env']);
+        $this->assertSame('Amazon S3: my-perf-backups/prod', Backup::describe());
+
+        // A leftover endpoint (say from R2) is ignored for AWS.
+        Backup::save(['endpoint' => 'https://abc123.r2.cloudflarestorage.com']);
+        $this->assertArrayNotHasKey('RCLONE_CONFIG_DEST_ENDPOINT', Backup::remote()['env']);
+    }
+
     public function test_google_drive_needs_a_real_token(): void
     {
         Process::fake();

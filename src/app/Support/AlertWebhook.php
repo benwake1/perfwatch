@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Setting;
+use App\Models\Site;
 use Closure;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -31,6 +32,38 @@ class AlertWebhook
     public static function save(?string $url): void
     {
         Setting::put(self::SETTING, $url);
+    }
+
+    /**
+     * The webhooks an alert about this site goes to: the site's own, the
+     * install-wide one, or both, by the site's mode. A site without its own
+     * webhook uses the install-wide one. Null site (a system alert): the
+     * install-wide one.
+     *
+     * @return list<string>
+     */
+    public static function urlsFor(?Site $site): array
+    {
+        $global = self::url();
+        $own = $site?->alert_webhook;
+        if (! $own) {
+            return $global ? [$global] : [];
+        }
+        $urls = $site->alert_webhook_mode === 'instead' ? [$own] : [$own, $global];
+
+        return array_values(array_unique(array_filter($urls)));
+    }
+
+    /** Post an alert about a site to its webhooks. Returns what was done, e.g. ['posted to the webhook', 'webhook failed: ...']. */
+    public static function notify(?Site $site, string $title, string $text): array
+    {
+        $done = [];
+        foreach (self::urlsFor($site) as $url) {
+            $error = self::send($title, $text, $url);
+            $done[] = $error ? "webhook failed: $error" : 'posted to the webhook';
+        }
+
+        return $done;
     }
 
     /** What kind of channel the URL points at, from its host. */

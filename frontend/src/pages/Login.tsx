@@ -1,16 +1,16 @@
 import { useForm, usePage } from "@inertiajs/react";
 import type { SharedProps } from "@/lib/types";
 import { AuthLayout } from "@/layouts/AuthLayout";
-import { ErrorBox } from "@/components/flash";
+import { ErrorBox, Flash } from "@/components/flash";
 import { CheckField, Field, Hint } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-type Props = { providers: { label: string; href: string }[] };
+type Props = { providers: { label: string; href: string }[]; canReset: boolean };
 
-export default function Login({ providers }: Props) {
+export default function Login({ providers, canReset }: Props) {
   // Page errors, not just the form's: a failed SSO sign-in lands here with one too.
-  const { errors } = usePage<SharedProps>().props;
+  const { errors, flash } = usePage<SharedProps>().props;
   const form = useForm({ email: "", password: "", remember: true });
   return (
     <AuthLayout title="Sign in" description="Real-user, lab and CrUX performance for your sites.">
@@ -37,11 +37,24 @@ export default function Login({ providers }: Props) {
             form.post("/login", { onFinish: () => form.reset("password") });
           }}
         >
+          <Flash status={flash?.status} />
           <ErrorBox errors={[errors.email, errors.password]} />
           <Field label="Email" htmlFor="email">
             <Input id="email" type="email" required autoFocus autoComplete="username" value={form.data.email} onChange={(e) => form.setData("email", e.target.value)} />
           </Field>
-          <Field label="Password" htmlFor="password">
+          <Field
+            label={
+              <span className="flex w-full items-center justify-between gap-2">
+                Password
+                {canReset && (
+                  <a href="/forgot-password" className="text-xs font-normal text-primary hover:underline" tabIndex={-1}>
+                    Forgot password?
+                  </a>
+                )}
+              </span>
+            }
+            htmlFor="password"
+          >
             <Input id="password" type="password" required autoComplete="current-password" value={form.data.password} onChange={(e) => form.setData("password", e.target.value)} />
           </Field>
           <CheckField id="remember" checked={form.data.remember} onChange={(v) => form.setData("remember", v)}>

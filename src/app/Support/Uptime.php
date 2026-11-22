@@ -164,12 +164,8 @@ class Uptime
                 $done[] = 'email failed: '.$e->getMessage();
             }
         }
-        if (AlertWebhook::url()) {
-            $error = AlertWebhook::send($subject, $text);
-            $done[] = $error ? "webhook failed: $error" : 'posted to the webhook';
-        }
 
-        return $done;
+        return array_merge($done, AlertWebhook::notify($site, $subject, $text));
     }
 
     /** Availability, response times and outages for the Uptime page. */

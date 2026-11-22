@@ -50,7 +50,7 @@ class ExportController extends Controller
             SELECT source, url, device, max(run_at) AS last_run, argMax(score, run_at) AS score, argMax(a11y_score, run_at) AS a11y,
                    argMax(lcp, run_at) AS lcp, argMax(cls, run_at) AS cls, argMax(tbt, run_at) AS tbt, argMax(fcp, run_at) AS fcp,
                    argMax(ttfb, run_at) AS ttfb, argMax(page_bytes, run_at) AS bytes, argMax(requests, run_at) AS requests, argMax(error, run_at) AS error
-            FROM lab_runs WHERE site_id = {site:UInt32}
+            FROM lab_runs WHERE site_id = {site:UInt32} AND source != 'competitor'
             GROUP BY source, url, device ORDER BY url, device, source", ['site' => $site->id]);
 
         $num = fn ($v, int $d = 0) => is_numeric($v) ? round((float) $v, $d) : '';

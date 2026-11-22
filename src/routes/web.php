@@ -1,18 +1,23 @@
 <?php
 
+use App\Http\Controllers\AccountTwoFactorController;
+use App\Http\Controllers\AuditController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ExportController;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\LabTaskController;
 use App\Http\Controllers\NoticeController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ReleaseController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\ShareController;
+use App\Http\Controllers\StatusPageController;
 use App\Http\Controllers\SiteController;
 use App\Http\Controllers\SsoController;
 use App\Http\Controllers\StatusController;
+use App\Http\Controllers\TwoFactorController;
 use App\Http\Controllers\UserController;
 use App\Support\Ingest;
 use Illuminate\Support\Facades\Route;
@@ -21,6 +26,12 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::get('/two-factor', [TwoFactorController::class, 'show'])->name('two-factor');
+    Route::post('/two-factor', [TwoFactorController::class, 'verify'])->middleware('throttle:10,1');
+    Route::get('/forgot-password', [PasswordResetController::class, 'showForgot'])->name('password.request');
+    Route::post('/forgot-password', [PasswordResetController::class, 'sendLink'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('/reset-password/{token}', [PasswordResetController::class, 'showReset'])->name('password.reset');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:10,1')->name('password.update');
     Route::get('/setup', [AuthController::class, 'showSetup'])->name('setup');
     Route::post('/setup', [AuthController::class, 'setup'])->middleware('throttle:10,1');
     Route::get('/auth/{provider}/redirect', [SsoController::class, 'redirect'])->whereIn('provider', ['google', 'github'])->name('sso.redirect');
@@ -37,10 +48,18 @@ Route::get('/health', function () {
 // Read-only share links: opening one lets the browser view that one site's dashboard.
 Route::get('/share/{token}', [ShareController::class, 'open'])->middleware('throttle:30,1')->name('share.open');
 
+// Opt-in public status page per site. Not under /status: that's the admin system status.
+Route::get('/s/{slug}.json', [StatusPageController::class, 'json'])->where('slug', '[a-z0-9]{16,64}')->middleware('throttle:60,1')->name('statuspage.json');
+Route::get('/s/{slug}', [StatusPageController::class, 'show'])->where('slug', '[a-z0-9]{16,64}')->middleware('throttle:60,1')->name('statuspage');
+
 Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::get('/account', [UserController::class, 'account'])->name('account');
     Route::put('/account/password', [UserController::class, 'updatePassword'])->name('account.password');
+    Route::post('/account/two-factor', [AccountTwoFactorController::class, 'begin'])->middleware('throttle:10,1')->name('account.two-factor.begin');
+    Route::post('/account/two-factor/confirm', [AccountTwoFactorController::class, 'confirm'])->middleware('throttle:10,1')->name('account.two-factor.confirm');
+    Route::delete('/account/two-factor', [AccountTwoFactorController::class, 'disable'])->middleware('throttle:10,1')->name('account.two-factor.disable');
+    Route::post('/account/two-factor/recovery-codes', [AccountTwoFactorController::class, 'recoveryCodes'])->middleware('throttle:10,1')->name('account.two-factor.codes');
     Route::post('/account/tokens', [UserController::class, 'storeToken'])->middleware('throttle:10,1')->name('account.tokens.store');
     Route::delete('/account/tokens/{token}', [UserController::class, 'destroyToken'])->whereNumber('token')->name('account.tokens.destroy');
 
@@ -64,17 +83,24 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/report', [ReportController::class, 'updateBrand'])->name('settings.report');
         Route::put('/sites/{site}/report-mail', [ReportController::class, 'updateSchedule'])->name('report.schedule');
         Route::post('/sites/{site}/report-mail/send', [ReportController::class, 'sendNow'])->middleware('throttle:3,10')->name('report.send');
+        Route::put('/sites/{site}/status-page', [StatusPageController::class, 'update'])->name('statuspage.update');
+        Route::post('/sites/{site}/status-page/regenerate', [StatusPageController::class, 'regenerate'])->name('statuspage.regenerate');
+        Route::put('/sites/{site}/alert-webhook', [SiteController::class, 'updateWebhook'])->middleware('throttle:10,1')->name('site.webhook');
+        Route::post('/sites/{site}/alert-webhook/test', [SiteController::class, 'testWebhook'])->middleware('throttle:5,1')->name('site.webhook.test');
         Route::post('/sites/{site}/shares', [ShareController::class, 'store'])->name('share.store');
         Route::delete('/sites/{site}/shares/{link}', [ShareController::class, 'destroy'])->name('share.destroy');
 
+        Route::get('/audit', [AuditController::class, 'index'])->name('audit');
         Route::get('/users', [UserController::class, 'index'])->name('users');
         Route::post('/users', [UserController::class, 'store'])->name('user.store');
         Route::put('/users/{user}', [UserController::class, 'update'])->name('user.update');
         Route::delete('/users/{user}', [UserController::class, 'destroy'])->name('user.destroy');
+        Route::delete('/users/{user}/two-factor', [UserController::class, 'resetTwoFactor'])->name('user.two-factor.reset');
 
         Route::get('/settings', [SettingsController::class, 'show'])->name('settings');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
         Route::put('/settings/backup', [SettingsController::class, 'updateBackup'])->name('settings.backup');
+        Route::put('/settings/security', [SettingsController::class, 'updateSecurity'])->name('settings.security');
         Route::put('/settings/lab', [SettingsController::class, 'updateLab'])->name('settings.lab');
         Route::post('/settings/backup/run', [SettingsController::class, 'runBackup'])->name('settings.backup.run');
         Route::put('/settings/mail', [SettingsController::class, 'updateMail'])->name('settings.mail');
@@ -123,6 +149,7 @@ Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}/lab/runs/{run}/report', [DashboardController::class, 'labReport'])->where('run', '[A-Za-z0-9-]{8,64}')->name('site.lab.report');
     Route::get('/sites/{site}/errors', [DashboardController::class, 'errors'])->name('site.errors');
     Route::get('/sites/{site}/cache', [DashboardController::class, 'cache'])->name('site.cache');
+    Route::get('/sites/{site}/custom', [DashboardController::class, 'custom'])->name('site.custom');
     Route::get('/sites/{site}/conversions', [DashboardController::class, 'conversions'])->name('site.conversions');
     Route::get('/sites/{site}/crux', [DashboardController::class, 'crux'])->name('site.crux');
     Route::get('/sites/{site}/uptime', [DashboardController::class, 'uptime'])->name('site.uptime');

@@ -36,8 +36,7 @@ class SendRegressionAlerts extends Command
     public function handle(): int
     {
         $users = User::where('alerts', true)->get();
-        $hook = AlertWebhook::url();
-        if ($users->isEmpty() && ! $hook) {
+        if ($users->isEmpty() && ! AlertWebhook::url() && ! Site::whereNotNull('alert_webhook')->exists()) {
             $this->info('Nobody has regression alerts turned on, and no webhook is set up.');
 
             return self::SUCCESS;
@@ -99,10 +98,11 @@ class SendRegressionAlerts extends Command
                     $this->error("Email failed: {$e->getMessage()}");
                 }
             }
-            if ($hook) {
+            if (AlertWebhook::urlsFor($site)) {
                 [, $text] = self::message($site, $newRum, $newLab, forEmail: false);
-                $error = AlertWebhook::send($subject, $text, $hook);
-                $error ? $this->error("Webhook failed: $error") : $this->info("Posted to the webhook: $subject");
+                foreach (AlertWebhook::notify($site, $subject, $text) as $r) {
+                    str_contains($r, 'failed') ? $this->error("$r: $subject") : $this->info("Posted to the webhook: $subject");
+                }
             }
         }
 

@@ -33,6 +33,8 @@ type User = {
   url: string;
   allSites: boolean;
   siteIds: number[];
+  twoFactor: boolean;
+  twoFactorUrl: string;
 };
 type SiteRef = { id: number; name: string };
 
@@ -95,7 +97,7 @@ export default function Users({
                 <Fragment key={u.id}>
                   <TableRow>
                     <TableCell className="font-medium whitespace-nowrap">
-                      {u.name} {u.me && <Tag>you</Tag>}
+                      {u.name} {u.me && <Tag>you</Tag>} {u.twoFactor && <Tag>2FA</Tag>}
                     </TableCell>
                     <TableCell>{u.email}</TableCell>
                     <TableCell>
@@ -139,7 +141,17 @@ export default function Users({
                     <TableCell className="text-muted-foreground">
                       {u.lastLogin}
                     </TableCell>
-                    <TableCell className="text-right">
+                    <TableCell className="text-right whitespace-nowrap">
+                      {u.twoFactor && !u.me && (
+                        <ConfirmAction
+                          url={u.twoFactorUrl}
+                          title={`Reset two-factor for ${u.name}?`}
+                          description="Their authenticator app and recovery codes stop working, and they can sign in with just their password. They can set it up again on their account page."
+                          confirm="Reset"
+                        >
+                          Reset 2FA
+                        </ConfirmAction>
+                      )}{" "}
                       {!u.me && (
                         <ConfirmAction
                           url={u.url}

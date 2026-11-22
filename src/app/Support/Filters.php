@@ -40,6 +40,11 @@ class Filters
         'path' => ['path', 'Page'],
     ];
 
+    /** Most custom-dimension filters at once; each is `dim.key=value` in the query string. */
+    public const MAX_DIM_FILTERS = 3;
+
+    public const DIM_PREFIX = 'dim.';
+
     public string $range = self::DEFAULT_RANGE;
 
     public int $hours = 168;
@@ -79,7 +84,45 @@ class Filters
             }
         }
 
+        // Custom dimensions: ?dim.plan=pro. PHP turns the dot into an underscore in $request->query(), so read the raw query string.
+        foreach (self::rawQuery($request) as $name => $value) {
+            if (count($f->dims()) >= self::MAX_DIM_FILTERS) {
+                break;
+            }
+            if (preg_match('/^dim\.([a-z0-9_-]{1,32})$/', $name, $m) && $value !== '') {
+                $f->active[self::DIM_PREFIX.$m[1]] = mb_substr($value, 0, 100);
+            }
+        }
+
         return $f;
+    }
+
+    /** The query string as name => value with names exactly as sent (PHP would rewrite dots), including parameters set by code. */
+    private static function rawQuery(Request $request): array
+    {
+        $out = [];
+        foreach (explode('&', (string) $request->server->get('QUERY_STRING', '')) as $pair) {
+            if ($pair === '') {
+                continue;
+            }
+            [$name, $value] = array_pad(explode('=', $pair, 2), 2, '');
+            $out[urldecode($name)] = urldecode($value);
+        }
+
+        return $out;
+    }
+
+    /** The active custom-dimension filters, key => value (without the dim. prefix). */
+    public function dims(): array
+    {
+        $out = [];
+        foreach ($this->active as $k => $v) {
+            if (str_starts_with($k, self::DIM_PREFIX)) {
+                $out[substr($k, strlen(self::DIM_PREFIX))] = $v;
+            }
+        }
+
+        return $out;
     }
 
     /** WHERE clause for the current period. */
@@ -122,8 +165,13 @@ class Filters
     {
         $sql = '';
         foreach ($this->active as $key => $value) {
-            $column = self::DIMENSIONS[$key][0];
-            $sql .= " AND $column = {f_$key:String}";
+            if (isset(self::DIMENSIONS[$key])) {
+                $sql .= ' AND '.self::DIMENSIONS[$key][0]." = {f_$key:String}";
+            }
+        }
+        // Custom dimensions: the key and the value are both bound parameters.
+        for ($i = 0, $n = count($this->dims()); $i < $n; $i++) {
+            $sql .= " AND custom_dims[{fdk_$i:String}] = {fdv_$i:String}";
         }
 
         return $sql;
@@ -137,7 +185,15 @@ class Filters
                 'pfrom' => gmdate('Y-m-d H:i:s', 2 * $this->from - $this->to)];
         }
         foreach ($this->active as $key => $value) {
-            $params["f_$key"] = $value;
+            if (isset(self::DIMENSIONS[$key])) {
+                $params["f_$key"] = $value;
+            }
+        }
+        $i = 0;
+        foreach ($this->dims() as $key => $value) {
+            $params["fdk_$i"] = $key;
+            $params["fdv_$i"] = $value;
+            $i++;
         }
 
         return $params;
@@ -263,15 +319,28 @@ class Filters
             'ranges' => array_map(fn ($k) => ['value' => $k, 'label' => self::RANGES[$k][1]], array_keys(self::RANGES)),
             'window' => $this->isWindow() ? ['from' => $q['from'], 'to' => $q['to']] : null,
             'active' => (object) $this->active,
-            'labels' => array_map(fn ($d) => $d[1], self::DIMENSIONS),
+            'labels' => array_map(fn ($d) => $d[1], self::DIMENSIONS) + $this->customLabels($options),
             'options' => (object) $options,
             'bucketMinutes' => $this->bucketMinutes(),
         ];
     }
 
+    /** Filter labels for the custom dimensions in use: "dim.plan" => "plan". */
+    private function customLabels(array $options): array
+    {
+        $labels = [];
+        foreach (array_merge(array_keys($options), array_keys($this->active)) as $key) {
+            if (str_starts_with((string) $key, self::DIM_PREFIX)) {
+                $labels[$key] = substr($key, strlen(self::DIM_PREFIX));
+            }
+        }
+
+        return $labels;
+    }
+
     public function label(string $key): string
     {
-        return self::DIMENSIONS[$key][1] ?? $key;
+        return self::DIMENSIONS[$key][1] ?? (str_starts_with($key, self::DIM_PREFIX) ? substr($key, strlen(self::DIM_PREFIX)) : $key);
     }
 
     /** Query-string key for a ClickHouse column, for "click a row to filter". */

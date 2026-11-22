@@ -14,7 +14,15 @@ use Illuminate\Support\Facades\Process;
  */
 class Backup
 {
-    public const TABLES = ['pageviews', 'lab_runs', 'crux', 'errors'];
+    /**
+     * Every ClickHouse table that is backed up and restored. lab_debug is left
+     * out on purpose: it is throwaway debug output with a 30-day TTL. A test
+     * (BackupTablesTest) fails when a table in init.sql is in neither list.
+     */
+    public const TABLES = ['pageviews', 'lab_runs', 'lab_task_runs', 'crux', 'errors', 'uptime_checks'];
+
+    /** Tables deliberately not backed up. */
+    public const SKIPPED_TABLES = ['lab_debug'];
 
     /** Setting keys. Secrets are only ever written, never sent back to the page. */
     public const FIELDS = [
@@ -84,6 +92,10 @@ class Backup
                 if ($s['bucket'] === '' || $s['key'] === '' || $s['secret'] === '') {
                     return null;
                 }
+                // Plain AWS S3 needs no endpoint. Ignore a leftover one (from R2, say) so it can't break the copy.
+                if ($s['provider'] === 'AWS') {
+                    $s['endpoint'] = '';
+                }
                 $env = [
                     'RCLONE_CONFIG_DEST_TYPE' => 's3',
                     'RCLONE_CONFIG_DEST_PROVIDER' => $s['provider'] ?: 'Other',
@@ -91,8 +103,11 @@ class Backup
                     'RCLONE_CONFIG_DEST_SECRET_ACCESS_KEY' => $s['secret'],
                     'RCLONE_CONFIG_DEST_ENDPOINT' => $s['endpoint'],
                     'RCLONE_CONFIG_DEST_REGION' => $s['region'] ?: ($s['provider'] === 'Cloudflare' ? 'auto' : ''),
-                    // Bucket-scoped keys (R2's usual kind) can't list or create buckets.
+                    // Bucket-scoped keys (R2's, or an AWS IAM policy limited to one bucket) can't
+                    // create or look up buckets, so don't try. The bucket must already exist.
                     'RCLONE_CONFIG_DEST_NO_CHECK_BUCKET' => 'true',
+                    // Never pick up credentials from the container's own environment.
+                    'RCLONE_CONFIG_DEST_ENV_AUTH' => 'false',
                 ];
                 $path = trim($s['bucket'].'/'.trim($s['path'], '/'), '/');
                 break;

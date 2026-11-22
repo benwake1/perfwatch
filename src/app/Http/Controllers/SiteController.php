@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\SiteShell;
+use App\Support\Audit;
 use App\Models\Site;
 use App\Models\Template;
+use App\Support\AlertWebhook;
 use App\Support\Crux;
 use App\Support\LabBudgets;
 use App\Support\Exclude;
@@ -34,6 +36,7 @@ class SiteController extends Controller
     {
         $data = $this->validated($request);
         $site = Site::create($data);
+        Audit::record('site.created', $site, ['name' => $site->name, 'origin' => $site->origin]);
         $this->pullIfNewKey($site, $data);
 
         return redirect()->route('site.install', $site)
@@ -107,6 +110,17 @@ YAML;
                 'destroyUrl' => route('share.destroy', [$site, $l], false),
             ])->values(),
             'shareUrl' => session('share_url'),
+            'statusPage' => [
+                'enabled' => (bool) $site->status_page_enabled,
+                'title' => $site->status_page_title ?? '',
+                'responseTimes' => (bool) $site->status_page_response_times,
+                'indexable' => (bool) $site->status_page_indexable,
+                'url' => $site->status_page_slug ? route('statuspage', $site->status_page_slug) : null,
+                'jsonUrl' => $site->status_page_slug ? route('statuspage.json', $site->status_page_slug) : null,
+                'updateUrl' => route('statuspage.update', $site, false),
+                'regenerateUrl' => route('statuspage.regenerate', $site, false),
+                'uptimeOn' => (bool) $site->uptime_enabled,
+            ],
             'urls' => [
                 'update' => route('site.update', $site, false),
                 'destroy' => route('site.destroy', $site, false),
@@ -116,7 +130,12 @@ YAML;
                 'share' => route('share.store', $site, false),
                 'reportSchedule' => route('report.schedule', $site, false),
                 'reportSend' => route('report.send', $site, false),
+                'webhook' => route('site.webhook', $site, false),
+                'webhookTest' => route('site.webhook.test', $site, false),
             ],
+            'webhook' => $site->alert_webhook ? ['kind' => AlertWebhook::label(AlertWebhook::kind($site->alert_webhook)),
+                'masked' => AlertWebhook::mask($site->alert_webhook), 'mode' => $site->alert_webhook_mode] : null,
+            'globalWebhook' => (bool) AlertWebhook::url(),
             'reportMail' => [
                 'recipients' => implode("\n", $site->report_recipients ?? []),
                 'lastSent' => $site->report_sent_month && $site->report_recipients
@@ -140,6 +159,8 @@ YAML;
                 'lab_interval_minutes' => (int) ($site->lab_interval_minutes ?? 360),
                 'competitors' => implode("\n", $site->competitors ?? []),
                 'psi_enabled' => (bool) $site->psi_enabled,
+                'lab_competitors' => (bool) $site->lab_competitors,
+                'lab_competitors_desktop' => (bool) $site->lab_competitors_desktop,
                 'query_params' => implode(', ', $site->query_params ?? Site::DEFAULT_QUERY_PARAMS),
                 'conversions_enabled' => (bool) $site->conversions_enabled,
                 'capture_console' => (bool) $site->capture_console,
@@ -172,6 +193,7 @@ YAML;
         $targets = array_values(array_filter($site->targetList(), fn ($t) => ! ($t['type'] === $data['type'] && $t['metric'] === $data['metric'])));
         $targets[] = ['type' => $data['type'], 'metric' => $data['metric'], 'value' => $value];
         $site->update(['targets' => $targets]);
+        Audit::record('target.saved', $site, ['target' => end($targets)]);
 
         return back()->with('status', 'Target saved.');
     }
@@ -180,6 +202,7 @@ YAML;
     {
         $targets = $site->targetList();
         abort_unless(isset($targets[$index]), 404);
+        Audit::record('target.deleted', $site, ['target' => $targets[$index]]);
         array_splice($targets, $index, 1);
         $site->update(['targets' => $targets]);
 
@@ -199,6 +222,7 @@ YAML;
         $budgets = array_values(array_filter(LabBudgets::list($site), fn ($b) => ! ($b['path'] === $path && $b['device'] === $data['device'] && $b['metric'] === $data['metric'])));
         $budgets[] = ['path' => $path, 'device' => $data['device'], 'metric' => $data['metric'], 'value' => $value];
         $site->update(['lab_budgets' => $budgets]);
+        Audit::record('budget.saved', $site, ['budget' => end($budgets)]);
 
         return back()->with('status', 'Budget saved. It’s checked against the next lab tests and every staging check.');
     }
@@ -207,10 +231,53 @@ YAML;
     {
         $budgets = LabBudgets::list($site);
         abort_unless(isset($budgets[$index]), 404);
+        Audit::record('budget.deleted', $site, ['budget' => $budgets[$index]]);
         array_splice($budgets, $index, 1);
         $site->update(['lab_budgets' => $budgets]);
 
         return back()->with('status', 'Budget removed.');
+    }
+
+    /** The site's own Slack/Teams webhook and whether it's used also or instead of the install-wide one. */
+    public function updateWebhook(Request $request, Site $site)
+    {
+        if ($request->boolean('remove')) {
+            $site->update(['alert_webhook' => null, 'alert_webhook_mode' => 'also']);
+            Audit::record('site.webhook_removed', $site);
+
+            return back()->with('status', 'Webhook removed. Alerts for this site follow the install-wide setting.');
+        }
+        $data = $request->validate([
+            'url' => ['nullable', 'url:https', 'max:1000'],
+            'mode' => ['required', Rule::in(['also', 'instead'])],
+        ], ['url.url' => 'Paste the whole https:// webhook address.']);
+
+        $url = trim((string) ($data['url'] ?? ''));
+        if ($url === '' && ! $site->alert_webhook) {
+            throw ValidationException::withMessages(['url' => 'Paste the webhook address.']);
+        }
+        if ($url !== '') {
+            // Post a hello first, so a wrong URL is caught now rather than when something breaks.
+            if ($error = AlertWebhook::send('PerfWatch is connected', "Alerts about {$site->name} will be posted here. ".route('site', $site), $url)) {
+                throw ValidationException::withMessages(['url' => "Couldn't post to that address: $error"]);
+            }
+            $site->alert_webhook = $url;
+        }
+        $site->alert_webhook_mode = $data['mode'];
+        $site->save();
+        Audit::record('site.webhook_saved', $site, ['url' => $url !== '' ? 'changed' : 'unchanged', 'mode' => $data['mode']]);
+
+        return back()->with('status', $url !== '' ? 'Saved, and a test message was posted to '.AlertWebhook::label(AlertWebhook::kind($url)).'.' : 'Saved.');
+    }
+
+    public function testWebhook(Site $site)
+    {
+        abort_unless($site->alert_webhook, 404);
+        if ($error = AlertWebhook::send('PerfWatch test message', "If you can read this, alerts about {$site->name} reach this channel. ".route('site', $site), $site->alert_webhook)) {
+            return back()->withErrors(['webhook' => "Posting failed: $error"]);
+        }
+
+        return back()->with('status', 'Test message posted.');
     }
 
     public function update(Request $request, Site $site)
@@ -222,7 +289,9 @@ YAML;
             $site->uptime_state = null; // turned off: start fresh when it's turned back on
             $site->uptime_fails = 0;
         }
+        $changes = Audit::dirty($site);
         $site->save();
+        $changes && Audit::record('site.updated', $site, $changes);
         $this->forgetCache($site);
         if ($pickPages) {
             \App\Support\LabPages::refresh($site);
@@ -236,6 +305,7 @@ YAML;
     {
         $this->forgetCache($site);
         $name = $site->name;
+        Audit::record('site.deleted', $site, ['name' => $name, 'origin' => $site->origin]);
         $site->delete();
 
         return redirect()->route('sites')->with('status', "Removed $name. Its collected data stays in ClickHouse until it ages out.");
@@ -253,7 +323,8 @@ YAML;
             throw ValidationException::withMessages(['pattern' => 'That regular expression is not valid.']);
         }
 
-        $site->templates()->create($data + ['position' => (int) $site->templates()->max('position') + 1]);
+        $template = $site->templates()->create($data + ['position' => (int) $site->templates()->max('position') + 1]);
+        Audit::record('template.created', $template, ['name' => $data['name'], 'pattern' => $data['pattern'], 'owner' => $data['owner'] ?? null]);
         $this->forgetCache($site);
 
         return redirect()->route('site.settings', $site)->with('status', "Template \"{$data['name']}\" added. New page views use it from now on.");
@@ -262,6 +333,7 @@ YAML;
     public function destroyTemplate(Site $site, Template $template)
     {
         abort_unless($template->site_id === $site->id, 404);
+        Audit::record('template.deleted', $template, ['name' => $template->name, 'pattern' => $template->pattern]);
         $template->delete();
         $this->forgetCache($site);
 
@@ -280,6 +352,8 @@ YAML;
             'crux_key' => ['nullable', 'string', 'max:200'],
             'crux_remove' => ['nullable', 'boolean'],
             'psi_enabled' => ['nullable', 'boolean'],
+            'lab_competitors' => ['nullable', 'boolean'],
+            'lab_competitors_desktop' => ['nullable', 'boolean'],
             'query_params' => ['nullable', 'string', 'max:1000'],
             'conversions_enabled' => ['nullable', 'boolean'],
             'capture_console' => ['nullable', 'boolean'],
@@ -318,6 +392,8 @@ YAML;
             'competitors' => $competitors,
             'lab_interval_minutes' => (int) $data['lab_interval_minutes'],
             'psi_enabled' => $request->boolean('psi_enabled'),
+            'lab_competitors' => $request->boolean('lab_competitors'),
+            'lab_competitors_desktop' => $request->boolean('lab_competitors_desktop'),
             'query_params' => $params,
             'conversions_enabled' => $request->boolean('conversions_enabled'),
             'capture_console' => $request->boolean('capture_console'),

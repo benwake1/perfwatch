@@ -118,6 +118,22 @@ class McpTest extends TestCase
         $this->assertStringContainsString('28 days', $text);
     }
 
+    public function test_breakdown_by_a_custom_dimension(): void
+    {
+        $site = Site::create(['name' => 'Shop', 'origin' => 'https://shop.example']);
+        $row = fn ($pv, $plan, $lcp) => \App\Support\BeaconRow::build(['pv' => $pv, 'url' => 'https://shop.example/', 'lcp' => $lcp, 'cd' => ['plan' => $plan]],
+            ['id' => $site->id, 'host' => 'shop.example', 'templates' => []], 'GB', '');
+        \App\Support\ClickHouse::make()->insert('pageviews', [$row('a', 'pro', 1000), $row('b', 'pro', 1200), $row('c', 'free', 4500)]);
+        $mcp = PerfWatchServer::actingAs($this->tokenUser($this->viewer(), ['mcp:read']));
+
+        $res = $mcp->tool(MetricBreakdown::class, ['site' => $site->id, 'metric' => 'lcp', 'by' => 'custom_dimension', 'dimension' => 'plan'])->assertOk();
+        $rows = self::structured($res)['rows'];
+        $this->assertSame(['pro', 'free'], array_column($rows, 'value'));
+        $this->assertStringContainsString('dim.plan=pro', $rows[0]['dashboard_url']);
+
+        $mcp->tool(MetricBreakdown::class, ['site' => $site->id, 'metric' => 'lcp', 'by' => 'custom_dimension'])->assertHasErrors(['Name the custom dimension']);
+    }
+
     public function test_read_tools_return_the_dashboard_numbers(): void
     {
         $site = $this->siteWithSecrets();

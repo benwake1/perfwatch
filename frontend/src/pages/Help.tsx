@@ -219,6 +219,21 @@ function content(t: Thresholds): Group[] {
           ],
         },
         {
+          id: "custom",
+          title: "Custom timings and dimensions",
+          summary: "Your own numbers and labels.",
+          link: (r) => r.custom,
+          linkLabel: "Custom timings",
+          body: [
+            "Timings are durations your pages measure and send themselves, such as “search results shown” or “basket ready”. Call `PerfWatch.timing('search_ready', 840)`, or use `performance.measure()` with a name starting `pw:` and it's picked up on its own. Up to 10 per page view, between 0 and 120 seconds.",
+            "Dimensions are labels on a page view, such as plan, experiment or logged in: `PerfWatch.dimension('plan', 'pro')` before the page is left, or a `<meta name=\"perfwatch:dim:plan\" content=\"pro\">` tag. Up to 5 per page view. Pick one in the filter bar to see any page for just that group, or open a timing to compare its values across a dimension.",
+            "The Custom timings page lists each timing with its p75, median and count, and a trend. The Install page has the snippets.",
+            {
+              tip: "Keep personal data such as emails or customer ids out of dimension values: they're stored like any other page view data.",
+            },
+          ],
+        },
+        {
           id: "errors",
           title: "Errors & console",
           summary: "JavaScript errors, failed requests and web fonts.",
@@ -256,6 +271,8 @@ function content(t: Thresholds): Group[] {
             "Each page shows its score, LCP, TBT, CLS, page weight by file type, Lighthouse’s top savings and a history with release markers, next to real-visitor numbers for the same page. Run a test now with the button at the top.",
             "Open a run for its timeline: a filmstrip of the screen as it loaded, the LCP element and shifted elements outlined, every request in order (with those that held up the first paint marked), fonts and the browser console.",
             "Site settings can also add the busiest pages from real traffic: the most-viewed page of each of the top 3, 5 or 10 page types over the last week. The picks are refreshed daily and shown in Site settings, so new templates get tested without anyone adding them by hand.",
+            "Competitors: with “Also lab-test the competitors” on in Site settings, the homepage of each competitor listed there (the first 5) is tested once a day at a quiet time, mobile only unless desktop is ticked, with the same throttling as your own tests. The bottom of the Lab page then compares your homepage with theirs: score, LCP, TBT, CLS, page weight and a 30-day score trend. Their results are kept apart and never affect your scores, alerts, budgets or reports.",
+            "The lab never loads private or internal addresses (localhost, 10.x, 192.168.x, cloud metadata, or a name that resolves to one), for any page or file, so a URL typed into a check or experiment can't reach services inside the server. A blocked page shows “Blocked: private address”. If your staging server really is on a private network, whoever runs the server can allow its host name with LAB_ALLOW_PRIVATE_HOSTS.",
           ],
         },
         {
@@ -348,7 +365,9 @@ function content(t: Thresholds): Group[] {
             "When an admin turns it on in Site settings, PerfWatch requests one page of the site (the home page unless you pick another path) every 1, 5 or 15 minutes from its own server, following up to five redirects and waiting up to 15 seconds.",
             "A check fails on a timeout, a connection or certificate error, or an error status (400 and above). Two failures in a row mark the site down and send an alert, by email to people with alerts on and to the chat webhook; the first success after that sends a recovery. A single failure is treated as a blip.",
             "The Uptime page shows availability over 24 hours, 7 and 30 days, response time with failed periods striped red, and each outage with its length and error. Response time here is PerfWatch's own request, not what visitors wait for: use Time to First Byte for that.",
+            "The status strip under the chart covers the whole window you picked, one block per period (15 minutes over 24 hours, an hour over 7 days, 6 hours over 30 days): green when every check answered, striped red when at least one failed, grey when there were no checks, for example before uptime was turned on. Hover a block for its times and results.",
             "For https sites PerfWatch also reads the certificate every 6 hours and shows when it expires. It warns, in the same places as outages, 14 days and 3 days before it expires and again if it does: once each, until it's renewed. That gives time to fix automatic renewal before visitors see a security warning.",
+            "An admin can also turn on a public status page in Site settings, at a secret address (/s/…). It shows whether the site is up, uptime from 24 hours to 90 days, daily and 15-minute strips and recent incidents, and optionally response times. It shows nothing else, asks search engines not to list it unless you allow that, and is cached for a minute. “New address” makes a new secret and the old link stops working. Adding .json to the address gives the same data for embedding.",
             "The client report mentions availability for the month when uptime checks ran, and AI assistants can ask about it too.",
           ],
         },
@@ -398,7 +417,9 @@ function content(t: Thresholds): Group[] {
           summary: "Hear about problems without opening the dashboard.",
           body: [
             "From your account page you can turn on a weekly summary email and alerts for the sites you choose. Alerts go out when a site gets clearly slower for real visitors or in lab tests.",
-            "Admins can also add a webhook (Slack, Teams, Discord or any URL) in Settings, which gets the same slowdowns plus warnings when PerfWatch itself goes down or recovers. Email needs an SMTP service set up in Settings.",
+            "Sites with uptime checks also alert when they go down and come back, and when their HTTPS certificate is about to expire.",
+            "When a lab budget or a field target goes from met to missed, you get one alert, and another when it's met again (checked hourly, with the notices on the Overview).",
+            "Admins can also add a webhook (Slack, Teams, Discord or any URL) in Settings, which gets the same slowdowns plus warnings when PerfWatch itself goes down or recovers. A site can also have its own webhook in Site settings, used as well as, or instead of, that one, so a client's alerts can go to their own channel. Email needs an SMTP service set up in Settings.",
             "The webhook must be a public address: PerfWatch refuses one on a private network (such as 10.x, 192.168.x or localhost), so a pasted URL can’t reach services on the server. If your chat server is on your own network, set WEBHOOK_ALLOW_PRIVATE=true in the server’s .env.",
           ],
         },
@@ -425,8 +446,33 @@ function content(t: Thresholds): Group[] {
                 "The sample rate for very busy sites, conversions tracking, share links and the deploy token for CI.",
                 "Single-page-app tracking: for storefronts that change page without a full reload (Hyvä checkout, PWA Studio, Next.js), each route change becomes its own page view with navigation type “Single-page navigation”. These have no TTFB, and Google CrUX leaves them out of its headline numbers, so filter Navigation to compare like with like. It needs Chrome 151 or later; other browsers report full page loads only. Turning it on also means the first page's CLS and INP stop at the first route change.",
                 "Uptime checks and pages picked from traffic for lab tests (see Uptime and Lab tests).",
+                "Traffic to leave out: IP addresses or ranges (your office, your team) and user agent text (monitoring tools such as Pingdom), so testing doesn’t move the numbers. It applies from then on, not to data already collected.",
+                "Monthly report by email: who gets the client report on the 1st (see Client report).",
+                "Alerts webhook: the site's own Slack or Teams address, as well as or instead of the install-wide one (see Weekly email and alerts).",
+                "Public status page and lab tests of competitors (see Uptime and Lab tests).",
               ],
             },
+          ],
+        },
+        {
+          id: "install-settings",
+          title: "Settings for the whole install",
+          summary:
+            "CrUX key, email, alerts webhook, backups and lab throttling.",
+          body: [
+            "Admins find these under Settings in the main sidebar, and they apply to every site:",
+            {
+              list: [
+                "Google CrUX API key: the default for every site. A site can use its own key instead (Site settings), so a client’s usage stays in their own Google project. The key is checked with Google before it’s saved.",
+                "Backups: where each nightly backup is copied off the server (S3-compatible storage such as Cloudflare R2, or Google Drive), with the last result and Back up now.",
+                "Email: the SMTP service for alerts, the weekly summary and monthly reports, with a test email.",
+                "Slack or Teams alerts: one webhook for every site’s slowdowns, outages and certificate warnings.",
+                "Lab test throttling: simulated or applied (see Lab throttling).",
+                "Two-factor: require it for everyone who signs in with a password.",
+              ],
+            },
+            "Passwords and keys are stored encrypted and never shown again after saving. Client report branding (agency name, logo, colours) is set on the Client report page.",
+            "The Audit log page lists every change to sites, users, settings, share links, API tokens and releases, and every sign-in and failed sign-in: who, when, from where, and what changed. Passwords, keys, tokens and webhook addresses are never stored, only that they changed. Entries are kept for a year.",
           ],
         },
         {
@@ -437,6 +483,8 @@ function content(t: Thresholds): Group[] {
             "Admins add sites, change settings and manage users. Viewers see dashboards and can run lab tests, checks, experiments and flows, but can’t change settings.",
             "Each viewer sees all sites, or only the sites ticked for them on the Users page: handy for giving a client a login that shows only their own sites. Other sites don't appear anywhere for them, including the weekly email, alerts and AI assistant answers. Admins always see every site.",
             "New people get a temporary password, shown once. Google or GitHub sign-in can be turned on by whoever runs the server, optionally letting anyone with your email domain in as a viewer.",
+            "Two-factor: on your account page choose Set up two-factor, add the secret to an authenticator app and enter the 6-digit code. Save the recovery codes: each works once if you lose your phone. Locked out with no codes? Ask an admin to reset it on the Users page. Signing in with Google or GitHub doesn't ask for a code; those providers have their own. An admin can require two-factor for password sign-ins in Settings.",
+            "Forgot your password? Use the link on the sign-in page (shown once email is set up). It works once, for 60 minutes.",
           ],
         },
         {
@@ -461,7 +509,7 @@ function content(t: Thresholds): Group[] {
               ],
             },
             "A token can only read unless you tick “Can run lab tests” when you create it. Then the assistant can also start lab tests, staging checks and experiments, as you could from the Lab page, up to 20 an hour. It can never change settings, sites or users.",
-            "The assistant can see every site you can, as you. Tokens don't expire: revoke one on the Account page when you stop using it, and it stops working straight away. Deleting a user revokes their tokens.",
+            "The assistant can see every site you can, as you. Tokens expire after 90 days unless you choose 30 days, a year or never when you create one; the Account page shows when each expires. Revoke one there when you stop using it, and it stops working straight away. Deleting a user revokes their tokens.",
             {
               tip: "Paths, element HTML, error messages and script URLs come from your website and its visitors. PerfWatch tells the assistant to treat them as data, never as instructions.",
             },
@@ -652,6 +700,22 @@ const GLOSSARY: [string, string][] = [
   [
     "Long animation frame (LoAF)",
     "A browser report of a frame that took over 50 ms, naming the scripts that ran. Behind the INP script details.",
+  ],
+  [
+    "Custom timing",
+    "A duration your own site measures and sends with its page views, shown as p75 and median.",
+  ],
+  [
+    "Custom dimension",
+    "A label your site puts on a page view (plan, experiment, logged in), usable as a filter.",
+  ],
+  [
+    "Two-factor (TOTP)",
+    "A 6-digit code from an authenticator app, asked for after the password.",
+  ],
+  [
+    "Status page",
+    "A public page at a secret address showing a site's uptime and incidents.",
   ],
 ];
 

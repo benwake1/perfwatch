@@ -12,6 +12,7 @@ import {
   Field,
   Hint,
   NativeSelect,
+  PostButton,
   Section,
 } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -36,6 +37,8 @@ type Form = {
   lab_interval_minutes: number;
   competitors: string;
   psi_enabled: boolean;
+  lab_competitors: boolean;
+  lab_competitors_desktop: boolean;
   query_params: string;
   conversions_enabled: boolean;
   capture_console: boolean;
@@ -103,6 +106,17 @@ type Edit = Common &
       destroyUrl: string;
     }[];
     shareUrl: string | null;
+    statusPage: {
+      enabled: boolean;
+      title: string;
+      responseTimes: boolean;
+      indexable: boolean;
+      url: string | null;
+      jsonUrl: string | null;
+      updateUrl: string;
+      regenerateUrl: string;
+      uptimeOn: boolean;
+    };
     urls: {
       update: string;
       destroy: string;
@@ -112,7 +126,11 @@ type Edit = Common &
       share: string;
       reportSchedule: string;
       reportSend: string;
+      webhook: string;
+      webhookTest: string;
     };
+    webhook: { kind: string; masked: string; mode: "also" | "instead" } | null;
+    globalWebhook: boolean;
     reportMail: {
       recipients: string;
       lastSent: string | null;
@@ -190,7 +208,9 @@ export default function SiteSettings(props: Create | Edit) {
       <Targets {...p} />
       <Budgets {...p} />
       <Sharing {...p} />
+      <StatusPage {...p} />
       <ReportEmails {...p} />
+      <AlertWebhookSection {...p} />
       <Section
         title="Remove site"
         description="Stops collecting and removes the site from the dashboard. The snippet on the site will be ignored."
@@ -582,6 +602,26 @@ function SettingsForm({
         >
           Also run Google PageSpeed Insights on the lab pages
         </CheckField>
+        <CheckField
+          id="s-lab-comp"
+          checked={form.data.lab_competitors}
+          onChange={(v) => form.setData("lab_competitors", v)}
+          hint="Once a day at a quiet time, the homepage of each competitor above (the first 5) goes through the same lab test as yours, so the Lab page can set your results beside theirs. Each one adds three Lighthouse runs per device per day to the lab queue. Their results never affect your scores, alerts or reports."
+        >
+          Also lab-test the competitors
+        </CheckField>
+        {form.data.lab_competitors && (
+          <div className="ml-6">
+            <CheckField
+              id="s-lab-comp-desktop"
+              checked={form.data.lab_competitors_desktop}
+              onChange={(v) => form.setData("lab_competitors_desktop", v)}
+              hint="Mobile is always tested. Desktop doubles the runs."
+            >
+              Test desktop as well
+            </CheckField>
+          </div>
+        )}
         <CheckField
           id="s-uptime"
           checked={form.data.uptime_enabled}
@@ -1070,8 +1110,201 @@ function ReportEmails({ reportMail, urls }: Edit) {
   );
 }
 
+function AlertWebhookSection({ webhook, globalWebhook, urls }: Edit) {
+  const form = useForm({ url: "", mode: webhook?.mode ?? "also" });
+  return (
+    <Section
+      id="site-webhook"
+      title="Slack or Teams for this site"
+      description="A channel of its own for this site: slowdowns, outages, certificates, and missed budgets and targets. Emails still go to the people who turned them on."
+    >
+      <form
+        className="grid gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          form.put(urls.webhook, {
+            preserveScroll: true,
+            onSuccess: () => form.setData("url", ""),
+          });
+        }}
+      >
+        <p className="text-sm">
+          {webhook ? (
+            <>
+              <strong>Posting to {webhook.kind}</strong> at{" "}
+              <Code>{webhook.masked}</Code>.
+            </>
+          ) : (
+            <>
+              <strong>Not set up</strong>.{" "}
+              {globalWebhook
+                ? "Alerts for this site go to the install-wide channel."
+                : "Alerts for this site go by email only."}
+            </>
+          )}
+        </p>
+        <Field
+          label={
+            webhook ? "Replace with a new webhook address" : "Webhook address"
+          }
+          htmlFor="sw-url"
+          error={form.errors.url}
+          hint="A Slack incoming webhook, a Teams Workflows webhook or a Discord channel webhook. PerfWatch posts a hello when you save, to check it."
+        >
+          <Input
+            id="sw-url"
+            type="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="https://hooks.slack.com/services/…"
+            value={form.data.url}
+            onChange={(e) => form.setData("url", e.target.value)}
+          />
+        </Field>
+        <Field label="Install-wide channel" htmlFor="sw-mode">
+          <NativeSelect
+            id="sw-mode"
+            value={form.data.mode}
+            onChange={(e) =>
+              form.setData("mode", e.target.value as "also" | "instead")
+            }
+          >
+            <option value="also">
+              Post here as well as the install-wide channel
+            </option>
+            <option value="instead">
+              Post here instead of the install-wide channel
+            </option>
+          </NativeSelect>
+        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="submit"
+            disabled={
+              form.processing || (!webhook && form.data.url.trim() === "")
+            }
+          >
+            {form.processing ? "Checking…" : "Save"}
+          </Button>
+          {webhook && (
+            <>
+              <PostButton url={urls.webhookTest} size="default">
+                Send a test message
+              </PostButton>
+              <ConfirmAction
+                url={urls.webhook}
+                method="put"
+                data={{ remove: 1 }}
+                title="Remove this site's webhook?"
+                description="Alerts for this site go back to the install-wide channel."
+                size="default"
+              >
+                Remove
+              </ConfirmAction>
+            </>
+          )}
+        </div>
+      </form>
+    </Section>
+  );
+}
+
 function firstError(errors: Record<string, string>): string | undefined {
   return Object.values(errors)[0];
+}
+
+function StatusPage({ statusPage: sp }: Edit) {
+  const form = useForm({
+    enabled: sp.enabled,
+    title: sp.title,
+    response_times: sp.responseTimes,
+    indexable: sp.indexable,
+  });
+  return (
+    <Section
+      id="status-page"
+      title="Public status page"
+      description="An optional page anyone can open without an account, built from this site's uptime checks: current state, 90 days of history, uptime percentages and recent incidents. It shows nothing else about the site or your other sites."
+    >
+      <form
+        className="grid max-w-2xl gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          form.put(sp.updateUrl, { preserveScroll: true });
+        }}
+      >
+        <CheckField
+          id="sp-enabled"
+          checked={form.data.enabled}
+          onChange={(v) => form.setData("enabled", v)}
+          hint={
+            sp.uptimeOn
+              ? "Anyone with the address can view it. The address can't be guessed."
+              : "Uptime checks are off for this site, so the page will say there are no recent checks. Turn them on above."
+          }
+        >
+          Turn on the public status page
+        </CheckField>
+        <Field
+          label="Title"
+          htmlFor="sp-title"
+          hint="Leave empty to use the site name."
+        >
+          <Input
+            id="sp-title"
+            maxLength={100}
+            value={form.data.title}
+            onChange={(e) => form.setData("title", e.target.value)}
+          />
+        </Field>
+        <CheckField
+          id="sp-ms"
+          checked={form.data.response_times}
+          onChange={(v) => form.setData("response_times", v)}
+        >
+          Show response times
+        </CheckField>
+        <CheckField
+          id="sp-index"
+          checked={form.data.indexable}
+          onChange={(v) => form.setData("indexable", v)}
+          hint="Off by default: the page asks search engines not to list it."
+        >
+          Let search engines list the page
+        </CheckField>
+        <div>
+          <Button type="submit" disabled={form.processing}>
+            Save status page
+          </Button>
+        </div>
+        {sp.enabled && sp.url && (
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <p className="text-sm font-medium">Page address</p>
+              <CopyBlock text={sp.url} />
+            </div>
+            <div className="grid gap-1.5">
+              <p className="text-sm font-medium">JSON, for embedding</p>
+              <CopyBlock text={sp.jsonUrl ?? ""} />
+            </div>
+          </div>
+        )}
+      </form>
+      {sp.url && (
+        <div className="mt-4">
+          <ConfirmAction
+            url={sp.regenerateUrl}
+            method="post"
+            confirm="Make new address"
+            title="Make a new address?"
+            description="The current address stops working straight away. Anyone who has it, or has embedded it, will see “not found”."
+          >
+            New address
+          </ConfirmAction>
+        </div>
+      )}
+    </Section>
+  );
 }
 
 function Sharing({ shares, shareUrl, urls }: Edit) {

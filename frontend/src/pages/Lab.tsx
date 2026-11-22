@@ -50,6 +50,10 @@ import {
 import type { Marker, Rating, Row, SharedProps, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { BudgetChips, type BudgetCheck } from "@/components/lab-kit";
+import {
+  CompetitorComparison,
+  type CompetitorLab,
+} from "@/components/competitor-lab";
 
 type Issue = { title: string; ms?: number; count?: number };
 type LabRow = Row & {
@@ -92,6 +96,7 @@ type Props = ShellProps & {
   throttling: string;
   labPicks: Record<string, { type: string; views: number }>;
   runUrl: string | null;
+  competitorLab: CompetitorLab;
 };
 
 const scoreRating = (s: unknown): Rating => {
@@ -181,6 +186,10 @@ export default function Lab(props: Props) {
           />
         ))
       )}
+      <CompetitorComparison
+        data={props.competitorLab}
+        settingsHref={auth?.admin ? routes.settings : null}
+      />
     </AppShell>
   );
 }

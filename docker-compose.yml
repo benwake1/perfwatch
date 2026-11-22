@@ -51,6 +51,8 @@ services:
       PDF_QUEUE: "perf:pdf_jobs"
       APP_INTERNAL_URL: "http://app:8080"
       LAB_THROTTLING: "${LAB_THROTTLING:-simulate}"
+      # Private hosts (comma separated) the lab may reach, e.g. a staging server on your network. Empty = none.
+      LAB_ALLOW_PRIVATE_HOSTS: "${LAB_ALLOW_PRIVATE_HOSTS:-}"
       CLICKHOUSE_URL: "http://clickhouse:8123"
       CLICKHOUSE_DB: "${CLICKHOUSE_DB:-perf}"
       CLICKHOUSE_USER: "${CLICKHOUSE_USER:-perf}"

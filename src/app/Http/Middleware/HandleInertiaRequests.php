@@ -36,6 +36,7 @@ class HandleInertiaRequests extends Middleware
                 'account' => route('account', [], false),
                 'users' => route('users', [], false),
                 'appSettings' => route('settings', [], false),
+                'audit' => route('audit', [], false),
                 'newSite' => route('site.create', [], false),
                 'logout' => route('logout', [], false),
             ] : null,

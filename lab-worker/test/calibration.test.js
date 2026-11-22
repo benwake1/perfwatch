@@ -41,3 +41,10 @@ test('each job runs with the throttling method it asks for, and records it', () 
   const job = { site_id: 1, url: 'https://shop.example/', device: 'mobile', throttling: 'devtools' };
   assert.equal(toRow(job, null, 0, 'x').throttling, 'devtools');
 });
+
+test('a competitor job is marked in its row, anything else is a local run', () => {
+  const job = { site_id: 1, url: 'https://rival.example/', device: 'mobile' };
+  assert.equal(toRow({ ...job, source: 'competitor' }, null, 0, 'x').source, 'competitor');
+  assert.equal(toRow(job, null, 0, 'x').source, 'local');
+  assert.equal(toRow({ ...job, source: 'psi' }, null, 0, 'x').source, 'local');
+});

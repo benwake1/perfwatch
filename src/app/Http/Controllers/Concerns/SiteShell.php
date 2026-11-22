@@ -52,6 +52,7 @@ trait SiteShell
                 'third' => route('site.third', $site, false),
                 'releases' => route('site.releases', $site, false),
                 'cache' => route('site.cache', $site, false),
+                'custom' => route('site.custom', $site, false),
                 'conversions' => route('site.conversions', $site, false),
                 'errors' => route('site.errors', $site, false),
                 'lab' => route('site.lab', $site, false),

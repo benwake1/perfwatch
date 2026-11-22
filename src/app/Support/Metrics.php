@@ -475,7 +475,91 @@ class Metrics
             WHERE {$this->f->periodWhere()}
         ", $this->p)[0] ?? [];
 
-        return array_map(fn ($values) => array_values(array_filter((array) $values, fn ($v) => $v !== '')), $row);
+        $options = array_map(fn ($values) => array_values(array_filter((array) $values, fn ($v) => $v !== '')), $row);
+
+        // The site's own dimensions (PerfWatch.dimension), as "dim.key" => values.
+        foreach ($this->customDimensions(5, 25) as $d) {
+            $options[Filters::DIM_PREFIX.$d['key']] = array_column($d['values'], 'value');
+        }
+
+        return $options;
+    }
+
+    // ----- Custom timings and dimensions ---------------------------------
+
+    /** Each custom timing the site sends: page views, p75, median and p95, busiest first. */
+    public function customTimings(int $limit = 50): array
+    {
+        return $this->ch->select("
+            SELECT name, count() AS views, quantileTDigest(0.75)(ms) AS p75, quantileTDigest(0.5)(ms) AS median, quantileTDigest(0.95)(ms) AS p95
+            FROM pageviews FINAL
+            ARRAY JOIN mapKeys(custom_timings) AS name, mapValues(custom_timings) AS ms
+            WHERE {$this->f->where()}
+            GROUP BY name ORDER BY views DESC, name LIMIT $limit
+        ", $this->p);
+    }
+
+    /** One custom timing per bucket: p75 and median. */
+    public function customTimingTrend(string $name): array
+    {
+        $rows = $this->ch->select("
+            SELECT {$this->f->bucketSql()} AS t, count() AS views, quantileTDigest(0.75)(custom_timings[{ct_name:String}]) AS p75,
+                quantileTDigest(0.5)(custom_timings[{ct_name:String}]) AS median
+            FROM pageviews FINAL
+            WHERE {$this->f->where()} AND mapContains(custom_timings, {ct_name:String})
+            GROUP BY t ORDER BY t
+        ", $this->p + ['ct_name' => $name]);
+
+        return $rows ? $this->fill($rows) : [];
+    }
+
+    /** One custom timing split by the values of a custom dimension. */
+    public function customTimingBy(string $name, string $dimension, int $limit = 15): array
+    {
+        return $this->ch->select("
+            SELECT custom_dims[{cd_key:String}] AS value, count() AS views, quantileTDigest(0.75)(custom_timings[{ct_name:String}]) AS p75,
+                quantileTDigest(0.5)(custom_timings[{ct_name:String}]) AS median
+            FROM pageviews FINAL
+            WHERE {$this->f->where()} AND mapContains(custom_timings, {ct_name:String}) AND mapContains(custom_dims, {cd_key:String})
+            GROUP BY value ORDER BY views DESC LIMIT $limit
+        ", $this->p + ['ct_name' => $name, 'cd_key' => $dimension]);
+    }
+
+    /**
+     * The site's custom dimensions, busiest first: [{key, views, values: [{value, views}]}],
+     * with the period only (not the dimension filters) so the filter dropdowns keep all their choices.
+     */
+    public function customDimensions(int $keys = 8, int $values = 25): array
+    {
+        $rows = $this->ch->select("
+            SELECT k AS dim, v AS value, count() AS views
+            FROM pageviews FINAL
+            ARRAY JOIN mapKeys(custom_dims) AS k, mapValues(custom_dims) AS v
+            WHERE {$this->f->periodWhere()}
+            GROUP BY k, v ORDER BY views DESC LIMIT $values BY k LIMIT 400
+        ", $this->p);
+        $by = [];
+        foreach ($rows as $r) {
+            $by[$r['dim']]['key'] = $r['dim'];
+            $by[$r['dim']]['views'] = ($by[$r['dim']]['views'] ?? 0) + (int) $r['views'];
+            $by[$r['dim']]['values'][] = ['value' => $r['value'], 'views' => (int) $r['views']];
+        }
+        usort($by, fn ($a, $b) => $b['views'] <=> $a['views']);
+
+        return array_slice($by, 0, $keys);
+    }
+
+    /** A metric split by a custom dimension, like byColumn() does for the built-in ones. */
+    public function byDimension(string $metric, string $key, int $limit = 12): array
+    {
+        $metric = self::check($metric);
+
+        return $this->ch->select("
+            SELECT custom_dims[{cd_key:String}] AS value, count() AS views, round(sum(1 / greatest(sample_rate, 0.001))) AS est_views, {$this->ratingColumns([$metric])}
+            FROM pageviews FINAL
+            WHERE {$this->f->where()} AND $metric IS NOT NULL AND mapContains(custom_dims, {cd_key:String})
+            GROUP BY value ORDER BY views DESC LIMIT $limit
+        ", $this->p + ['cd_key' => $key]);
     }
 
     // ----- LCP ----------------------------------------------------------
@@ -873,7 +957,7 @@ class Metrics
                 argMax(error, run_at) AS error, argMax(throttling, run_at) AS throttling,
                 argMaxIf(run_id, run_at, run_id != '' AND run_id IN (SELECT run_id FROM lab_debug WHERE site_id = {site:UInt32})) AS run_id
             FROM lab_runs
-            WHERE site_id = {site:UInt32}
+            WHERE site_id = {site:UInt32} AND source != 'competitor'
             GROUP BY source, url, path, device ORDER BY url, device
         ", $this->p);
 
@@ -961,7 +1045,7 @@ class Metrics
         return $this->ch->select("
             SELECT r.run_id AS run_id, formatDateTime(r.run_at, '%Y-%m-%d %H:%i') AS run_at, r.score AS score, r.lcp AS lcp
             FROM lab_runs AS r
-            WHERE r.site_id = {site:UInt32} AND r.url = {url:String} AND r.device = {device:String} AND r.run_id != ''
+            WHERE r.site_id = {site:UInt32} AND r.source != 'competitor' AND r.url = {url:String} AND r.device = {device:String} AND r.run_id != ''
               AND r.run_id IN (SELECT run_id FROM lab_debug WHERE site_id = {site:UInt32})
             ORDER BY r.run_at DESC LIMIT $limit
         ", $this->p + ['url' => $url, 'device' => $device]);
@@ -1043,7 +1127,7 @@ class Metrics
         $rows = $this->ch->select("
             SELECT url, device, source, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS t, score, a11y_score, throttling
             FROM lab_runs
-            WHERE site_id = {site:UInt32} AND run_at >= now() - INTERVAL $days DAY AND error = '' AND score IS NOT NULL
+            WHERE site_id = {site:UInt32} AND source != 'competitor' AND run_at >= now() - INTERVAL $days DAY AND error = '' AND score IS NOT NULL
             ORDER BY run_at
         ", $this->p);
 

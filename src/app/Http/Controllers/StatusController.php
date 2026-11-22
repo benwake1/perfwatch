@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Audit;
 use App\Models\Site;
 use App\Support\ClickHouse;
 use App\Support\SystemStatus;
@@ -41,6 +42,7 @@ class StatusController extends Controller
             return back()->withErrors(['status' => 'Flush failed: '.mb_substr($e->getMessage(), 0, 300)]);
         }
         $out = trim(Artisan::output());
+        Audit::record('status.flush');
 
         return back()->with('status', $out !== '' ? "$out into ClickHouse." : 'Flushed: nothing was waiting.');
     }
@@ -53,6 +55,7 @@ class StatusController extends Controller
     public function clearLocks()
     {
         Artisan::call('schedule:clear-cache');
+        Audit::record('status.clear_locks');
 
         return back()->with('status', 'Cleared the scheduler’s locks. Stuck jobs run again within a minute.');
     }

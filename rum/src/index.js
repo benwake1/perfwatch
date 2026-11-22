@@ -28,6 +28,13 @@
 // With &console=1 (a site setting) console.error and console.warn calls are
 // sent too. Messages are cleaned of emails, numbers and tokens on the server.
 // Web fonts: when each font the page used started and finished loading.
+// Custom timings: performance.measure('pw:checkout') (names starting "pw:") or
+// PerfWatch.timing('search', 143) send your own milliseconds with the page view.
+// Custom dimensions: PerfWatch.dimension('plan', 'pro') or <meta
+// name="perfwatch:dim:plan" content="pro"> label the page view, so any
+// dashboard can be filtered by them. At most 10 timings and 5 dimensions a page
+// view; names are lower-cased to [a-z0-9_.-], values are cut at 100 characters.
+// `perfwatch` is the same object as `PerfWatch`.
 // Single-page apps (when the site turns it on, the snippet carries &spa=1):
 // each route change Chrome reports as a soft navigation becomes a page view of
 // its own, with nav "soft-navigation", its own URL, metrics and errors. The
@@ -52,6 +59,14 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
   const captureConsole = opt('console') === '1';
   const spa = opt('spa') === '1';
   let data;
+  // Custom timings and dimensions (see the header). Dimensions belong to the
+  // visit and carry over to later page views of a single-page app; timings
+  // belong to one page view.
+  const MAX_TIMINGS = 10;
+  const MAX_DIMS = 5;
+  const dims = {};
+  const cleanName = (n, len, dots) => String(n == null ? '' : n).trim().toLowerCase()
+    .replace(dots ? /[^a-z0-9_.-]/g : /[^a-z0-9_-]/g, '_').slice(0, len);
   // Callable before or after sampling; it only records anything on sampled page views.
   window.PerfWatch = window.PerfWatch || {};
   window.PerfWatch.conversion = (name, value, currency) => {
@@ -61,6 +76,27 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.cvc = currency ? String(currency).slice(0, 3) : '';
     maybeFlush();
   };
+
+  window.PerfWatch.timing = (name, ms) => {
+    if (!data) return;
+    const n = cleanName(name, 40, true);
+    if (!n || typeof ms !== 'number' || !isFinite(ms) || ms < 0 || ms > 120000) return;
+    const mt = cur.mt || (cur.mt = {});
+    if (!(n in mt) && Object.keys(mt).length >= MAX_TIMINGS) return;
+    mt[n] = Math.round(ms);
+    maybeFlush();
+  };
+  window.PerfWatch.dimension = (key, value) => {
+    if (!data) return;
+    const k = cleanName(key, 32, false);
+    if (!k) return;
+    const v = String(value == null ? '' : value).trim().slice(0, 100);
+    if (v === '') delete dims[k];
+    else if (k in dims || Object.keys(dims).length < MAX_DIMS) dims[k] = v;
+    else return;
+    maybeFlush();
+  };
+  window.perfwatch = window.PerfWatch;
 
   // With conversions on, sampling is decided once per tab session, so a sampled
   // visit keeps all its page views and the conversion isn't lost.
@@ -267,7 +303,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
   // place by a back/forward-cache restore). With it, a metric carrying a new
   // soft-navigation id starts a new record; a late metric for an earlier
   // navigation still goes to that one and re-sends it.
-  let cur = { id: null, t0: 0, data, errs, sent: '' };
+  let cur = { id: null, t0: 0, data, errs, sent: '', mt: {}, mi: 0 };
   let recs = [cur];
   const isSoft = (m) => m.navigationType === 'soft-navigation';
   function recFor(m) {
@@ -295,7 +331,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.nav = 'soft-navigation';
     if (session) data.land = 0;
     errs = new Map();
-    cur = { id: m.navigationId, t0: m.navigationStartTime || 0, data, errs, sent: '' };
+    cur = { id: m.navigationId, t0: m.navigationStartTime || 0, data, errs, sent: '', mt: {}, mi: measureCount() };
     recs.push(cur);
     if (recs.length > 5) recs.shift();
     return cur;
@@ -404,6 +440,34 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.cvc = String(cfg.conversionCurrency || (meta && meta.dataset.currency) || '').trim().slice(0, 3);
   }
 
+  const measures = () => { try { return performance.getEntriesByType('measure'); } catch (e) { return []; } };
+  const measureCount = () => measures().length;
+
+  // This page view's custom timings: performance.measure('pw:...') entries made
+  // since it began, then PerfWatch.timing() calls (which win). Dimensions: meta
+  // tags, then PerfWatch.dimension() calls (which win). Left out when empty.
+  function custom() {
+    const ct = {};
+    const add = (name, ms) => {
+      const n = cleanName(name, 40, true);
+      if (n && typeof ms === 'number' && isFinite(ms) && ms >= 0 && ms <= 120000 && (n in ct || Object.keys(ct).length < MAX_TIMINGS)) ct[n] = Math.round(ms);
+    };
+    const all = measures();
+    for (let i = cur.mi || 0; i < all.length; i++) {
+      if (all[i].name.slice(0, 3) === 'pw:') add(all[i].name.slice(3), all[i].duration);
+    }
+    for (const n in cur.mt) add(n, cur.mt[n]);
+    const cd = {};
+    document.querySelectorAll('meta[name^="perfwatch:dim:"]').forEach((el) => {
+      const k = cleanName(el.getAttribute('name').slice(14), 32, false);
+      const v = String(el.content || '').trim().slice(0, 100);
+      if (k && v && (k in cd || Object.keys(cd).length < MAX_DIMS)) cd[k] = v;
+    });
+    for (const k in dims) if (k in cd || Object.keys(cd).length < MAX_DIMS) cd[k] = dims[k];
+    if (Object.keys(ct).length) data.ct = ct; else delete data.ct;
+    if (Object.keys(cd).length) data.cd = cd; else delete data.cd;
+  }
+
   // What the page says about itself, read from the DOM as it is now.
   function stamp() {
     data.pt = pageType();
@@ -411,6 +475,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     data.cur = currency();
     conversion();
     resources();
+    custom();
   }
   // Send a record. The current one is stamped first unless the page has
   // already moved on (a route change stamps it just before).
@@ -449,6 +514,8 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
     cur.id = null;
     cur.t0 = 0;
     cur.sent = '';
+    cur.mt = {};
+    cur.mi = measureCount();
     recs = [cur];
   }, true);
 })();

@@ -21,6 +21,10 @@ const DIMENSIONS: [string, string][] = [
   ["cache", "Any cache state"],
 ];
 
+/** The site's own dimensions (PerfWatch.dimension), which arrive as "dim.plan" keys in the options. */
+const customDimensions = (f: FilterProps): [string, string][] =>
+  [...new Set([...Object.keys(f.options), ...Object.keys(f.active)])].filter((k) => k.startsWith("dim.")).map((k) => [k, `All ${k.slice(4)}`]);
+
 /** Range and dimension dropdowns; active filters show as removable chips. Every change is a new, shareable URL. */
 export function FilterBar({ filters: f, path }: { filters: FilterProps; path: string }) {
   const [copied, setCopied] = useState(false);
@@ -49,7 +53,7 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
           </SelectContent>
         </Select>
 
-        {DIMENSIONS.map(([key, all]) => {
+        {[...DIMENSIONS, ...customDimensions(f)].map(([key, all]) => {
           const values = f.options[key] ?? [];
           const current = f.active[key];
           if (values.length < 2 && current === undefined) return null;

@@ -109,7 +109,68 @@ class BeaconRow
             'conversion_currency' => $conversion !== '' && $num('cvv') !== null ? (self::currency($b['cvc'] ?? null) ?: self::currency($b['cur'] ?? null)) : '',
         ] + self::fonts($b['fonts'] ?? null);
 
+        // Maps are only sent when there is something in them: an empty PHP array would reach ClickHouse as [], not {}.
+        if ($timings = self::customTimings($b['ct'] ?? null)) {
+            $row['custom_timings'] = $timings;
+        }
+        if ($dims = self::customDims($b['cd'] ?? null)) {
+            $row['custom_dims'] = $dims;
+        }
+
         return $row;
+    }
+
+    /** Most custom timings and dimensions kept for one page view. */
+    public const MAX_CUSTOM_TIMINGS = 10;
+
+    public const MAX_CUSTOM_DIMS = 5;
+
+    /** Longest custom timing: two minutes, in milliseconds. */
+    public const MAX_CUSTOM_MS = 120_000;
+
+    /** A custom timing or dimension name: lower case, [a-z0-9_.-] for timings and [a-z0-9_-] for dimensions, '' when nothing is left. */
+    public static function customName(mixed $name, int $max, bool $dots): string
+    {
+        if (! is_scalar($name)) {
+            return '';
+        }
+        $n = preg_replace($dots ? '/[^a-z0-9_.-]/' : '/[^a-z0-9_-]/', '_', strtolower(trim((string) $name)));
+
+        return mb_substr((string) $n, 0, $max);
+    }
+
+    /** Custom timings from the beacon as name => whole milliseconds (0 to two minutes), at most ten. */
+    public static function customTimings(mixed $raw): array
+    {
+        $out = [];
+        foreach (is_array($raw) ? $raw : [] as $name => $ms) {
+            $n = self::customName($name, 40, true);
+            if ($n === '' || ! is_numeric($ms) || ! is_finite((float) $ms) || $ms < 0 || $ms > self::MAX_CUSTOM_MS) {
+                continue;
+            }
+            if (! isset($out[$n]) && count($out) >= self::MAX_CUSTOM_TIMINGS) {
+                continue;
+            }
+            $out[$n] = (int) round((float) $ms);
+        }
+
+        return $out;
+    }
+
+    /** Custom dimensions from the beacon as key => value (values cut at 100 characters, control characters removed), at most five. */
+    public static function customDims(mixed $raw): array
+    {
+        $out = [];
+        foreach (is_array($raw) ? $raw : [] as $key => $value) {
+            $k = self::customName($key, 32, false);
+            $v = is_scalar($value) ? trim(mb_substr((string) preg_replace('/[\x00-\x1F\x7F]/u', ' ', (string) $value), 0, 100)) : '';
+            if ($k === '' || $v === '' || (! isset($out[$k]) && count($out) >= self::MAX_CUSTOM_DIMS)) {
+                continue;
+            }
+            $out[$k] = $v;
+        }
+
+        return $out;
     }
 
     /** Web fonts from the beacon as parallel arrays for the font_* columns. */

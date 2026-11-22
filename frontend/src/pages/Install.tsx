@@ -193,6 +193,37 @@ export default function Install(props: Props) {
         </div>
       </Section>
 
+      <Section
+        title="4. Custom timings and dimensions (optional)"
+        description={
+          <>
+            Send your own measurements with the page view, and label page views so any dashboard can be filtered by them. They show on the{" "}
+            <AppLink className="text-primary hover:underline" href={routes.custom}>
+              Custom timings
+            </AppLink>{" "}
+            page.
+          </>
+        }
+      >
+        <div className="grid gap-3">
+          <CopyBlock
+            text={`// A timing in milliseconds: any performance.measure() named "pw:..." is picked up
+performance.measure('pw:search', 'search-start');
+// ...or send the number yourself (0 to 120 s, at most 10 per page view)
+PerfWatch.timing('checkout.address', 412);
+
+// A label on the page view (at most 5, values up to 100 characters)
+PerfWatch.dimension('plan', 'pro');`}
+          />
+          <CopyBlock text={'<meta name="perfwatch:dim:experiment" content="new-header">'} />
+          <Hint>
+            Call these after the snippet has loaded and before the page is hidden: the page view is sent when the visitor leaves it. If it has already gone, the next send
+            carries the update. In a single-page app, dimensions carry over to later page views and timings belong to the page view they were recorded on. Names are
+            lower-cased to <Code>a-z 0-9 _ . -</Code>. Keep personal data out of values.
+          </Hint>
+        </div>
+      </Section>
+
       <Section title="Good to know">
         <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed">
           <li>

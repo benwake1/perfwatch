@@ -34,6 +34,9 @@ class CheckController extends Controller
             'devices' => ['nullable', 'array'],
             'devices.*' => ['in:mobile,desktop'],
         ]);
+        if (LabTasks::privateHost((string) parse_url($data['base_url'], PHP_URL_HOST))) {
+            return response()->json(['error' => 'That is a private or local address, which the lab can\'t test. Use a public host name.'], 422);
+        }
         if (! LabTasks::allowed($site, $data['base_url'])) {
             return response()->json(['error' => 'That host isn’t allowed. Add it under Staging checks in the site’s settings.',
                 'allowed' => LabTasks::allowedHosts($site)], 422);

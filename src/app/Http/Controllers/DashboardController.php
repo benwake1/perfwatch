@@ -7,8 +7,10 @@ use App\Support\Crux;
 use App\Support\Fmt;
 use App\Models\Notice;
 use App\Models\Site;
+use App\Support\BeaconRow;
 use App\Support\ClickHouse;
 use App\Support\LabTasks;
+use App\Support\LabCompetitors;
 use App\Support\LabThrottling;
 use App\Support\Filters;
 use App\Support\Metrics;
@@ -134,6 +136,34 @@ class DashboardController extends Controller
     }
 
     /** Whether the site answers: availability, response time and outages from the uptime checks. */
+    /** The timings and dimensions the site sends itself (PerfWatch.timing, performance.measure('pw:...'), PerfWatch.dimension). */
+    public function custom(Request $request, Site $site)
+    {
+        [$f, $m, $common] = $this->setup($request, $site, 'custom');
+
+        $timings = $m->customTimings();
+        $dimensions = $m->customDimensions();
+        $names = array_column($timings, 'name');
+        $timing = BeaconRow::customName($request->query('timing', ''), 40, true);
+        if (! in_array($timing, $names, true)) {
+            $timing = $names[0] ?? '';
+        }
+        $keys = array_column($dimensions, 'key');
+        $by = BeaconRow::customName($request->query('by', ''), 32, false);
+        if (! in_array($by, $keys, true)) {
+            $by = $keys[0] ?? '';
+        }
+
+        return Inertia::render('Custom', $this->shell($f, $common) + [
+            'timings' => $timings,
+            'dimensions' => $dimensions,
+            'timing' => $timing,
+            'by' => $by,
+            'trend' => $timing !== '' ? $m->customTimingTrend($timing) : [],
+            'breakdown' => $timing !== '' && $by !== '' ? $m->customTimingBy($timing, $by) : [],
+        ]);
+    }
+
     public function uptime(Request $request, Site $site)
     {
         [$f, , $common] = $this->setup($request, $site, 'uptime', options: false);
@@ -228,6 +258,7 @@ class DashboardController extends Controller
                 ->filter(fn ($p) => isset($p['url'], $p['type']) && ! in_array($p['url'], $site->lab_urls ?? [], true))
                 ->mapWithKeys(fn ($p) => [$p['url'] => ['type' => $p['type'], 'views' => (int) ($p['views'] ?? 0)]])->all(),
             'runUrl' => auth()->check() ? route('site.lab.run', $site, false) : null,
+            'competitorLab' => LabCompetitors::compare($site, ClickHouse::make()),
         ]);
     }
 

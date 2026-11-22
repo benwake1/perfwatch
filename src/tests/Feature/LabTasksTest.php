@@ -296,4 +296,42 @@ class LabTasksTest extends TestCase
 
         $this->actingAs($this->viewer())->get($res->json('url'))->assertNotFound();
     }
+
+    public function test_private_and_local_hosts_are_refused_for_staging_and_experiments(): void
+    {
+        $site = $this->site();
+        $this->actingAs($this->admin());
+        foreach (['localhost', 'app.localhost', '127.0.0.1', '10.0.0.5', '172.20.0.3', '192.168.1.9', '169.254.169.254', '100.64.0.1', '0.0.0.0', '2130706433', '0x7f.1', '[::1]', '[fd00::1]', '[::ffff:10.0.0.1]'] as $host) {
+            $this->assertTrue(LabTasks::privateHost(trim($host, '[]')), $host);
+            $this->put(route('staging.update', $site), ['hosts' => $host])->assertSessionHasErrors('hosts');
+        }
+        foreach (['93.184.216.34', 'staging.shop.example', '2606:4700::1111'] as $host) {
+            $this->assertFalse(LabTasks::privateHost($host), $host);
+        }
+
+        $site->update(['staging_hosts' => ['staging.shop.example', '10.0.0.5']]);
+        $this->post(route('check.store', $site), ['base_url' => 'http://10.0.0.5/'])->assertSessionHasErrors('base_url');
+        $this->post(route('experiment.store', $site), ['name' => 'x', 'url' => 'http://169.254.169.254/latest', 'device' => 'mobile', 'head' => '<meta>'])->assertSessionHasErrors('url');
+        $this->assertSame([], $this->queued);
+
+        $flow = ['name' => 'Basket', 'devices' => ['mobile'], 'steps' => [['action' => 'visit', 'url' => 'http://10.0.0.5/']]];
+        $this->post(route('flow.store', $site), $flow)->assertSessionHasErrors('steps.0.url');
+        $this->assertSame(0, $site->flows()->count());
+    }
+
+    public function test_the_check_api_refuses_a_private_address(): void
+    {
+        $site = $this->site();
+        $site->update(['staging_hosts' => ['10.0.0.5']]);
+        $this->withToken($site->deploy_token)->postJson('/api/checks', ['base_url' => 'http://10.0.0.5'])->assertStatus(422)->assertJsonPath('error', fn ($m) => str_contains($m, 'private'));
+        $this->assertSame([], $this->queued);
+    }
+
+    public function test_an_allow_listed_private_host_is_accepted(): void
+    {
+        config(['perf.lab_allow_private_hosts' => 'Staging.Internal, 10.0.0.5']);
+        $this->assertFalse(LabTasks::privateHost('10.0.0.5'));
+        $this->assertFalse(LabTasks::privateHost('staging.internal'));
+        $this->assertTrue(LabTasks::privateHost('10.0.0.6'));
+    }
 }

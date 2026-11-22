@@ -72,7 +72,11 @@ CREATE TABLE IF NOT EXISTS perf.pageviews
     font_urls         Array(String) DEFAULT [],
     font_start        Array(Float32) DEFAULT [],
     font_end          Array(Float32) DEFAULT [],
-    font_bytes        Array(UInt32) DEFAULT []
+    font_bytes        Array(UInt32) DEFAULT [],
+
+    -- What the site sends itself: timings in ms from performance.measure('pw:name') or PerfWatch.timing(), and labels from PerfWatch.dimension() or perfwatch:dim meta tags.
+    custom_timings    Map(LowCardinality(String), UInt32),
+    custom_dims       Map(LowCardinality(String), String)
 )
 ENGINE = ReplacingMergeTree(received_at)
 PARTITION BY toYYYYMM(started_at)

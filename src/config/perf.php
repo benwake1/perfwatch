@@ -15,6 +15,9 @@ return [
         'password' => env('CLICKHOUSE_PASSWORD', ''),
     ],
 
+    // How long the audit log (Audit page) keeps entries, in days.
+    'audit_retention_days' => (int) env('AUDIT_RETENTION_DAYS', 365),
+
     // Where backups are written inside the containers (./backups on the server).
     'backup_dir' => env('BACKUP_DIR', '/backups'),
 
@@ -43,6 +46,9 @@ return [
     // Redis lists shared with the lab worker.
     'beacon_queue' => 'perf:beacons',
     'lab_queue' => 'perf:lab_jobs',
+    // Private hosts the lab may test (comma separated), set for the worker too. Without this, staging and
+    // experiment URLs on localhost or a private IP are refused.
+    'lab_allow_private_hosts' => env('LAB_ALLOW_PRIVATE_HOSTS', ''),
     // Lighthouse throttling for lab tests when none is chosen in Settings: simulate or devtools.
     'lab_throttling' => env('LAB_THROTTLING', 'simulate'),
 

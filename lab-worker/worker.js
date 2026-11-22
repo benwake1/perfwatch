@@ -3,7 +3,6 @@
 // Chrome, keeps the median run and writes it to ClickHouse.
 import lighthouse, { desktopConfig } from 'lighthouse';
 import * as constants from 'lighthouse/core/config/constants.js';
-import * as chromeLauncher from 'chrome-launcher';
 import { createClient } from 'redis';
 import { randomUUID } from 'node:crypto';
 import { debugData, slimReport, weightByType } from './extract.js';
@@ -78,26 +77,11 @@ export function labConfig(device, multiplier = 4, extra = {}, method = 'simulate
 const FLAGS = { output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices'] };
 
 export async function runOnce(url, device, multiplier = 4, variant = null, auth = null, method = THROTTLING) {
-  // Blocked URLs are a Lighthouse setting; HTTP auth and HTML changes need a Puppeteer page.
+  // Blocked URLs are a Lighthouse setting. Every run goes through a Puppeteer page, so the SSRF
+  // guard (private addresses refused) covers scheduled tests too, and HTTP auth and HTML changes work.
   const extra = variant?.block?.length ? { blockedUrlPatterns: variant.block } : {};
-  if (auth || variant?.html) {
-    return runOnPage(url, labConfig(device, multiplier, extra, method), { ...FLAGS, throttlingMethod: method }, { auth, html: variant?.html });
-  }
-  const chrome = await chromeLauncher.launch({
-    chromePath: process.env.CHROME_PATH || undefined,
-    chromeFlags: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],
-  });
-  try {
-    // Best practices brings the console, deprecation and browser-issue audits.
-    const flags = { ...FLAGS, throttlingMethod: method, port: chrome.port };
-    const config = labConfig(device, multiplier, extra, method);
-    const result = await lighthouse(url, flags, config);
-    // Console messages of every level live in the artifacts, not the report.
-    result.lhr.__console = result.artifacts?.ConsoleMessages ?? [];
-    return result.lhr;
-  } finally {
-    await chrome.kill();
-  }
+  // Best practices brings the console, deprecation and browser-issue audits.
+  return runOnPage(url, labConfig(device, multiplier, extra, method), { ...FLAGS, throttlingMethod: method }, { auth, html: variant?.html });
 }
 
 /** Pick the run with the median performance score (ties broken by LCP). */
@@ -168,7 +152,8 @@ export function toRow(job, lhr, runs, error = '', runId = '') {
     opportunities: JSON.stringify(lhr ? opportunities(lhr) : []),
     a11y_issues: JSON.stringify(lhr ? a11yIssues(lhr) : []),
     error: String(error || lhr?.runtimeError?.message || '').slice(0, 1000),
-    source: 'local',
+    // 'competitor' marks a competitor's homepage, which every query for the site's own results leaves out.
+    source: job.source === 'competitor' ? 'competitor' : 'local',
     throttling: throttlingOf(job),
     run_id: runId,
   };

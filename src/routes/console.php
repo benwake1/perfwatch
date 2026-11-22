@@ -16,6 +16,9 @@ Schedule::command('perf:crux --if-requested')->everyMinute()->withoutOverlapping
 // Queue scheduled lab tests; each site sets its own interval.
 Schedule::command('perf:lab')->everyFifteenMinutes()->withoutOverlapping()->onSuccess(fn () => Heartbeat::beat('lab'));
 
+// Competitor homepages for sites that turned that on: once a day at a quiet time, behind the site's own tests.
+Schedule::command('perf:lab-competitors')->dailyAt('03:17')->withoutOverlapping();
+
 // Google PageSpeed Insights for sites that turned it on: daily, plus "Run tests now".
 // In the background, so slow PSI calls never hold up the beacon flush.
 Schedule::command('perf:psi')->dailyAt('05:07')->withoutOverlapping()->runInBackground()->onSuccess(fn () => Heartbeat::beat('psi'));
@@ -45,3 +48,6 @@ Schedule::command('perf:uptime')->everyMinute()->withoutOverlapping(2)->runInBac
 
 // The monthly client report by email: queued on the 1st from 07:00 UTC, sent once printed.
 Schedule::command('perf:send-reports')->everyFiveMinutes()->withoutOverlapping(10);
+
+// The audit log keeps a year by default (AUDIT_RETENTION_DAYS).
+Schedule::command('perf:prune-audit')->dailyAt('03:11')->withoutOverlapping();

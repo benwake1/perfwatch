@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Head, usePage } from "@inertiajs/react";
-import { Activity, LayoutDashboard, Plus, Settings, UserRound, Users } from "lucide-react";
+import { Activity, LayoutDashboard, Plus, ScrollText, Settings, UserRound, Users } from "lucide-react";
 import { AppLink } from "@/components/app-link";
 import { Flash, IngestWarning } from "@/components/flash";
 import { HealthLink } from "@/components/health";
@@ -34,7 +34,7 @@ export function PlainShell({
   title: string;
   intro?: ReactNode;
   actions?: ReactNode;
-  section: "sites" | "new" | "users" | "account" | "settings" | "status";
+  section: "sites" | "new" | "users" | "account" | "settings" | "status" | "audit";
   back?: { href: string; label: string };
   children: ReactNode;
 }) {
@@ -47,6 +47,7 @@ export function PlainShell({
               { key: "new", label: "Add a site", href: nav.newSite, icon: Plus },
               { key: "users", label: "Users", href: nav.users, icon: Users },
               { key: "settings", label: "Settings", href: nav.appSettings, icon: Settings },
+              { key: "audit", label: "Audit log", href: nav.audit, icon: ScrollText },
             ]
           : []),
         { key: "account", label: "Your account", href: nav.account, icon: UserRound },

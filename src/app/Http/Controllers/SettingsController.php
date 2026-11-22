@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Audit;
 use App\Models\Setting;
 use App\Models\Site;
 use App\Support\AlertWebhook;
@@ -10,6 +11,7 @@ use App\Support\Crux;
 use App\Support\LabThrottling;
 use App\Support\MailSettings;
 use App\Support\Psi;
+use App\Support\TwoFactor;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\Rule;
@@ -20,7 +22,7 @@ use Inertia\Inertia;
 /** App-wide settings (admins only): the default CrUX API key, backups and outgoing email. */
 class SettingsController extends Controller
 {
-    public function show()
+    public function show(Request $request)
     {
         $key = Crux::globalKey();
 
@@ -49,6 +51,7 @@ class SettingsController extends Controller
             // The URL is a secret: anyone with it can post to the channel.
             'webhook' => $hook ? ['kind' => AlertWebhook::label(AlertWebhook::kind($hook)), 'masked' => AlertWebhook::mask($hook)] : null,
             'lab' => ['throttling' => LabThrottling::current(), 'env' => LabThrottling::fromEnv(), 'saved' => LabThrottling::saved()],
+            'security' => ['requireTwoFactor' => TwoFactor::required(), 'mine' => $request->user()->hasTwoFactor()],
             'mailEnv' => ! MailSettings::saved() && ! in_array(config('mail.default'), ['log', 'array', null], true),
             'urls' => [
                 'crux' => route('settings.update', [], false),
@@ -60,8 +63,20 @@ class SettingsController extends Controller
                 'webhook' => route('settings.webhook', [], false),
                 'webhookTest' => route('settings.webhook.test', [], false),
                 'lab' => route('settings.lab', [], false),
+                'security' => route('settings.security', [], false),
             ],
         ]);
+    }
+
+    /** Whether password sign-ins must have two-factor. SSO sign-ins are never asked: the provider handles it. */
+    public function updateSecurity(Request $request)
+    {
+        $data = $request->validate(['require_two_factor' => ['required', 'boolean']]);
+        Setting::put(TwoFactor::SETTING, $data['require_two_factor'] ? '1' : null);
+
+        return back()->with('status', $data['require_two_factor']
+            ? 'Two-factor is now required for password sign-ins. People without it are sent to set it up the next time they open a page.'
+            : 'Two-factor is optional again.');
     }
 
     /** How lab tests throttle the test browser. Applies from the next test; runs are only compared with runs made the same way. */
@@ -70,6 +85,7 @@ class SettingsController extends Controller
         $data = $request->validate(['throttling' => ['required', Rule::in(LabThrottling::METHODS)]]);
         $before = LabThrottling::current();
         Setting::put(LabThrottling::SETTING, $data['throttling']);
+        $before === $data['throttling'] || Audit::record('settings.lab_updated', null, ['throttling' => Audit::change($before, $data['throttling'])]);
         if ($before === $data['throttling']) {
             return back()->with('status', 'Saved.');
         }
@@ -86,6 +102,7 @@ class SettingsController extends Controller
 
         if ($request->boolean('crux_remove')) {
             Setting::put(Crux::SETTING, null);
+            Audit::record('settings.crux_updated', null, ['crux_key' => 'removed']);
 
             return back()->with('status', config('perf.crux_key')
                 ? 'Removed the saved key. Sites without their own key now use CRUX_API_KEY from .env.'
@@ -102,6 +119,7 @@ class SettingsController extends Controller
         }
 
         Setting::put(Crux::SETTING, $key);
+        Audit::record('settings.crux_updated', null, ['crux_key' => Audit::REDACTED]);
         Crux::requestPull();
 
         $status = 'Key saved and checked. CrUX data for every site using it is being pulled now; it shows within a few minutes.';
@@ -131,7 +149,7 @@ class SettingsController extends Controller
             'keep' => ['required', 'integer', 'min:1', 'max:60'],
             'provider' => ['nullable', Rule::in(['Cloudflare', 'AWS', 'Other'])],
             'endpoint' => ['nullable', 'url:https', 'max:255'],
-            'region' => ['nullable', 'string', 'max:50'],
+            'region' => ['nullable', 'string', 'max:50', 'regex:/^[a-z0-9\-]*$/'],
             'bucket' => ['nullable', 'required_if:dest,s3', 'string', 'max:100', 'regex:/^[a-z0-9][a-z0-9.\-]+$/'],
             'path' => ['nullable', 'string', 'max:200', 'regex:/^[\w\-\/. ]*$/'],
             'key' => ['nullable', 'required_if:dest,s3', 'string', 'max:200'],
@@ -140,11 +158,15 @@ class SettingsController extends Controller
             'drive_folder' => ['nullable', 'string', 'max:200', 'regex:/^[\w\-\/. ]*$/'],
         ], [
             'bucket.regex' => 'Bucket names use lower-case letters, numbers, dots and dashes.',
+            'region.regex' => 'Regions look like eu-west-2 (lower-case letters, numbers and dashes).',
             'endpoint.url' => 'The endpoint must be an https:// address.',
         ]);
         $data['dest'] ??= '';
         if ($data['dest'] === 's3' && ($data['provider'] ?? '') !== 'AWS' && empty($data['endpoint'])) {
             return back()->withInput()->withErrors(['endpoint' => 'Add the endpoint, e.g. https://<account id>.r2.cloudflarestorage.com']);
+        }
+        if ($data['dest'] === 's3' && ($data['provider'] ?? '') === 'AWS' && empty($data['region'])) {
+            return back()->withInput()->withErrors(['region' => 'Amazon S3 needs the bucket\'s region, e.g. eu-west-2.']);
         }
         if (! empty($data['drive_token']) && ! is_array(json_decode($data['drive_token'], true))) {
             return back()->withInput()->withErrors(['drive_token' => 'Paste the whole token rclone printed, from { to }.']);
@@ -166,7 +188,9 @@ class SettingsController extends Controller
             }
         }
 
+        $before = Backup::settings();
         Backup::save($candidate);
+        Audit::record('settings.backup_updated', null, Audit::diff($before, $candidate));
 
         return back()->with('status', $data['dest'] === ''
             ? 'Saved. Backups stay on this server only.'
@@ -176,6 +200,7 @@ class SettingsController extends Controller
     public function runBackup()
     {
         Backup::requestRun();
+        Audit::record('backup.run');
 
         return back()->with('status', 'Backup started. It takes a minute or so; refresh this page to see the result.');
     }
@@ -184,6 +209,7 @@ class SettingsController extends Controller
     {
         if ($request->boolean('remove')) {
             MailSettings::clear();
+            Audit::record('settings.mail_updated', null, ['mail' => 'removed']);
 
             return back()->with('status', 'Email settings removed.');
         }
@@ -196,7 +222,9 @@ class SettingsController extends Controller
             'from_address' => ['required', 'email', 'max:255'],
             'from_name' => ['nullable', 'string', 'max:100'],
         ]);
+        $before = MailSettings::all();
         MailSettings::save($data);
+        Audit::record('settings.mail_updated', null, Audit::diff($before, $data));
 
         return back()->with('status', 'Email settings saved. Send yourself a test to check them.');
     }
@@ -218,6 +246,7 @@ class SettingsController extends Controller
     {
         if ($request->boolean('remove')) {
             AlertWebhook::save(null);
+            Audit::record('settings.webhook_updated', null, ['webhook' => 'removed']);
 
             return back()->with('status', 'Webhook removed. Alerts go by email only.');
         }
@@ -229,6 +258,7 @@ class SettingsController extends Controller
             throw ValidationException::withMessages(['url' => "Couldn't post to that address: $error"]);
         }
         AlertWebhook::save($data['url']);
+        Audit::record('settings.webhook_updated', null, ['webhook' => Audit::REDACTED, 'kind' => $kind]);
 
         return back()->with('status', 'Saved, and a test message was posted to '.AlertWebhook::label($kind).'.');
     }

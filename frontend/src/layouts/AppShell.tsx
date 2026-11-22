@@ -18,6 +18,7 @@ import {
   Plug,
   Puzzle,
   Server,
+  ScrollText,
   Settings,
   Sun,
   Timer,
@@ -31,6 +32,7 @@ import {
   ShieldCheck,
   FileChartColumn,
   CircleHelp,
+  Ruler,
 } from "lucide-react";
 import {
   Sidebar,
@@ -111,6 +113,7 @@ export function AppShell({
         { key: "pages", label: "Pages", href: keep(routes.pages), icon: FileText },
         { key: "third", label: "Scripts & third parties", href: keep(routes.third), icon: Puzzle },
         { key: "cache", label: "Cache", href: keep(routes.cache), icon: DatabaseZap },
+        { key: "custom", label: "Custom timings", href: keep(routes.custom), icon: Ruler },
         { key: "conversions", label: "Conversions", href: keep(routes.conversions), icon: ShoppingCart },
         { key: "errors", label: "Errors & console", href: keep(routes.errors), icon: Bug },
         { key: "releases", label: "Releases & review", href: keep(routes.releases), icon: BookMarked },
@@ -307,6 +310,9 @@ export function UserMenu({ auth, nav }: { auth: NonNullable<SharedProps["auth"]>
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={go(nav.appSettings)}>
                   <Settings /> Settings
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={go(nav.audit)}>
+                  <ScrollText /> Audit log
                 </DropdownMenuItem>
               </>
             )}

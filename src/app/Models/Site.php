@@ -14,23 +14,29 @@ class Site extends Model
     /** Query-string parameters kept on stored URLs for new sites: campaign tags and pagination. */
     public const DEFAULT_QUERY_PARAMS = ['utm_*', 'page', 'p'];
 
-    protected $hidden = ['deploy_token', 'crux_key', 'staging_auth'];
+    protected $hidden = ['deploy_token', 'crux_key', 'staging_auth', 'alert_webhook'];
 
     protected function casts(): array
     {
         return [
             'crux_key' => 'encrypted',
+            'alert_webhook' => 'encrypted',
             'sample_rate' => 'float',
             'lab_urls' => 'array',
             'lab_devices' => 'array',
             'competitors' => 'array',
             'psi_enabled' => 'boolean',
+            'lab_competitors' => 'boolean',
+            'lab_competitors_desktop' => 'boolean',
             'targets' => 'array',
             'query_params' => 'array',
             'conversions_enabled' => 'boolean',
             'capture_console' => 'boolean',
             'spa_enabled' => 'boolean',
             'uptime_enabled' => 'boolean',
+            'status_page_enabled' => 'boolean',
+            'status_page_response_times' => 'boolean',
+            'status_page_indexable' => 'boolean',
             'uptime_changed_at' => 'datetime',
             'uptime_checked_at' => 'datetime',
             'lab_auto_urls' => 'array',

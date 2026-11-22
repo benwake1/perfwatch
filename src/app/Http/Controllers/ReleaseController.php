@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\SiteShell;
+use App\Support\Audit;
 use App\Models\Deploy;
 use App\Models\Site;
 use App\Support\Filters;
@@ -64,6 +65,7 @@ class ReleaseController extends Controller
         abort_unless($deploy->site_id === $site->id, 404);
         $data = $request->validate(['note' => ['nullable', 'string', 'max:255']]);
         $deploy->update(['reviewed_at' => now(), 'reviewed_by' => $request->user()->id, 'review_note' => $data['note'] ?? null]);
+        Audit::record('release.reviewed', $deploy, ['release' => $deploy->release, 'note' => $data['note'] ?? null]);
 
         return back()->with('status', "Marked “{$deploy->release}” as reviewed.");
     }
@@ -72,6 +74,7 @@ class ReleaseController extends Controller
     {
         abort_unless($deploy->site_id === $site->id, 404);
         $deploy->update(['reviewed_at' => null, 'reviewed_by' => null, 'review_note' => null]);
+        Audit::record('release.reopened', $deploy, ['release' => $deploy->release]);
 
         return back()->with('status', "“{$deploy->release}” is back in the review queue.");
     }
@@ -118,6 +121,7 @@ class ReleaseController extends Controller
         abort_unless($deploy->site_id === $site->id, 404);
         $user = $request->user();
         abort_unless($user->isAdmin() || ($deploy->isNote() && $deploy->user_id === $user->id), 403);
+        Audit::record('deploy.deleted', $deploy, ['release' => $deploy->release, 'kind' => $deploy->kind]);
         $deploy->delete();
 
         return back()->with('status', ($deploy->isNote() ? 'Note' : 'Release marker').' removed.');

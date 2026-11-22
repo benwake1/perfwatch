@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\SiteShell;
+use App\Support\Audit;
 use App\Models\Site;
 use App\Support\Report;
 use App\Support\ReportMail;
@@ -84,13 +85,15 @@ class ReportController extends Controller
             // Shown only through <img>, where an SVG's scripts never run.
             $logo = 'data:'.$mime.';base64,'.base64_encode($file->get());
         }
-        Report::saveBrand([
+        $new = [
             'agency' => trim($data['agency'] ?? ''),
             'accent' => strtolower($data['accent']),
             'contact' => trim($data['contact'] ?? ''),
             'intro' => trim($data['intro'] ?? ''),
             'logo' => $logo,
-        ]);
+        ];
+        Report::saveBrand($new);
+        Audit::record('report.brand_updated', null, Audit::diff($old, $new));
 
         return back()->with('status', 'Report branding saved.');
     }
@@ -105,11 +108,13 @@ class ReportController extends Controller
             'list.*.email' => '“:input” isn’t an email address.',
         ]);
         $first = ! $site->report_recipients && $list;
+        $was = $site->report_recipients ?? [];
         $site->forceFill([
             'report_recipients' => $list ?: null,
             // Starting now: the first email is next month's, for this month, not a report from before it was set up.
             'report_sent_month' => $first ? ReportMail::lastMonth(now()) : $site->report_sent_month,
         ])->save();
+        Audit::record('report.schedule_updated', $site, Audit::diff(['recipients' => $was], ['recipients' => $list]));
 
         return back()->with('status', $list
             ? 'The monthly report will be emailed to '.count($list).' '.(count($list) === 1 ? 'address' : 'addresses').' on the 1st of each month.'

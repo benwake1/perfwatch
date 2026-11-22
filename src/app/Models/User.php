@@ -16,7 +16,7 @@ class User extends Authenticatable
 
     protected $fillable = ['name', 'email', 'password', 'role', 'digest', 'alerts', 'alert_sites', 'all_sites'];
 
-    protected $hidden = ['password', 'remember_token'];
+    protected $hidden = ['password', 'remember_token', 'two_factor_secret', 'two_factor_recovery_codes'];
 
     protected function casts(): array
     {
@@ -28,6 +28,9 @@ class User extends Authenticatable
             'alerts' => 'boolean',
             'alert_sites' => 'array',
             'all_sites' => 'boolean',
+            'two_factor_secret' => 'encrypted',
+            'two_factor_recovery_codes' => 'array',
+            'two_factor_confirmed_at' => 'datetime',
         ];
     }
 
@@ -35,6 +38,18 @@ class User extends Authenticatable
     {
         // AI assistant tokens go with the account.
         static::deleting(fn (User $user) => $user->tokens()->delete());
+    }
+
+    /** Two-factor is on only once the person has confirmed a code from their app. */
+    public function hasTwoFactor(): bool
+    {
+        return $this->two_factor_secret !== null && $this->two_factor_confirmed_at !== null;
+    }
+
+    /** The reset-password email, in PerfWatch's own style. */
+    public function sendPasswordResetNotification($token): void
+    {
+        \Illuminate\Support\Facades\Mail::to($this)->send(new \App\Mail\ResetPassword($this, route('password.reset', ['token' => $token, 'email' => $this->email])));
     }
 
     public function isAdmin(): bool
