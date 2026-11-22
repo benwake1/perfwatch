@@ -142,7 +142,7 @@ function AlertSites({ sites, picked, url }: { sites: Props["sites"]; picked: num
 function AiAccess({ mcp }: { mcp: Mcp }) {
   const form = useForm({ name: "", run: false });
   const token = mcp.newToken?.token ?? "TOKEN";
-  const command = `claude mcp add --transport http perfwatch ${mcp.url} --header "Authorization: Bearer ${token}"`;
+  const command = `claude mcp add --scope user --transport http perfwatch ${mcp.url} --header "Authorization: Bearer ${token}"`;
 
   return (
     <Section
@@ -189,20 +189,24 @@ function AiAccess({ mcp }: { mcp: Mcp }) {
 
         <div className="grid gap-2 text-sm">
           <h3 className="font-medium">Connect Claude Code</h3>
-          <p className="text-muted-foreground">Run this in a terminal{mcp.newToken ? "" : ", with your token in place of TOKEN"}:</p>
+          <p className="text-muted-foreground">Run this in a terminal{mcp.newToken ? "" : ", with your token in place of TOKEN"}. It works in every project, in the terminal and the desktop app's Code tab:</p>
           <CopyBlock text={command} />
         </div>
 
         <div className="grid gap-2 text-sm">
-          <h3 className="font-medium">Connect claude.ai or Claude Desktop</h3>
+          <h3 className="font-medium">Connect the Claude app (web, desktop and phone)</h3>
           <ol className="ml-5 list-decimal space-y-1 text-muted-foreground">
             <li>Open Settings → Connectors and choose Add custom connector.</li>
             <li>
               Name it PerfWatch and enter the URL <Code>{mcp.url}</Code>.
             </li>
             <li>
-              Add a request header <Code>Authorization</Code> with the value <Code>Bearer {token}</Code>.
+              Under Authentication, choose <strong>No sign-in</strong>. PerfWatch uses the token, not OAuth.
             </li>
+            <li>
+              Under Request headers, add <Code>Authorization</Code> with your token as the value: <Code>{token}</Code>.
+            </li>
+            <li>Turn PerfWatch on in a chat from the tools menu. A connector added on the website also appears in the desktop and phone apps.</li>
           </ol>
         </div>
 

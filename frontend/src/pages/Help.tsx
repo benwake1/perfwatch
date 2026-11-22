@@ -378,7 +378,7 @@ function content(t: Thresholds): Group[] {
             {
               list: [
                 "Claude Code: run the `claude mcp add` command shown on the Account page.",
-                "claude.ai or Claude Desktop: Settings → Connectors → Add custom connector, with the URL shown on the Account page and a request header `Authorization: Bearer` followed by your token.",
+                "The Claude app (web, desktop or phone): Settings → Connectors → Add custom connector, with the URL shown on the Account page. Under Authentication choose No sign-in, then add a request header `Authorization` with your token as the value.",
               ],
             },
             "A token can only read unless you tick “Can run lab tests” when you create it. Then the assistant can also start lab tests, staging checks and experiments, as you could from the Lab page, up to 20 an hour. It can never change settings, sites or users.",
