@@ -86,6 +86,18 @@ class UserController extends Controller
                 'alertSites' => $u->alert_sites],
             'sites' => Site::orderBy('name')->get(['id', 'name']),
             'mailReady' => Digest::mailReady(),
+            'mcp' => [
+                'url' => url('/mcp'),
+                'canRun' => $u->canRunLab(),
+                // Shown once, straight after it's made.
+                'newToken' => $request->session()->get('mcp_token'),
+                'tokens' => $u->tokens()->orderByDesc('id')->get()->map(fn ($t) => [
+                    'id' => $t->id, 'name' => $t->name, 'canRun' => in_array('mcp:run', $t->abilities ?? [], true),
+                    'created' => $t->created_at?->format('j M Y'), 'lastUsed' => $t->last_used_at?->diffForHumans(),
+                    'revoke' => route('account.tokens.destroy', $t->id, false),
+                ]),
+                'store' => route('account.tokens.store', [], false),
+            ],
             'urls' => [
                 'digest' => route('account.digest', [], false),
                 'alerts' => route('account.alerts', [], false),
@@ -93,6 +105,35 @@ class UserController extends Controller
                 'password' => route('account.password', [], false),
             ],
         ]);
+    }
+
+    /** A personal token for an AI assistant (MCP). The plain token is flashed once. */
+    public function storeToken(Request $request)
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'run' => ['nullable', 'boolean'],
+        ]);
+        $u = $request->user();
+        if ($u->tokens()->count() >= 20) {
+            return back()->withErrors(['name' => 'Up to 20 tokens. Revoke one you no longer use first.']);
+        }
+        $abilities = ['mcp:read'];
+        if (($data['run'] ?? false) && $u->canRunLab()) {
+            $abilities[] = 'mcp:run';
+        }
+        $token = $u->createToken($data['name'], $abilities);
+
+        return back()->with('mcp_token', ['name' => $data['name'], 'token' => $token->plainTextToken])
+            ->with('status', 'Token created. Copy it now: it won’t be shown again.');
+    }
+
+    public function destroyToken(Request $request, int $token)
+    {
+        // Only the signed-in user's own tokens.
+        $request->user()->tokens()->whereKey($token)->delete();
+
+        return back()->with('status', 'Token revoked.');
     }
 
     public function updatePassword(Request $request)

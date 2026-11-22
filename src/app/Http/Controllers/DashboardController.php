@@ -2,18 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use App\Console\Commands\QueueLabTests;
 use App\Http\Controllers\Concerns\SiteShell;
 use App\Support\Crux;
 use App\Support\Fmt;
 use App\Models\Notice;
 use App\Models\Site;
 use App\Support\ClickHouse;
-use App\Support\Psi;
+use App\Support\LabTasks;
 use App\Support\Filters;
-use App\Support\Insights;
 use App\Support\Metrics;
-use App\Support\LabBudgets;
+use App\Support\SiteData;
 use App\Support\Notices;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -59,23 +57,18 @@ class DashboardController extends Controller
     public function overview(Request $request, Site $site)
     {
         [$f, $m, $common] = $this->setup($request, $site, 'overview');
-        $summary = $m->summary();
-        $previous = $m->previousSummary();
-        $targets = $m->targetStatus($site->targetList());
+        $data = SiteData::overview($site, $f, $m, notices: auth()->check());
 
         return Inertia::render('Overview', $this->shell($f, $common) + [
-            'targets' => $targets,
-            'summary' => $summary,
-            'previous' => $previous,
+            'targets' => $data['targets'],
+            'summary' => $data['summary'],
+            'previous' => $data['previous'],
             'trend' => $m->trend(),
             'previousTrend' => $m->previousTrend(),
             'heatmap' => $m->heatmap(),
             'pageTypes' => $m->pageTypes(),
-            'insights' => Insights::build($summary, $previous, $m->pageTypes(30), $m->scriptHosts(5), $f, $m->cacheSplit(), $targets),
-            'notices' => auth()->check()
-                ? Notice::open()->where('site_id', $site->id)->orderByRaw("CASE level WHEN 'poor' THEN 0 ELSE 1 END")->orderByDesc('first_seen_at')
-                    ->limit(20)->get()->map(fn (Notice $n) => $n->props($site))->values()
-                : [],
+            'insights' => $data['insights'],
+            'notices' => $data['notices']->map(fn (Notice $n) => $n->props($site))->values(),
         ]);
     }
 
@@ -84,28 +77,8 @@ class DashboardController extends Controller
         abort_unless(in_array($metric, self::METRIC_PAGES, true), 404);
         [$f, $m, $common] = $this->setup($request, $site, $metric);
 
-        $splits = [];
-        $columns = ['template' => 'Page type', 'device' => 'Device', 'browser' => 'Browser', 'country' => 'Country', 'connection' => 'Connection', 'nav_type' => 'Navigation'];
-        if ($metric === 'inp') {
-            $columns += ['inp_type' => 'Interaction type', 'inp_load_state' => 'Page state when interacting'];
-        }
-        $columns['cacheable'] = 'Full-page cache';
-        foreach ($columns as $column => $label) {
-            $rows = $m->byColumn($metric, $column, 10);
-            $splits[$column] = ['label' => $label, 'key' => Filters::keyFor($column), 'rows' => $rows,
-                'sparks' => $rows ? (object) $m->byColumnTrend($metric, $column, array_column($rows, 'value')) : (object) []];
-        }
-        // Only sites that send <meta name="page-cacheable"> (e.g. Magento with the PerfWatch module) get this split.
-        if (! array_filter($splits['cacheable']['rows'], fn ($r) => $r['value'] !== '(not set)')) {
-            unset($splits['cacheable']);
-        }
-
-        $data = match ($metric) {
-            'lcp' => ['parts' => $m->lcpParts(), 'partsTrend' => $m->lcpPartsTrend(), 'elements' => $m->lcpElements(), 'resources' => $m->lcpResources()],
-            'inp' => ['parts' => $m->inpPhases(), 'partsTrend' => $m->inpPhasesTrend(), 'elements' => $m->inpElements(), 'scripts' => $m->scriptHosts(10)],
-            'cls' => ['elements' => $m->clsElements()],
-            default => [],
-        };
+        $splits = SiteData::splits($m, $metric);
+        $data = SiteData::diagnosis($m, $metric);
 
         return Inertia::render('Metric', $this->shell($f, $common) + $data + [
             'metric' => $metric,
@@ -198,13 +171,11 @@ class DashboardController extends Controller
     {
         [$f, $m, $common] = $this->setup($request, $site, 'lab', options: false);
         $mins = $site->lab_interval_minutes;
-        $budgets = LabBudgets::list($site);
 
         return Inertia::render('Lab', $this->shell($f, $common) + [
             'lab' => array_map(fn ($r) => $r + [
                 'debugUrl' => ($r['run_id'] ?? '') !== '' ? route('site.lab.debug', [$site, $r['run_id']], false) : null,
-                'budgets' => ($r['runs_total'] ?? 0) && ($r['error'] ?? '') === '' ? LabBudgets::check($budgets, $r, $r['path'] ?: '/', $r['device']) : [],
-            ], $m->labVsField()),
+            ], SiteData::lab($site, $m)),
             'scores' => (object) $m->labScores(90),
             'weights' => (object) $m->labWeights(90),
             // Releases over the whole history shown, not just the dashboard range.
@@ -294,10 +265,7 @@ class DashboardController extends Controller
 
     public function runLab(Site $site)
     {
-        $count = QueueLabTests::queue($site);
-        if ($site->psi_enabled) {
-            Psi::requestRun($site->id);
-        }
+        $count = LabTasks::runNow($site);
 
         return back()->with('status', "Queued $count lab tests".($site->psi_enabled ? ' and Google PageSpeed Insights' : '').'. Results appear here in a few minutes.');
     }

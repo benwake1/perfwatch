@@ -107,14 +107,7 @@ class LabTaskController extends Controller
 
     public function storeCheck(Request $request, Site $site)
     {
-        $data = $request->validate([
-            'base_url' => ['required', 'url:http,https', 'max:255'],
-            'release' => ['nullable', 'string', 'max:100'],
-        ]);
-        if (! LabTasks::allowed($site, $data['base_url'])) {
-            throw ValidationException::withMessages(['base_url' => 'Only '.implode(', ', LabTasks::allowedHosts($site)).' can be checked. An admin can add staging hosts below.']);
-        }
-        $task = LabTasks::queueCheck($site, $data['base_url'], $data['release'] ?? null, by: $request->user());
+        $task = LabTasks::startCheck($site, $request->all(), $request->user());
 
         return redirect()->route('site.check', [$site, $task])->with('status', 'Check queued. Results arrive page by page over the next few minutes.');
     }
@@ -222,29 +215,7 @@ class LabTaskController extends Controller
 
     public function storeExperiment(Request $request, Site $site)
     {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:120'],
-            'url' => ['required', 'url:http,https', 'max:500'],
-            'device' => ['required', Rule::in(['mobile', 'desktop'])],
-            'block' => ['nullable', 'string', 'max:3000'],
-            'head' => ['nullable', 'string', 'max:5000'],
-            'replace' => ['nullable', 'array', 'max:5'],
-            'replace.*.find' => ['nullable', 'string', 'max:2000'],
-            'replace.*.replace' => ['nullable', 'string', 'max:2000'],
-        ]);
-        if (! LabTasks::allowed($site, $data['url'])) {
-            throw ValidationException::withMessages(['url' => 'Only pages on '.implode(', ', LabTasks::allowedHosts($site)).' can be tested.']);
-        }
-        $block = array_values(array_unique(array_filter(array_map('trim', preg_split('/\r?\n/', (string) ($data['block'] ?? ''))))));
-        $replace = array_values(array_filter($data['replace'] ?? [], fn ($r) => ($r['find'] ?? '') !== ''));
-        if (! $block && trim((string) ($data['head'] ?? '')) === '' && ! $replace) {
-            throw ValidationException::withMessages(['block' => 'Change something: block a URL, add to <head>, or replace some HTML.']);
-        }
-        if (count($block) > 30) {
-            throw ValidationException::withMessages(['block' => 'Up to 30 patterns.']);
-        }
-        $task = LabTasks::queueExperiment($site, $data['url'], $data['device'], $data['name'], $block,
-            ['head' => $data['head'] ?? '', 'replace' => $replace], $request->user());
+        $task = LabTasks::startExperiment($site, $request->all(), $request->user());
 
         return redirect()->route('site.experiment', [$site, $task])->with('status', 'Experiment queued: six runs, taking turns, usually 2 to 4 minutes.');
     }

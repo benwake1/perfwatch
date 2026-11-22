@@ -5,10 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
-    use HasFactory, Notifiable;
+    use HasApiTokens, HasFactory, Notifiable;
 
     public const ROLES = ['admin' => 'Admin', 'viewer' => 'Viewer'];
 
@@ -28,8 +29,20 @@ class User extends Authenticatable
         ];
     }
 
+    protected static function booted(): void
+    {
+        // AI assistant tokens go with the account.
+        static::deleting(fn (User $user) => $user->tokens()->delete());
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === 'admin';
+    }
+
+    /** Lab tests, checks, experiments and flows: every role may start them today. */
+    public function canRunLab(): bool
+    {
+        return in_array($this->role, ['admin', 'viewer'], true);
     }
 }

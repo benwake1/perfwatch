@@ -40,6 +40,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::get('/account', [UserController::class, 'account'])->name('account');
     Route::put('/account/password', [UserController::class, 'updatePassword'])->name('account.password');
+    Route::post('/account/tokens', [UserController::class, 'storeToken'])->middleware('throttle:10,1')->name('account.tokens.store');
+    Route::delete('/account/tokens/{token}', [UserController::class, 'destroyToken'])->whereNumber('token')->name('account.tokens.destroy');
 
     // Admin only: sites and users. Registered before /sites/{site} so "new" isn't read as a site id.
     Route::middleware('can:admin')->group(function () {
@@ -87,7 +89,7 @@ Route::middleware('auth')->group(function () {
     Route::put('/account/digest', [UserController::class, 'updateDigest'])->name('account.digest');
     Route::get('/account/digest', [UserController::class, 'previewDigest'])->name('account.digest.preview');
     Route::put('/account/alerts', [UserController::class, 'updateAlerts'])->name('account.alerts');
-    Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->name('site.lab.run');
+    Route::post('/sites/{site}/lab', [DashboardController::class, 'runLab'])->middleware('throttle:10,1')->name('site.lab.run');
     Route::post('/sites/{site}/checks', [LabTaskController::class, 'storeCheck'])->middleware('throttle:20,1')->name('check.store');
     Route::post('/sites/{site}/experiments', [LabTaskController::class, 'storeExperiment'])->middleware('throttle:20,1')->name('experiment.store');
     Route::post('/sites/{site}/flows/{flow}/run', [LabTaskController::class, 'runFlow'])->middleware('throttle:20,1')->name('flow.run');

@@ -21,5 +21,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\AuthOrShareLink::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // The MCP endpoint answers in JSON (a 401 without a token), never with a redirect to the login page.
+        $exceptions->shouldRenderJsonWhen(fn ($request) => $request->is('mcp') || $request->expectsJson());
     })->create();

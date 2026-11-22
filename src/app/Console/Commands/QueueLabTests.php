@@ -52,7 +52,10 @@ class QueueLabTests extends Command
         // User flows go on the same schedule.
         $count += LabTasks::queueFlows($site);
 
-        $site->forceFill(['lab_last_queued_at' => now()])->save();
+        // Only when something was queued: run-lab-test reads this as "tests are running".
+        if ($count) {
+            $site->forceFill(['lab_last_queued_at' => now()])->save();
+        }
 
         return $count;
     }

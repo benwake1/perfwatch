@@ -8,9 +8,9 @@ use App\Models\Site;
 use App\Support\Filters;
 use App\Support\Metrics;
 use App\Support\ReleaseReview;
+use App\Support\ReleaseReviews;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 
 /** Releases and notes: what changed, how the numbers moved, and who has reviewed it. */
@@ -18,24 +18,15 @@ class ReleaseController extends Controller
 {
     use SiteShell;
 
-    /** How many of the newest markers get a verdict on the list; older ones are worked out when opened. */
-    private const REVIEWED_ON_LIST = 25;
-
     /** Markers in the last 90 days, newest first, each with a verdict on the week either side. */
     public function index(Request $request, Site $site)
     {
         [$f, $m, $common] = $this->setup($request, $site, 'releases', options: false);
         $user = $request->user();
 
-        $markers = $site->deploys()->with(['user:id,name', 'reviewer:id,name'])->where('deployed_at', '>=', now()->subDays(90))->orderBy('deployed_at')->get();
         $rows = [];
-        foreach ($markers as $i => $d) {
-            $review = null;
-            if (count($markers) - $i <= self::REVIEWED_ON_LIST) {
-                $review = $this->verdictFor($m, $f, $d, $markers->get($i - 1)?->deployed_at?->getTimestamp(), $markers->get($i + 1)?->deployed_at?->getTimestamp());
-                unset($review['types']);
-            }
-            $rows[] = $this->row($site, $f, $d, $user) + ['review' => $review];
+        foreach (ReleaseReviews::list($site, $m, $f) as $item) {
+            $rows[] = $this->row($site, $f, $item['deploy'], $user) + ['review' => $item['review']];
         }
 
         return Inertia::render('Releases', $this->shell($f, $common) + [
@@ -53,20 +44,10 @@ class ReleaseController extends Controller
         abort_unless($deploy->site_id === $site->id, 404);
         [$f, $m, $common] = $this->setup($request, $site, 'releases', options: false);
         $deploy->load(['user:id,name', 'reviewer:id,name']);
-        $ts = fn ($v) => $v ? Carbon::parse($v)->getTimestamp() : null;
-        $prev = $ts($site->deploys()->where('deployed_at', '<', $deploy->deployed_at)->max('deployed_at'));
-        $next = $ts($site->deploys()->where('deployed_at', '>', $deploy->deployed_at)->min('deployed_at'));
-        $review = $this->verdictFor($m, $f, $deploy, $prev, $next);
-
-        $w = $review['window'];
-        $span = ['from' => gmdate('Y-m-d\TH:i', $w['start'] - $w['start'] % 3600), 'to' => gmdate('Y-m-d\TH:i', (int) ceil(max($w['end'], $w['at'] + 3600) / 3600) * 3600)];
-        $types = [];
-        foreach ($review['types'] as $type => $sides) {
-            $types[] = ['type' => $type, 'before' => $sides['before'] ?? ['views' => 0], 'after' => $sides['after'] ?? ['views' => 0],
-                'verdicts' => ReleaseReview::metrics($sides['before'] ?? [], $sides['after'] ?? [], ['lcp', 'inp', 'cls'], type: true),
-                'href' => route('site', $site, false).'?'.http_build_query($span + ['type' => $type])];
-        }
-        unset($review['types']);
+        $detail = ReleaseReviews::detail($site, $m, $f, $deploy);
+        $span = $detail['span'];
+        $review = $detail['review'];
+        $types = array_map(fn ($t) => $t + ['href' => route('site', $site, false).'?'.http_build_query($span + ['type' => $t['type']])], $detail['types']);
 
         return Inertia::render('Release', $this->shell($f, $common) + [
             'deploy' => $this->row($site, $f, $deploy, $request->user()),
@@ -110,38 +91,6 @@ class ReleaseController extends Controller
             'reviewUrl' => $user ? route('release.review', [$site, $d], false) : null,
             'destroyUrl' => $user && ($user->isAdmin() || ($d->isNote() && $d->user_id === $user->id)) ? route('release.destroy', [$site, $d], false) : null,
         ];
-    }
-
-    /**
-     * The week before against the week after (bounded by the markers either
-     * side), with verdicts. Cached briefly while data is still arriving and
-     * for a day once the window has closed.
-     */
-    private function verdictFor(Metrics $m, Filters $f, Deploy $d, ?int $prev, ?int $next): array
-    {
-        $at = $d->deployed_at->getTimestamp();
-        $closed = $next !== null || time() - $at >= ReleaseReview::HOURS * 3600;
-        $key = 'perf:review:'.$d->id.':'.md5(json_encode([$at, $prev, $next, $f->active, ReleaseReview::HOURS, ReleaseReview::Z, ReleaseReview::TYPE_Z, 'errors-v1']));
-
-        return Cache::remember($key, $closed ? 86400 : 600, function () use ($m, $at, $prev, $next, $closed) {
-            $total = $m->markerCompare($at, $prev, $next, ReleaseReview::HOURS);
-            $types = $m->markerCompare($at, $prev, $next, ReleaseReview::HOURS, byType: true)['types'];
-            $metrics = ReleaseReview::metrics($total['before'], $total['after']);
-            $flags = ReleaseReview::typeFlags($types);
-
-            return [
-                'verdict' => ReleaseReview::overall($metrics, $flags),
-                'metrics' => $metrics,
-                'flags' => $flags,
-                'before' => $total['before'],
-                'after' => $total['after'],
-                'window' => $total['window'],
-                'closed' => $closed,
-                'types' => $types,
-                // Shown alongside the verdict, not part of it.
-                'errors' => $m->markerErrors($total['window']['start'], $at, $total['window']['end']),
-            ];
-        });
     }
 
     public function storeNote(Request $request, Site $site)

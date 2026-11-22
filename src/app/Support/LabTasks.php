@@ -7,6 +7,9 @@ use App\Models\LabTask;
 use App\Models\Site;
 use App\Models\User;
 use Illuminate\Support\Facades\Redis;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Staging checks and experiments: queue them for the lab worker, then judge
@@ -77,6 +80,59 @@ class LabTasks
     }
 
     /**
+     * A staging check from the dashboard or an AI assistant: validates
+     * base_url (the site's own host or a staging host) and an optional release.
+     *
+     * @throws ValidationException
+     */
+    public static function startCheck(Site $site, array $input, ?User $by = null): LabTask
+    {
+        $data = Validator::make($input, [
+            'base_url' => ['required', 'url:http,https', 'max:255'],
+            'release' => ['nullable', 'string', 'max:100'],
+        ])->validate();
+        if (! self::allowed($site, $data['base_url'])) {
+            throw ValidationException::withMessages(['base_url' => 'Only '.implode(', ', self::allowedHosts($site)).' can be checked. An admin can add staging hosts on the Checks page.']);
+        }
+
+        return self::queueCheck($site, $data['base_url'], $data['release'] ?? null, by: $by);
+    }
+
+    /**
+     * An experiment from the dashboard or an AI assistant: name, url (on an
+     * allowed host), device, and at least one change: block (URL patterns, one
+     * per line), head (HTML to add) or replace ([{find, replace}]).
+     *
+     * @throws ValidationException
+     */
+    public static function startExperiment(Site $site, array $input, ?User $by = null): LabTask
+    {
+        $data = Validator::make($input, [
+            'name' => ['required', 'string', 'max:120'],
+            'url' => ['required', 'url:http,https', 'max:500'],
+            'device' => ['required', Rule::in(['mobile', 'desktop'])],
+            'block' => ['nullable', 'string', 'max:3000'],
+            'head' => ['nullable', 'string', 'max:5000'],
+            'replace' => ['nullable', 'array', 'max:5'],
+            'replace.*.find' => ['nullable', 'string', 'max:2000'],
+            'replace.*.replace' => ['nullable', 'string', 'max:2000'],
+        ])->validate();
+        if (! self::allowed($site, $data['url'])) {
+            throw ValidationException::withMessages(['url' => 'Only pages on '.implode(', ', self::allowedHosts($site)).' can be tested.']);
+        }
+        $block = array_values(array_unique(array_filter(array_map('trim', preg_split('/\r?\n/', (string) ($data['block'] ?? ''))))));
+        $replace = array_values(array_filter($data['replace'] ?? [], fn ($r) => ($r['find'] ?? '') !== ''));
+        if (! $block && trim((string) ($data['head'] ?? '')) === '' && ! $replace) {
+            throw ValidationException::withMessages(['block' => 'Change something: block a URL, add to <head>, or replace some HTML.']);
+        }
+        if (count($block) > 30) {
+            throw ValidationException::withMessages(['block' => 'Up to 30 patterns.']);
+        }
+
+        return self::queueExperiment($site, $data['url'], $data['device'], $data['name'], $block, ['head' => $data['head'] ?? '', 'replace' => $replace], $by);
+    }
+
+    /**
      * Test a page as it is, and with a change: some URLs blocked, something
      * added to <head>, or text replaced in the HTML. Both take turns, three runs each.
      */
@@ -94,6 +150,17 @@ class LabTasks
             'variants' => [['name' => 'before'] + $same, ['name' => 'after', 'block' => $block] + ($html ? ['html' => $html] : [])]]);
 
         return $task;
+    }
+
+    /** "Run lab tests now": every lab page on every device, the flows, and Google PSI when it's on. Returns the jobs queued. */
+    public static function runNow(Site $site): int
+    {
+        $count = \App\Console\Commands\QueueLabTests::queue($site);
+        if ($site->psi_enabled) {
+            Psi::requestRun($site->id);
+        }
+
+        return $count;
     }
 
     /** Queue each enabled flow of a site (or just $only, enabled or not), once per device. */

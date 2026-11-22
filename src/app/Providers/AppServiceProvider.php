@@ -3,7 +3,9 @@
 namespace App\Providers;
 
 use App\Models\User;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -34,5 +36,8 @@ class AppServiceProvider extends ServiceProvider
 
         // Admins manage sites and users; viewers see dashboards and can run lab tests.
         Gate::define('admin', fn (User $user) => $user->isAdmin());
+
+        // The MCP endpoint: about one call a second per token.
+        RateLimiter::for('mcp', fn ($request) => Limit::perMinute(60)->by('mcp:'.($request->user()?->currentAccessToken()?->id ?? $request->ip())));
     }
 }

@@ -2,7 +2,7 @@ import { router, useForm, usePage } from "@inertiajs/react";
 import { ExternalLink } from "lucide-react";
 import { PlainShell } from "@/layouts/PlainShell";
 import { AppLink } from "@/components/app-link";
-import { CheckField, Field, Hint, Section } from "@/components/kit";
+import { CheckField, Code, ConfirmAction, CopyBlock, Field, Hint, Section } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { SharedProps } from "@/lib/types";
@@ -11,10 +11,19 @@ type Props = {
   user: { name: string; email: string; role: string; digest: boolean; alerts: boolean; alertSites: number[] | null };
   sites: { id: number; name: string }[];
   mailReady: boolean;
+  mcp: Mcp;
   urls: { digest: string; alerts: string; preview: string; password: string };
 };
 
-export default function Account({ user, sites, mailReady, urls }: Props) {
+type Mcp = {
+  url: string;
+  canRun: boolean;
+  newToken: { name: string; token: string } | null;
+  tokens: { id: number; name: string; canRun: boolean; created: string | null; lastUsed: string | null; revoke: string }[];
+  store: string;
+};
+
+export default function Account({ user, sites, mailReady, mcp, urls }: Props) {
   const { auth, nav } = usePage<SharedProps>().props;
   const pw = useForm({ current_password: "", password: "", password_confirmation: "" });
 
@@ -63,6 +72,8 @@ export default function Account({ user, sites, mailReady, urls }: Props) {
           {user.alerts && sites.length > 1 && <AlertSites sites={sites} picked={user.alertSites} url={urls.alerts} />}
         </div>
       </Section>
+
+      <AiAccess mcp={mcp} />
 
       <Section title="Change password">
         <form
@@ -124,5 +135,97 @@ function AlertSites({ sites, picked, url }: { sites: Props["sites"]; picked: num
         </div>
       )}
     </fieldset>
+  );
+}
+
+/** Personal tokens for AI assistants (MCP), and how to connect one. */
+function AiAccess({ mcp }: { mcp: Mcp }) {
+  const form = useForm({ name: "", run: false });
+  const token = mcp.newToken?.token ?? "TOKEN";
+  const command = `claude mcp add --transport http perfwatch ${mcp.url} --header "Authorization: Bearer ${token}"`;
+
+  return (
+    <Section
+      id="ai"
+      title="AI assistant access"
+      description="Let an AI assistant such as Claude read this dashboard's numbers for you over MCP, with your access. Each token is yours: revoke it here when you stop using it."
+    >
+      <div className="grid gap-5">
+        <form
+          className="grid max-w-md gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            form.post(mcp.store, { preserveScroll: true, onSuccess: () => form.reset() });
+          }}
+        >
+          <Field label="Token name" htmlFor="token-name" hint="So you can tell tokens apart, e.g. Claude Code on my laptop." error={form.errors.name}>
+            <Input id="token-name" required maxLength={100} value={form.data.name} onChange={(e) => form.setData("name", e.target.value)} />
+          </Field>
+          {mcp.canRun && (
+            <CheckField
+              id="token-run"
+              checked={form.data.run}
+              onChange={(v) => form.setData("run", v)}
+              hint="Lets the assistant start lab tests, staging checks and experiments. Without it, the token can only read."
+            >
+              Can run lab tests
+            </CheckField>
+          )}
+          <div>
+            <Button type="submit" disabled={form.processing}>
+              Create token
+            </Button>
+          </div>
+        </form>
+
+        {mcp.newToken && (
+          <div className="grid gap-2">
+            <Hint>
+              Your new token <strong>{mcp.newToken.name}</strong>. Copy it now: it won't be shown again.
+            </Hint>
+            <CopyBlock text={mcp.newToken.token} />
+          </div>
+        )}
+
+        <div className="grid gap-2 text-sm">
+          <h3 className="font-medium">Connect Claude Code</h3>
+          <p className="text-muted-foreground">Run this in a terminal{mcp.newToken ? "" : ", with your token in place of TOKEN"}:</p>
+          <CopyBlock text={command} />
+        </div>
+
+        <div className="grid gap-2 text-sm">
+          <h3 className="font-medium">Connect claude.ai or Claude Desktop</h3>
+          <ol className="ml-5 list-decimal space-y-1 text-muted-foreground">
+            <li>Open Settings → Connectors and choose Add custom connector.</li>
+            <li>
+              Name it PerfWatch and enter the URL <Code>{mcp.url}</Code>.
+            </li>
+            <li>
+              Add a request header <Code>Authorization</Code> with the value <Code>Bearer {token}</Code>.
+            </li>
+          </ol>
+        </div>
+
+        {mcp.tokens.length > 0 && (
+          <div className="grid gap-2 text-sm">
+            <h3 className="font-medium">Your tokens</h3>
+            <ul className="divide-y rounded-lg border">
+              {mcp.tokens.map((t) => (
+                <li key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2">
+                  <span className="min-w-0 flex-1 font-medium break-words">{t.name}</span>
+                  <span className="text-xs text-muted-foreground">{t.canRun ? "Read and run lab tests" : "Read only"}</span>
+                  <span className="text-xs text-muted-foreground">
+                    Created {t.created ?? "–"} · {t.lastUsed ? `last used ${t.lastUsed}` : "never used"}
+                  </span>
+                  <ConfirmAction url={t.revoke} title={`Revoke ${t.name}?`} description="Anything using this token stops working straight away." confirm="Revoke">
+                    Revoke
+                  </ConfirmAction>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </Section>
   );
 }

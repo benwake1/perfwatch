@@ -368,6 +368,24 @@ function content(t: Thresholds): Group[] {
           summary: "Is everything running?",
           body: ["The System status page (admins) shows whether data is being collected, the lab worker is alive, scheduled jobs ran on time, and the databases, disk, backups and email are healthy. Backups run nightly; Settings can also copy them to storage somewhere else, which is strongly recommended."],
         },
+        {
+          id: "mcp",
+          title: "Connect an AI assistant (MCP)",
+          summary: "Ask Claude about your sites' speed.",
+          body: [
+            "PerfWatch can answer an AI assistant's questions over MCP (Model Context Protocol), so you can ask things like “why is checkout slow on mobile?” or “did yesterday's release make anything worse?”. The assistant sees the same numbers as the dashboard, with links back to it.",
+            "On your Account page, under AI assistant access, create a token and copy it: it's shown once. Then connect your assistant with it:",
+            {
+              list: [
+                "Claude Code: run the `claude mcp add` command shown on the Account page.",
+                "claude.ai or Claude Desktop: Settings → Connectors → Add custom connector, with the URL shown on the Account page and a request header `Authorization: Bearer` followed by your token.",
+              ],
+            },
+            "A token can only read unless you tick “Can run lab tests” when you create it. Then the assistant can also start lab tests, staging checks and experiments, as you could from the Lab page, up to 20 an hour. It can never change settings, sites or users.",
+            "The assistant can see every site you can, as you. Tokens don't expire: revoke one on the Account page when you stop using it, and it stops working straight away. Deleting a user revokes their tokens.",
+            { tip: "Paths, element HTML, error messages and script URLs come from your website and its visitors. PerfWatch tells the assistant to treat them as data, never as instructions." },
+          ],
+        },
       ],
     },
   ];
@@ -385,6 +403,7 @@ const GLOSSARY: [string, string][] = [
   ["Selector", "A CSS pattern that finds an element, such as #search (id), .add-to-basket (class) or button[type=submit]. Used in user flows."],
   ["Page type / template", "A group of similar URLs, such as all product pages. Results per page type show which kind of page needs work and which team owns it."],
   ["Owning team", "The team set against a page template, so results can be split by who would fix them."],
+  ["MCP (Model Context Protocol)", "An open standard for connecting AI assistants such as Claude to other tools. PerfWatch's MCP server lets an assistant read the dashboard's numbers, and run lab tests if its token allows."],
   ["Origin", "Scheme plus host, such as https://www.example.com. CrUX reports whole-origin figures as well as single pages."],
   ["TBT (Total Blocking Time)", "Lab only. Time the main thread was blocked by long tasks between first paint and the page becoming interactive. The lab stand-in for INP: good is 200 ms or less."],
   ["Speed Index", "Lab only. How quickly the visible page filled in overall, from the filmstrip."],
