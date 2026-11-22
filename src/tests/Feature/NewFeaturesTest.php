@@ -87,7 +87,8 @@ class NewFeaturesTest extends TestCase
         // The page shows the outage.
         $this->actingAs($this->viewer())->get(route('site.uptime', $site))->assertOk()->assertInertia(fn (Assert $p) => $p->component('Uptime')
             ->where('state', 'up')->where('report.availability.24h', 40)->has('report.outages', 1)
-            ->where('report.outages.0.checks', 3)->where('report.outages.0.error', 'HTTP 503 Service Unavailable')->etc());
+            ->where('report.outages.0.checks', 3)->where('report.outages.0.error', 'HTTP 503 Service Unavailable')
+            ->where('report.bucket', 3600)->where('report.days', 7)->etc()); // the strip lays out the whole window
     }
 
     public function test_only_sites_that_are_due_get_checked(): void

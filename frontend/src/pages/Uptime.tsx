@@ -1,3 +1,4 @@
+import { useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -51,6 +52,9 @@ type Report = {
   median: number | null;
   series: Point[];
   outages: Outage[];
+  /** Seconds per block, and days in the window. */
+  bucket: number;
+  days: number;
 };
 type Props = ShellProps & {
   enabled: boolean;
@@ -236,7 +240,11 @@ export default function Uptime(props: Props) {
               <ResponseChart series={report.series} />
             )}
             {report && report.series.length > 0 && (
-              <StatusStrip series={report.series} />
+              <StatusStrip
+                series={report.series}
+                bucket={report.bucket}
+                days={report.days}
+              />
             )}
           </Section>
 
@@ -387,30 +395,89 @@ function ResponseChart({ series }: { series: Point[] }) {
   );
 }
 
-/** One block per period: green when every check answered, red with a stripe when any failed. */
-function StatusStrip({ series }: { series: Point[] }) {
+/** "2026-11-22 15:30:00" for a Unix time, the way ClickHouse sends bucket times. */
+const slot = (sec: number) =>
+  new Date(sec * 1000).toISOString().slice(0, 19).replace("T", " ");
+
+/**
+ * One block per period across the whole window: green when every check
+ * answered, red with a stripe when any failed, empty when there were none.
+ */
+function StatusStrip({
+  series,
+  bucket,
+  days,
+}: {
+  series: Point[];
+  bucket: number;
+  days: number;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const byT = new Map(series.map((p) => [p.t.slice(0, 19), p]));
+  const now = Math.floor(Date.now() / 1000);
+  const last = Math.floor(now / bucket) * bucket;
+  const first = Math.floor((now - days * 86400) / bucket) * bucket + bucket;
+  const blocks: { start: number; p: Point | undefined }[] = [];
+  for (let t = first; t <= last; t += bucket) {
+    blocks.push({ start: t, p: byT.get(slot(t)) });
+  }
+  const hm = (sec: number) => slot(sec).slice(11, 16);
+  const range = (start: number) =>
+    bucket >= 86400
+      ? `${slot(start).slice(0, 10)} UTC`
+      : `${slot(start).slice(0, 10)} ${hm(start)}–${hm(start + bucket)} UTC`;
+  const h = hover === null ? null : blocks[hover];
   return (
     <div className="mt-4 grid gap-1">
-      <div
-        className="flex h-6 gap-px overflow-hidden rounded-sm"
-        aria-label="Checks per period"
-      >
-        {series.map((p) => (
+      <div className="relative">
+        <div
+          className="flex h-6 gap-px overflow-hidden rounded-sm"
+          aria-label="Checks per period"
+          onMouseLeave={() => setHover(null)}
+        >
+          {blocks.map(({ start, p }, i) => (
+            <div
+              key={start}
+              onMouseEnter={() => setHover(i)}
+              className={cn(
+                "min-w-px flex-1",
+                !p && "bg-muted",
+                hover === i && "opacity-70",
+              )}
+              style={
+                p
+                  ? {
+                      background: p.failed
+                        ? "repeating-linear-gradient(135deg, var(--poor) 0 3px, color-mix(in oklab, var(--poor) 65%, transparent) 3px 6px)"
+                        : "var(--good)",
+                    }
+                  : undefined
+              }
+            />
+          ))}
+        </div>
+        {h && (
           <div
-            key={p.t}
-            title={`${when(p.t)}: ${p.failed ? `${p.failed} of ${p.checks} checks failed` : `all ${p.checks} checks answered`}`}
-            className="min-w-px flex-1"
+            className="pointer-events-none absolute bottom-full z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
             style={{
-              background: p.failed
-                ? "repeating-linear-gradient(135deg, var(--poor) 0 3px, color-mix(in oklab, var(--poor) 65%, transparent) 3px 6px)"
-                : "var(--good)",
+              left: `clamp(5.5rem, ${((hover! + 0.5) / blocks.length) * 100}%, calc(100% - 5.5rem))`,
             }}
-          />
-        ))}
+          >
+            <div className="font-medium">{range(h.start)}</div>
+            <div className="text-muted-foreground">
+              {!h.p
+                ? "No checks"
+                : h.p.failed
+                  ? `${h.p.failed} of ${h.p.checks} checks failed`
+                  : `All ${h.p.checks} checks answered`}
+              {h.p?.avg != null && `, ${int(h.p.avg)} ms average`}
+            </div>
+          </div>
+        )}
       </div>
       <div className="flex justify-between text-xs text-muted-foreground">
-        <span>{when(series[0].t)}</span>
-        <span>Striped: at least one failed check</span>
+        <span>{when(slot(first))}</span>
+        <span>Striped: at least one failed check · Grey: no checks</span>
         <span>Now</span>
       </div>
     </div>

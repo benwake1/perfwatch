@@ -200,6 +200,8 @@ class Uptime
             'series' => array_map(fn ($r) => ['t' => $r['t'], 'checks' => (int) $r['checks'], 'failed' => (int) $r['failed'],
                 'avg' => is_numeric($r['avg_ms']) ? (int) $r['avg_ms'] : null, 'p95' => is_numeric($r['p95_ms']) ? (int) $r['p95_ms'] : null], $series),
             'outages' => self::outages($site, $ch),
+            // So the status strip can lay out the whole window, with gaps where nothing was checked.
+            'bucket' => $bucket, 'days' => $days,
         ];
     }
 
