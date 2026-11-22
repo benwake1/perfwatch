@@ -22,6 +22,8 @@ export type Routes = {
   overview: string;
   metric: string;
   pages: string;
+  pagesCsv: string;
+  labCsv: string;
   third: string;
   releases: string;
   cache: string;
@@ -29,6 +31,7 @@ export type Routes = {
   errors: string;
   lab: string;
   crux: string;
+  uptime: string;
   checks: string;
   experiments: string;
   flows: string;

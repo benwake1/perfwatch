@@ -10,7 +10,7 @@ Route::post('/beacon', BeaconController::class);
 Route::options('/beacon', fn () => response('', 204)->withHeaders(BeaconController::CORS));
 
 // Release markers from CI: POST /api/deploys with "Authorization: Bearer <deploy token>".
-Route::post('/deploys', DeployController::class);
+Route::post('/deploys', DeployController::class)->middleware('throttle:60,1');
 
 // Staging checks from CI, with the same token: test a release on staging before it goes live.
 Route::middleware('throttle:60,1')->group(function () {

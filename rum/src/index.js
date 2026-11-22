@@ -28,6 +28,11 @@
 // With &console=1 (a site setting) console.error and console.warn calls are
 // sent too. Messages are cleaned of emails, numbers and tokens on the server.
 // Web fonts: when each font the page used started and finished loading.
+// Single-page apps (when the site turns it on, the snippet carries &spa=1):
+// each route change Chrome reports as a soft navigation becomes a page view of
+// its own, with nav "soft-navigation", its own URL, metrics and errors. The
+// page before it is sent as soon as the route changes, since its numbers are
+// final by then.
 import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
 
 (function () {
@@ -45,6 +50,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
   const sample = parseFloat(opt('sample') || '1');
   const conv = opt('conv') === '1';
   const captureConsole = opt('console') === '1';
+  const spa = opt('spa') === '1';
   let data;
   // Callable before or after sampling; it only records anything on sampled page views.
   window.PerfWatch = window.PerfWatch || {};
@@ -85,6 +91,11 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
   if (session) {
     data.sid = session.id;
     data.land = session.landing ? 1 : 0;
+  }
+  // The fields every page view starts with; later ones are metrics.
+  const baseKeys = Object.keys(data);
+  function newId() {
+    return (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2);
   }
 
   function sessionInfo() {
@@ -143,7 +154,7 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
 
   // Distinct problems on this page view, keyed by kind + message + file + line.
   const MAX_ERRS = 10;
-  const errs = new Map();
+  let errs = new Map();
   const cut = (v, n) => String(v == null ? '' : v).slice(0, n);
   function record(k, m, f, l, c, st, quiet) {
     m = cut(m, 400);
@@ -242,47 +253,94 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
         if (dup) dup.m += ' (HTTP ' + r.responseStatus + ')';
         else record('http', 'HTTP ' + r.responseStatus, r.name, 0, 0, '', true);
       }
-      if (FONT.test(r.name) && fonts.length < 8) {
-        fonts.push({ u: cut(r.name, 500), s: round(r.startTime), e: round(r.responseEnd), z: r.transferSize || 0 });
+      if (FONT.test(r.name) && r.startTime >= cur.t0 && fonts.length < 8) {
+        fonts.push({ u: cut(r.name, 500), s: round(r.startTime - cur.t0), e: round(r.responseEnd - cur.t0), z: r.transferSize || 0 });
       }
     }
     data.fonts = fonts;
   }
 
   // Keep the latest value of every metric; we only send when the page is hidden.
-  const opts = { reportAllChanges: true };
+  const opts = { reportAllChanges: true, reportSoftNavs: spa };
+
+  // One record per navigation. Without &spa=1 there is only ever one (reset in
+  // place by a back/forward-cache restore). With it, a metric carrying a new
+  // soft-navigation id starts a new record; a late metric for an earlier
+  // navigation still goes to that one and re-sends it.
+  let cur = { id: null, t0: 0, data, errs, sent: '' };
+  let recs = [cur];
+  const isSoft = (m) => m.navigationType === 'soft-navigation';
+  function recFor(m) {
+    if (!spa || !m.navigationId) return cur;
+    for (const r of recs) if (r.id === m.navigationId) return r;
+    if (isSoft(m)) return softNav(m);
+    if (cur.id === null) {
+      cur.id = m.navigationId;
+      return cur;
+    }
+    return sink; // a navigation too old to still be kept
+  }
+  const sink = { id: null, t0: 0, data: {}, errs: new Map(), sent: '' };
+  function softNav(m) {
+    stamp(); // page type and the rest, read now: the old page's are about to go
+    flush(cur, true);
+    const prev = data;
+    data = {};
+    for (const k of baseKeys) data[k] = prev[k];
+    data.pv = newId();
+    data.started = Date.now();
+    data.url = m.navigationURL || location.href;
+    data.ref = prev.url;
+    data.errors = 0;
+    data.nav = 'soft-navigation';
+    if (session) data.land = 0;
+    errs = new Map();
+    cur = { id: m.navigationId, t0: m.navigationStartTime || 0, data, errs, sent: '' };
+    recs.push(cur);
+    if (recs.length > 5) recs.shift();
+    return cur;
+  }
 
   onTTFB((m) => {
-    data.ttfb = round(m.value);
-    data.nav = m.navigationType;
+    const r = recFor(m);
+    const d = r.data;
+    d.nav = m.navigationType;
+    // A route change makes no request for the page, so there's no TTFB to report.
+    if (isSoft(m)) return;
+    d.ttfb = round(m.value);
     const t = m.attribution.navigationEntry;
     if (t && t.serverTiming && t.serverTiming.length) {
-      data.server_timing = t.serverTiming.slice(0, 10).map((s) => ({ n: s.name, d: round(s.duration, 1), s: (s.description || '').slice(0, 40) }));
+      d.server_timing = t.serverTiming.slice(0, 10).map((s) => ({ n: s.name, d: round(s.duration, 1), s: (s.description || '').slice(0, 40) }));
     }
-    maybeFlush();
+    maybeFlush(r);
   }, opts);
 
-  onFCP((m) => { data.fcp = round(m.value); maybeFlush(); }, opts);
+  onFCP((m) => { const r = recFor(m); r.data.fcp = round(m.value); maybeFlush(r); }, opts);
 
   onLCP((m) => {
+    const r = recFor(m);
+    const data = r.data;
     const a = m.attribution;
     data.lcp = round(m.value);
     data.lcp_el = (a.target || '').slice(0, 300);
     data.lcp_url = (a.url || '').slice(0, 500);
-    data.lcp_ttfb = round(a.timeToFirstByte);
+    data.lcp_ttfb = isSoft(m) ? null : round(a.timeToFirstByte);
     data.lcp_load_delay = round(a.resourceLoadDelay);
     data.lcp_load_time = round(a.resourceLoadDuration);
     data.lcp_render_delay = round(a.elementRenderDelay);
-    maybeFlush();
+    maybeFlush(r);
   }, opts);
 
   onCLS((m) => {
-    data.cls = round(m.value, 4);
-    data.cls_el = (m.attribution.largestShiftTarget || '').slice(0, 300);
-    maybeFlush();
+    const r = recFor(m);
+    r.data.cls = round(m.value, 4);
+    r.data.cls_el = (m.attribution.largestShiftTarget || '').slice(0, 300);
+    maybeFlush(r);
   }, opts);
 
   onINP((m) => {
+    const r = recFor(m);
+    const data = r.data;
     const a = m.attribution;
     data.inp = round(m.value);
     data.inp_el = (a.interactionTarget || targetAt(a.interactionTime) || '').slice(0, 300);
@@ -301,14 +359,13 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
       data.inp_script_dur = round(ls.entry.duration);
       data.inp_script_subpart = ls.subpart || '';
     }
-    maybeFlush();
+    maybeFlush(r);
   }, opts);
 
   // Send when the page is hidden. Timers don't run while a page unloads, so
   // this is synchronous; any metric web-vitals reports after our send (its
   // own hidden listener may run after ours) triggers a re-send. Re-sends carry
   // the same pv id and the warehouse keeps the newest copy.
-  let lastSent = '';
   function pageType() {
     const meta = document.querySelector('meta[name="page-type"]');
     return String(
@@ -331,50 +388,67 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
   }
 
   // A conversion declared on the page; one recorded with PerfWatch.conversion() wins.
+  // In a single-page app the declaration can outlive its page, so each one counts once.
+  let convTaken = null;
   function conversion() {
     if (data.cv) return;
     const meta = document.querySelector('meta[name="perfwatch-conversion"]');
     const name = cfg.conversion || (meta && meta.content) || '';
     if (!name) return;
     const v = parseFloat(cfg.conversionValue != null ? cfg.conversionValue : meta && meta.dataset.value);
+    const sig = name + '|' + v + '|' + (cfg.conversion ? 'cfg' : '') + '|' + (meta ? 'meta' : '');
+    if (spa && convTaken && convTaken[0] === sig && convTaken[1] !== data.pv) return;
+    convTaken = [sig, data.pv];
     data.cv = String(name).slice(0, 60);
     data.cvv = isFinite(v) ? v : null;
     data.cvc = String(cfg.conversionCurrency || (meta && meta.dataset.currency) || '').trim().slice(0, 3);
   }
 
-  function flush() {
+  // What the page says about itself, read from the DOM as it is now.
+  function stamp() {
     data.pt = pageType();
     data.pc = cacheable();
     data.cur = currency();
     conversion();
     resources();
-    data.errs = Array.from(errs.values());
-    const body = JSON.stringify(data);
-    if (body === lastSent) return;
-    lastSent = body;
+  }
+  // Send a record. The current one is stamped first unless the page has
+  // already moved on (a route change stamps it just before).
+  function flush(r, stamped) {
+    r = r && r.data ? r : cur;
+    if (r === cur && !stamped) stamp();
+    r.data.errs = Array.from(r.errs.values());
+    const body = JSON.stringify(r.data);
+    if (body === r.sent) return;
+    r.sent = body;
     // text/plain avoids a CORS preflight.
     navigator.sendBeacon(endpoint, new Blob([body], { type: 'text/plain' }));
   }
-  function maybeFlush() {
-    if (lastSent && document.visibilityState === 'hidden') flush();
+  // An earlier navigation is over, so its late changes go straight out.
+  function maybeFlush(r) {
+    r = r || cur;
+    if (r !== sink && r.sent && (r !== cur || document.visibilityState === 'hidden')) flush(r, r !== cur);
   }
 
   addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); }, true);
-  addEventListener('pagehide', flush, true);
+  addEventListener('pagehide', () => flush(), true);
 
   // A back/forward-cache restore is a new page view: web-vitals reports fresh
   // metrics for it, so start a new record instead of overwriting this one.
-  const baseKeys = Object.keys(data);
   addEventListener('pageshow', (e) => {
     if (!e.persisted) return;
     for (const k of Object.keys(data)) if (!baseKeys.includes(k)) delete data[k];
-    data.pv = (crypto.randomUUID && crypto.randomUUID()) || String(Date.now()) + Math.random().toString(16).slice(2);
+    data.pv = newId();
     data.started = Date.now();
     data.url = location.href;
     data.errors = 0;
     errs.clear();
     data.nav = 'back-forward-cache';
     if (session) data.land = 0;
-    lastSent = '';
+    // The restored page's metrics carry the original navigation id again.
+    cur.id = null;
+    cur.t0 = 0;
+    cur.sent = '';
+    recs = [cur];
   }, true);
 })();

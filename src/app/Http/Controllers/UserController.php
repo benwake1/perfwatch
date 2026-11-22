@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Support\Digest;
 use App\Support\Sso;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -20,12 +21,14 @@ class UserController extends Controller
         $me = auth()->user();
 
         return Inertia::render('Users', [
-            'users' => User::orderBy('name')->get()->map(fn ($u) => [
+            'users' => User::with('sites:id')->orderBy('name')->get()->map(fn ($u) => [
                 'id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'role' => $u->role, 'me' => $u->is($me),
+                'allSites' => $u->all_sites !== false, 'siteIds' => $u->sites->pluck('id')->map(fn ($id) => (int) $id)->values(),
                 'lastLogin' => $u->last_login_at ? $u->last_login_at->diffForHumans() : 'Never',
                 'url' => route('user.update', $u, false),
             ])->values(),
             'roles' => User::ROLES,
+            'sites' => Site::orderBy('name')->get(['id', 'name']),
             'providers' => array_map(fn ($p) => Sso::LABELS[$p], Sso::providers()),
             'domains' => config('perf.sso.domains', []),
             'callback' => rtrim(config('app.url'), '/').'/auth/google/callback',
@@ -39,15 +42,18 @@ class UserController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')],
             'role' => ['required', Rule::in(array_keys(User::ROLES))],
+            ...self::siteRules(),
         ]);
 
         $password = Str::password(16, symbols: false);
-        User::create([
+        $user = User::create([
             'name' => $data['name'],
             'email' => strtolower($data['email']),
             'role' => $data['role'],
             'password' => $password,
+            'all_sites' => $data['all_sites'] ?? true,
         ]);
+        $user->sites()->sync($data['sites'] ?? []);
 
         return redirect()->route('users')
             ->with('status', "Added {$data['name']}. Send them their temporary password (shown once): $password. They can change it on their account page.");
@@ -55,6 +61,21 @@ class UserController extends Controller
 
     public function update(Request $request, User $user)
     {
+        // The sites a person can see: "All sites", or a picked list.
+        if (! $request->has('role')) {
+            $data = $request->validate(['all_sites' => ['required', 'boolean'], ...self::siteRules()]);
+            $user->update(['all_sites' => (bool) $data['all_sites']]);
+            $user->sites()->sync($data['sites'] ?? []);
+            $names = $user->sites()->orderBy('name')->pluck('name');
+
+            return back()->with('status', match (true) {
+                $user->isAdmin() => "{$user->name} is an admin, so they see every site whatever is ticked.",
+                $user->all_sites => "{$user->name} can see every site, including ones added later.",
+                $names->isEmpty() => "{$user->name} can't see any site until you tick one.",
+                default => "{$user->name} can see ".$names->join(', ', ' and ').'.',
+            });
+        }
+
         $data = $request->validate(['role' => ['required', Rule::in(array_keys(User::ROLES))]]);
 
         if ($user->isAdmin() && $data['role'] !== 'admin' && User::where('role', 'admin')->count() === 1) {
@@ -64,6 +85,15 @@ class UserController extends Controller
         $user->update(['role' => $data['role']]);
 
         return back()->with('status', "{$user->name} is now ".strtolower(User::ROLES[$data['role']]).'.');
+    }
+
+    private static function siteRules(): array
+    {
+        return [
+            'all_sites' => ['sometimes', 'boolean'],
+            'sites' => ['sometimes', 'array'],
+            'sites.*' => ['integer', 'exists:sites,id'],
+        ];
     }
 
     public function destroy(Request $request, User $user)
@@ -84,7 +114,7 @@ class UserController extends Controller
         return Inertia::render('Account', [
             'user' => ['name' => $u->name, 'email' => $u->email, 'role' => User::ROLES[$u->role] ?? $u->role, 'digest' => (bool) $u->digest, 'alerts' => (bool) $u->alerts,
                 'alertSites' => $u->alert_sites],
-            'sites' => Site::orderBy('name')->get(['id', 'name']),
+            'sites' => Site::visibleTo($u)->orderBy('name')->get(['id', 'name']),
             'mailReady' => Digest::mailReady(),
             'mcp' => [
                 'url' => url('/mcp'),
@@ -144,8 +174,10 @@ class UserController extends Controller
         ]);
 
         $request->user()->update(['password' => $data['password']]);
+        // Sign out every other browser (AuthenticateSession sees the new hash) and keep this one.
+        Auth::logoutOtherDevices($data['password']);
 
-        return back()->with('status', 'Password changed.');
+        return back()->with('status', 'Password changed. Any other browsers signed in to this account have been signed out.');
     }
 
     public function updateDigest(Request $request)
@@ -184,6 +216,6 @@ class UserController extends Controller
     /** The weekly email as it would look now, in the browser. */
     public function previewDigest(Request $request)
     {
-        return new WeeklyDigest($request->user(), Site::orderBy('name')->get()->map(fn ($s) => Digest::forSite($s))->all());
+        return new WeeklyDigest($request->user(), Site::visibleTo($request->user())->orderBy('name')->get()->map(fn ($s) => Digest::forSite($s))->all());
     }
 }

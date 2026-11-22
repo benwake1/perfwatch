@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Site;
 use App\Support\BeaconRow;
+use App\Support\ClientIp;
 use App\Support\Exclude;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -32,8 +33,8 @@ class BeaconController extends Controller
         $done = response('', 204)->withHeaders(self::CORS);
 
         // Over the limit: drop it quietly. A 429 would only show up as errors in visitors' consoles.
-        // Behind Cloudflare, ip() is the Cloudflare edge shared by many visitors, so use the visitor's own address.
-        $ip = $request->header('CF-Connecting-IP') ?: $request->ip();
+        // The visitor's own address, not the Cloudflare edge shared by many visitors (and not a header anyone can send).
+        $ip = ClientIp::of($request);
         if (! RateLimiter::attempt('beacon:'.$ip, self::PER_IP_PER_MINUTE, fn () => true, 60)) {
             return $done;
         }

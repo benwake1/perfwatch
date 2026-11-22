@@ -51,13 +51,13 @@ class ApiTest extends TestCase
         $site = Site::create(['name' => 'Shop', 'origin' => 'https://shop.example', 'exclude' => ['203.0.113.0/24', '2001:db8:1:2::/64', 'UptimeRobot']]);
         Redis::shouldReceive('rpush')->never();
 
-        $this->call('POST', '/api/beacon', [], [], [], ['HTTP_CF_CONNECTING_IP' => '203.0.113.77'], $this->beacon($site))->assertNoContent();
-        $this->call('POST', '/api/beacon', [], [], [], ['HTTP_CF_CONNECTING_IP' => '2001:db8:1:2:abcd::9'], $this->beacon($site))->assertNoContent();
+        $this->call('POST', '/api/beacon', [], [], [], ['REMOTE_ADDR' => '162.158.0.1', 'HTTP_CF_CONNECTING_IP' => '203.0.113.77'], $this->beacon($site))->assertNoContent();
+        $this->call('POST', '/api/beacon', [], [], [], ['REMOTE_ADDR' => '162.158.0.1', 'HTTP_CF_CONNECTING_IP' => '2001:db8:1:2:abcd::9'], $this->beacon($site))->assertNoContent();
         $this->call('POST', '/api/beacon', [], [], [], ['HTTP_USER_AGENT' => 'Mozilla/5.0 (compatible; uptimerobot/2.0)'], $this->beacon($site))->assertNoContent();
 
         // Everyone else still counts.
         Redis::shouldReceive('rpush')->once();
-        $this->call('POST', '/api/beacon', [], [], [], ['HTTP_CF_CONNECTING_IP' => '198.51.100.4'], $this->beacon($site))->assertNoContent();
+        $this->call('POST', '/api/beacon', [], [], [], ['REMOTE_ADDR' => '162.158.0.1', 'HTTP_CF_CONNECTING_IP' => '198.51.100.4'], $this->beacon($site))->assertNoContent();
     }
 
     public function test_exclusion_rules_are_checked(): void
@@ -92,11 +92,11 @@ class ApiTest extends TestCase
         Redis::shouldReceive('rpush')->times(BeaconController::PER_IP_PER_MINUTE);
 
         for ($i = 0; $i < BeaconController::PER_IP_PER_MINUTE + 5; $i++) {
-            $this->call('POST', '/api/beacon', [], [], [], ['HTTP_CF_CONNECTING_IP' => '203.0.113.9'], $this->beacon($site));
+            $this->call('POST', '/api/beacon', [], [], [], ['REMOTE_ADDR' => '162.158.0.1', 'HTTP_CF_CONNECTING_IP' => '203.0.113.9'], $this->beacon($site));
         }
         // Someone else behind the same Cloudflare edge still gets through.
         Redis::shouldReceive('rpush')->once();
-        $this->call('POST', '/api/beacon', [], [], [], ['HTTP_CF_CONNECTING_IP' => '203.0.113.10'], $this->beacon($site));
+        $this->call('POST', '/api/beacon', [], [], [], ['REMOTE_ADDR' => '162.158.0.1', 'HTTP_CF_CONNECTING_IP' => '203.0.113.10'], $this->beacon($site));
     }
 
     public function test_deploy_markers_need_the_site_token(): void

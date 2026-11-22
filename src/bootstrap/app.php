@@ -12,15 +12,20 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        $middleware->trustProxies(at: '*');
+        // Only Cloudflare and private networks may set the visitor's IP (see the class).
+        $middleware->replace(\Illuminate\Http\Middleware\TrustProxies::class, \App\Http\Middleware\TrustProxies::class);
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
         // Outermost for /mcp: sees every request and the final response (see the class).
         $middleware->prepend(\App\Http\Middleware\McpAccess::class);
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo('/');
-        $middleware->web(append: [\App\Http\Middleware\HandleInertiaRequests::class]);
+        // AuthenticateSession: a password change signs the account out everywhere else.
+        $middleware->web(append: [\Illuminate\Session\Middleware\AuthenticateSession::class, \App\Http\Middleware\HandleInertiaRequests::class, \App\Http\Middleware\SiteAccess::class]);
         $middleware->alias(['auth.share' => \App\Http\Middleware\AuthOrShareLink::class]);
         // Check access before route model binding, so guests can't probe which site ids exist.
         $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\AuthOrShareLink::class);
+        // People limited to some sites: a 404 for the rest, also before binding.
+        $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\SiteAccess::class);
     })
     ->withExceptions(function (Exceptions $exceptions) {
         // The MCP endpoint answers in JSON (a 401 without a token), never with a redirect to the login page.

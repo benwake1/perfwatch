@@ -4,11 +4,27 @@ import { AppShell } from "@/layouts/AppShell";
 import { PlainShell } from "@/layouts/PlainShell";
 import { AppLink } from "@/components/app-link";
 import { ErrorBox } from "@/components/flash";
-import { CheckField, Code, ConfirmAction, CopyBlock, Field, Hint, NativeSelect, Section } from "@/components/kit";
+import {
+  CheckField,
+  Code,
+  ConfirmAction,
+  CopyBlock,
+  Field,
+  Hint,
+  NativeSelect,
+  Section,
+} from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { ALL, LABELS, NAMES, value } from "@/lib/fmt";
 import type { SharedProps, ShellProps } from "@/lib/types";
 
@@ -23,25 +39,78 @@ type Form = {
   query_params: string;
   conversions_enabled: boolean;
   capture_console: boolean;
+  spa_enabled: boolean;
+  uptime_enabled: boolean;
+  uptime_path: string;
+  uptime_interval: number;
+  lab_auto: number;
   exclude: string;
 };
 
-type Common = { form: Form; exists: boolean; cruxOwn: string | null; cruxGlobal: boolean; defaultQueryParams: string; yourAddress: string };
+type LabPick = { type: string; url: string; views: number };
+
+type Common = {
+  form: Form;
+  exists: boolean;
+  cruxOwn: string | null;
+  cruxGlobal: boolean;
+  defaultQueryParams: string;
+  yourAddress: string;
+  labPicks: LabPick[] | null;
+};
 type Create = Common & { exists: false; storeUrl: string };
 type Edit = Common &
   ShellProps & {
     exists: true;
     snippet: string;
     deployCmd: string;
+    workflow: string;
     pageTypes: string[];
-    templates: { id: number; name: string; pattern: string; owner: string | null; destroyUrl: string }[];
-    targets: { type: string; metric: string; value: number; destroyUrl: string }[];
-    budgets: { path: string; device: string; metric: string; value: number; text: string; destroyUrl: string }[];
-    budgetMetrics: { key: string; label: string; unit: string; dir: "min" | "max" }[];
+    templates: {
+      id: number;
+      name: string;
+      pattern: string;
+      owner: string | null;
+      destroyUrl: string;
+    }[];
+    targets: {
+      type: string;
+      metric: string;
+      value: number;
+      destroyUrl: string;
+    }[];
+    budgets: {
+      path: string;
+      device: string;
+      metric: string;
+      value: number;
+      text: string;
+      destroyUrl: string;
+    }[];
+    budgetMetrics: {
+      key: string;
+      label: string;
+      unit: string;
+      dir: "min" | "max";
+    }[];
     labPaths: string[];
-    shares: { id: number; label: string; created: string; expires: string | null; lastUsed: string; destroyUrl: string }[];
+    shares: {
+      id: number;
+      label: string;
+      created: string;
+      expires: string | null;
+      lastUsed: string;
+      destroyUrl: string;
+    }[];
     shareUrl: string | null;
-    urls: { update: string; destroy: string; template: string; target: string; budget: string; share: string };
+    urls: {
+      update: string;
+      destroy: string;
+      template: string;
+      target: string;
+      budget: string;
+      share: string;
+    };
   };
 
 const INTERVALS: [number, string][] = [
@@ -68,12 +137,43 @@ export default function SiteSettings(props: Create | Edit) {
   }
   const p = props;
   return (
-    <AppShell shell={p} title="Site settings" intro={`Collection, lab tests, page templates, targets and sharing for ${p.site.name}.`}>
-      <Section title="Install" description={<>Paste this just before <Code>&lt;/head&gt;</Code> on every page, or add it once to your site's layout template or tag manager.</>}>
+    <AppShell
+      shell={p}
+      title="Site settings"
+      intro={`Collection, lab tests, page templates, targets and sharing for ${p.site.name}.`}
+    >
+      <Section
+        title="Install"
+        description={
+          <>
+            Paste this just before <Code>&lt;/head&gt;</Code> on every page, or
+            add it once to your site's layout template or tag manager.
+          </>
+        }
+      >
         <div className="grid gap-3">
           <CopyBlock text={p.snippet} />
-          <Hint>Optional: mark releases on the charts by calling this from your deploy pipeline.</Hint>
+          <Hint>
+            Optional: mark releases on the charts by calling this from your
+            deploy pipeline.
+          </Hint>
           <CopyBlock text={p.deployCmd} />
+          <details className="group">
+            <summary className="cursor-pointer text-sm text-primary hover:underline">
+              Or use a ready-made GitHub Actions workflow
+            </summary>
+            <div className="mt-2 grid gap-2">
+              <Hint>
+                Marks each release pushed to <Code>main</Code>
+                {p.workflow.includes("staging check")
+                  ? ", after lab-testing your staging site and failing the run if it misses your budgets"
+                  : ". Add a staging host under Staging checks to have it lab-test staging first"}
+                . Save the deploy token as a repository secret named{" "}
+                <Code>PERFWATCH_TOKEN</Code>.
+              </Hint>
+              <CopyBlock text={p.workflow} />
+            </div>
+          </details>
         </div>
       </Section>
       <SettingsForm {...p} action={p.urls.update} />
@@ -81,8 +181,17 @@ export default function SiteSettings(props: Create | Edit) {
       <Targets {...p} />
       <Budgets {...p} />
       <Sharing {...p} />
-      <Section title="Remove site" description="Stops collecting and removes the site from the dashboard. The snippet on the site will be ignored.">
-        <ConfirmAction url={p.urls.destroy} title={`Remove ${p.site.name}?`} description="This cannot be undone." confirm={`Remove ${p.site.name}`} size="default">
+      <Section
+        title="Remove site"
+        description="Stops collecting and removes the site from the dashboard. The snippet on the site will be ignored."
+      >
+        <ConfirmAction
+          url={p.urls.destroy}
+          title={`Remove ${p.site.name}?`}
+          description="This cannot be undone."
+          confirm={`Remove ${p.site.name}`}
+          size="default"
+        >
           Remove {p.site.name}
         </ConfirmAction>
       </Section>
@@ -90,13 +199,38 @@ export default function SiteSettings(props: Create | Edit) {
   );
 }
 
-function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQueryParams, yourAddress, action }: Common & { action: string }) {
+function SettingsForm({
+  form: initial,
+  exists,
+  cruxOwn,
+  cruxGlobal,
+  defaultQueryParams,
+  yourAddress,
+  labPicks,
+  action,
+}: Common & { action: string }) {
   const { nav } = usePage<SharedProps>().props;
   const form = useForm({ ...initial, crux_key: "", crux_remove: false });
-  const set = (k: "name" | "origin" | "lab_urls" | "competitors" | "crux_key" | "query_params" | "exclude") => (e: { target: { value: string } }) => form.setData(k, e.target.value);
+  const set =
+    (
+      k:
+        | "name"
+        | "origin"
+        | "lab_urls"
+        | "competitors"
+        | "crux_key"
+        | "query_params"
+        | "exclude"
+        | "uptime_path",
+    ) =>
+    (e: { target: { value: string } }) =>
+      form.setData(k, e.target.value);
   const settings = (text: string): ReactNode =>
     nav ? (
-      <AppLink className="text-primary hover:underline" href={`${nav.appSettings}#crux`}>
+      <AppLink
+        className="text-primary hover:underline"
+        href={`${nav.appSettings}#crux`}
+      >
         {text}
       </AppLink>
     ) : (
@@ -109,18 +243,46 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
         className="grid max-w-2xl gap-5"
         onSubmit={(e) => {
           e.preventDefault();
-          const opts = { preserveScroll: true, onSuccess: () => form.setData("crux_key", "") };
+          const opts = {
+            preserveScroll: true,
+            onSuccess: () => form.setData("crux_key", ""),
+          };
           if (exists) form.put(action, opts);
           else form.post(action, opts);
         }}
       >
-        <ErrorBox errors={Object.keys(form.errors).length > 1 ? ["Some fields need fixing, marked below."] : []} />
+        <ErrorBox
+          errors={
+            Object.keys(form.errors).length > 1
+              ? ["Some fields need fixing, marked below."]
+              : []
+          }
+        />
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Name" htmlFor="s-name" error={form.errors.name}>
-            <Input id="s-name" required maxLength={100} placeholder="Main store" value={form.data.name} onChange={set("name")} />
+            <Input
+              id="s-name"
+              required
+              maxLength={100}
+              placeholder="Main store"
+              value={form.data.name}
+              onChange={set("name")}
+            />
           </Field>
-          <Field label="Site address" htmlFor="s-origin" hint="Beacons from other domains are ignored. Subdomains of this address count." error={form.errors.origin}>
-            <Input id="s-origin" type="url" required placeholder="https://www.example.com" value={form.data.origin} onChange={set("origin")} />
+          <Field
+            label="Site address"
+            htmlFor="s-origin"
+            hint="Beacons from other domains are ignored. Subdomains of this address count."
+            error={form.errors.origin}
+          >
+            <Input
+              id="s-origin"
+              type="url"
+              required
+              placeholder="https://www.example.com"
+              value={form.data.origin}
+              onChange={set("origin")}
+            />
           </Field>
         </div>
         <Field
@@ -139,7 +301,9 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
               required
               className="w-24"
               value={form.data.sample_rate}
-              onChange={(e) => form.setData("sample_rate", Number(e.target.value))}
+              onChange={(e) =>
+                form.setData("sample_rate", Number(e.target.value))
+              }
             />
             <span className="text-sm text-muted-foreground">%</span>
           </div>
@@ -150,12 +314,21 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
           error={form.errors.query_params}
           hint={
             <>
-              Every other parameter is removed from page URLs before they're stored, so things like email addresses, reset tokens and order numbers in links never
-              reach the database. Separate names with commas; <Code>*</Code> is a wildcard, so <Code>utm_*</Code> keeps all campaign tags. Leave empty to keep none.
+              Every other parameter is removed from page URLs before they're
+              stored, so things like email addresses, reset tokens and order
+              numbers in links never reach the database. Separate names with
+              commas; <Code>*</Code> is a wildcard, so <Code>utm_*</Code> keeps
+              all campaign tags. Leave empty to keep none.
               {form.data.query_params !== defaultQueryParams && (
                 <>
                   {" "}
-                  <button type="button" className="text-primary hover:underline" onClick={() => form.setData("query_params", defaultQueryParams)}>
+                  <button
+                    type="button"
+                    className="text-primary hover:underline"
+                    onClick={() =>
+                      form.setData("query_params", defaultQueryParams)
+                    }
+                  >
                     Use the default ({defaultQueryParams})
                   </button>
                 </>
@@ -163,7 +336,14 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
             </>
           }
         >
-          <Input id="s-params" maxLength={1000} spellCheck={false} placeholder="utm_*, page" value={form.data.query_params} onChange={set("query_params")} />
+          <Input
+            id="s-params"
+            maxLength={1000}
+            spellCheck={false}
+            placeholder="utm_*, page"
+            value={form.data.query_params}
+            onChange={set("query_params")}
+          />
         </Field>
         <Field
           label="Leave out traffic from"
@@ -171,21 +351,35 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
           error={form.errors.exclude}
           hint={
             <>
-              One per line. An IP address or range (like <Code>203.0.113.0/24</Code>) leaves out visits from that address; anything else leaves out browsers whose
-              user agent contains that text, like <Code>Pingdom</Code>. Use it for your own office or team and for monitoring tools, so testing doesn't move the
-              numbers. Lab tools such as Lighthouse are left out already. Applies from now on, not to data already collected.
-              {yourAddress && !form.data.exclude.split(/\r?\n/).some((l) => l.trim() === yourAddress) && (
-                <>
-                  {" "}
-                  <button
-                    type="button"
-                    className="text-primary hover:underline"
-                    onClick={() => form.setData("exclude", [form.data.exclude.trimEnd(), yourAddress].filter(Boolean).join("\n"))}
-                  >
-                    Add your current address ({yourAddress})
-                  </button>
-                </>
-              )}
+              One per line. An IP address or range (like{" "}
+              <Code>203.0.113.0/24</Code>) leaves out visits from that address;
+              anything else leaves out browsers whose user agent contains that
+              text, like <Code>Pingdom</Code>. Use it for your own office or
+              team and for monitoring tools, so testing doesn't move the
+              numbers. Lab tools such as Lighthouse are left out already.
+              Applies from now on, not to data already collected.
+              {yourAddress &&
+                !form.data.exclude
+                  .split(/\r?\n/)
+                  .some((l) => l.trim() === yourAddress) && (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="text-primary hover:underline"
+                      onClick={() =>
+                        form.setData(
+                          "exclude",
+                          [form.data.exclude.trimEnd(), yourAddress]
+                            .filter(Boolean)
+                            .join("\n"),
+                        )
+                      }
+                    >
+                      Add your current address ({yourAddress})
+                    </button>
+                  </>
+                )}
             </>
           }
         >
@@ -215,16 +409,90 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
         >
           Capture console errors and warnings
         </CheckField>
+        <CheckField
+          id="s-spa"
+          checked={form.data.spa_enabled}
+          onChange={(v) => form.setData("spa_enabled", v)}
+          hint="For sites that change pages without a full reload (Hyvä checkout, PWA Studio, Next.js, Vue or React storefronts). Each route change becomes a page view of its own, marked “soft-navigation” in the Navigation filter, with its own LCP, INP and CLS and no TTFB. Chrome 151 and later report these; other browsers keep counting only full page loads. The first page's CLS and INP stop at the first route change instead of when the tab closes. The snippet changes when you turn this on, so update it on the site."
+        >
+          Track single-page-app navigations
+        </CheckField>
         <Field
           label="Pages to lab-test"
           htmlFor="s-lab"
           hint="One full URL per line. Pick one page per important template. Leave empty to test the home page."
           error={form.errors.lab_urls}
         >
-          <Textarea id="s-lab" rows={4} placeholder={"https://www.example.com/\nhttps://www.example.com/products/example"} value={form.data.lab_urls} onChange={set("lab_urls")} />
+          <Textarea
+            id="s-lab"
+            rows={4}
+            placeholder={
+              "https://www.example.com/\nhttps://www.example.com/products/example"
+            }
+            value={form.data.lab_urls}
+            onChange={set("lab_urls")}
+          />
         </Field>
-        <Field label="Lab test every" htmlFor="s-interval" error={form.errors.lab_interval_minutes} className="max-w-48">
-          <NativeSelect id="s-interval" value={form.data.lab_interval_minutes} onChange={(e) => form.setData("lab_interval_minutes", Number(e.target.value))}>
+        <Field
+          label="Also lab-test pages picked from real traffic"
+          htmlFor="s-lab-auto"
+          className="max-w-md"
+          hint={
+            <>
+              The most-visited URL of each of the busiest page types over the
+              last 7 days, refreshed once a day, tested along with the pages
+              above.
+              {labPicks && labPicks.length > 0 && (
+                <span className="mt-1 block">
+                  Picked now:{" "}
+                  {labPicks.map((p, i) => (
+                    <span key={p.url}>
+                      {i > 0 && ", "}
+                      <Code>
+                        {p.url.replace(/^https?:\/\/[^/]+/, "") || "/"}
+                      </Code>{" "}
+                      ({p.type})
+                    </span>
+                  ))}
+                  .
+                </span>
+              )}
+              {labPicks && labPicks.length === 0 && form.data.lab_auto > 0 && (
+                <span className="mt-1 block">
+                  No pages picked yet: there are no page views in the last 7
+                  days.
+                </span>
+              )}
+            </>
+          }
+          error={form.errors.lab_auto}
+        >
+          <NativeSelect
+            id="s-lab-auto"
+            value={form.data.lab_auto}
+            onChange={(e) => form.setData("lab_auto", Number(e.target.value))}
+          >
+            <option value={0}>Off</option>
+            {[3, 5, 10].map((n) => (
+              <option key={n} value={n}>
+                Top {n} page types
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field
+          label="Lab test every"
+          htmlFor="s-interval"
+          error={form.errors.lab_interval_minutes}
+          className="max-w-48"
+        >
+          <NativeSelect
+            id="s-interval"
+            value={form.data.lab_interval_minutes}
+            onChange={(e) =>
+              form.setData("lab_interval_minutes", Number(e.target.value))
+            }
+          >
             {INTERVALS.map(([m, l]) => (
               <option key={m} value={m}>
                 {l}
@@ -238,7 +506,13 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
           hint="One address per line. Each one adds two CrUX requests a day (mobile and desktop)."
           error={form.errors.competitors}
         >
-          <Textarea id="s-comp" rows={3} placeholder="https://www.competitor.com" value={form.data.competitors} onChange={set("competitors")} />
+          <Textarea
+            id="s-comp"
+            rows={3}
+            placeholder="https://www.competitor.com"
+            value={form.data.competitors}
+            onChange={set("competitors")}
+          />
         </Field>
         <Field
           label="CrUX API key for this site"
@@ -249,9 +523,16 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
               {cruxOwn ? (
                 "This site uses its own key."
               ) : cruxGlobal ? (
-                <>Leave empty to use the default key from {settings("Settings")}. Add one to keep this site's CrUX usage in its own Google Cloud project.</>
+                <>
+                  Leave empty to use the default key from {settings("Settings")}
+                  . Add one to keep this site's CrUX usage in its own Google
+                  Cloud project.
+                </>
               ) : (
-                <>There's no default key in {settings("Settings")}, so this site gets no CrUX data without one.</>
+                <>
+                  There's no default key in {settings("Settings")}, so this site
+                  gets no CrUX data without one.
+                </>
               )}{" "}
               It's checked with Google before saving.
             </>
@@ -263,13 +544,23 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
             autoComplete="off"
             spellCheck={false}
             maxLength={200}
-            placeholder={cruxOwn ? `Saved (${cruxOwn}), leave empty to keep it` : cruxGlobal ? "Optional: leave empty to use the default key" : "AIza…"}
+            placeholder={
+              cruxOwn
+                ? `Saved (${cruxOwn}), leave empty to keep it`
+                : cruxGlobal
+                  ? "Optional: leave empty to use the default key"
+                  : "AIza…"
+            }
             value={form.data.crux_key}
             onChange={set("crux_key")}
           />
         </Field>
         {cruxOwn && (
-          <CheckField id="s-crux-remove" checked={form.data.crux_remove} onChange={(v) => form.setData("crux_remove", v)}>
+          <CheckField
+            id="s-crux-remove"
+            checked={form.data.crux_remove}
+            onChange={(v) => form.setData("crux_remove", v)}
+          >
             Remove this site's key{cruxGlobal ? " and use the default" : ""}
           </CheckField>
         )}
@@ -281,6 +572,57 @@ function SettingsForm({ form: initial, exists, cruxOwn, cruxGlobal, defaultQuery
         >
           Also run Google PageSpeed Insights on the lab pages
         </CheckField>
+        <CheckField
+          id="s-uptime"
+          checked={form.data.uptime_enabled}
+          onChange={(v) => form.setData("uptime_enabled", v)}
+          hint="PerfWatch requests a page on the site from this server and records whether it answered, the status and how long it took. Two failed checks in a row count as down: people with regression alerts on get an email, the chat webhook gets a message, and again when it's back."
+        >
+          Check the site is up
+        </CheckField>
+        {form.data.uptime_enabled && (
+          <div className="ml-6 grid gap-3 sm:grid-cols-[1fr_12rem]">
+            <Field
+              label="Page to check"
+              htmlFor="s-uptime-path"
+              error={form.errors.uptime_path}
+              hint={
+                <>
+                  A path on {form.data.origin || "the site"}. A small page such
+                  as <Code>/</Code> or a health check works best.
+                </>
+              }
+            >
+              <Input
+                id="s-uptime-path"
+                maxLength={500}
+                spellCheck={false}
+                placeholder="/"
+                value={form.data.uptime_path}
+                onChange={set("uptime_path")}
+              />
+            </Field>
+            <Field
+              label="Every"
+              htmlFor="s-uptime-int"
+              error={form.errors.uptime_interval}
+            >
+              <NativeSelect
+                id="s-uptime-int"
+                value={form.data.uptime_interval}
+                onChange={(e) =>
+                  form.setData("uptime_interval", Number(e.target.value))
+                }
+              >
+                {[1, 5, 15].map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? "minute" : `${n} minutes`}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          </div>
+        )}
         <div>
           <Button type="submit" disabled={form.processing}>
             {exists ? "Save settings" : "Add site and get snippet"}
@@ -319,7 +661,11 @@ function Templates({ templates, urls }: Edit) {
                     </TableCell>
                     <TableCell>{t.owner || "–"}</TableCell>
                     <TableCell className="text-right">
-                      <ConfirmAction url={t.destroyUrl} title={`Remove the ${t.name} template?`} description="Its pages fall back to the next matching template, or “Other”.">
+                      <ConfirmAction
+                        url={t.destroyUrl}
+                        title={`Remove the ${t.name} template?`}
+                        description="Its pages fall back to the next matching template, or “Other”."
+                      >
                         Remove
                       </ConfirmAction>
                     </TableCell>
@@ -333,24 +679,53 @@ function Templates({ templates, urls }: Edit) {
           className="grid items-end gap-3 sm:grid-cols-[1fr_1fr_1fr_auto]"
           onSubmit={(e) => {
             e.preventDefault();
-            form.post(urls.template, { preserveScroll: true, onSuccess: () => form.reset() });
+            form.post(urls.template, {
+              preserveScroll: true,
+              onSuccess: () => form.reset(),
+            });
           }}
         >
           <Field label="Name" htmlFor="t-name" error={form.errors.name}>
-            <Input id="t-name" required maxLength={100} placeholder="Product page" value={form.data.name} onChange={(e) => form.setData("name", e.target.value)} />
+            <Input
+              id="t-name"
+              required
+              maxLength={100}
+              placeholder="Product page"
+              value={form.data.name}
+              onChange={(e) => form.setData("name", e.target.value)}
+            />
           </Field>
-          <Field label="Path pattern" htmlFor="t-pattern" error={form.errors.pattern}>
-            <Input id="t-pattern" required maxLength={255} placeholder="/products/*" value={form.data.pattern} onChange={(e) => form.setData("pattern", e.target.value)} />
+          <Field
+            label="Path pattern"
+            htmlFor="t-pattern"
+            error={form.errors.pattern}
+          >
+            <Input
+              id="t-pattern"
+              required
+              maxLength={255}
+              placeholder="/products/*"
+              value={form.data.pattern}
+              onChange={(e) => form.setData("pattern", e.target.value)}
+            />
           </Field>
           <Field label="Owner" htmlFor="t-owner" error={form.errors.owner}>
-            <Input id="t-owner" maxLength={100} placeholder="Team Catalog" value={form.data.owner} onChange={(e) => form.setData("owner", e.target.value)} />
+            <Input
+              id="t-owner"
+              maxLength={100}
+              placeholder="Team Catalog"
+              value={form.data.owner}
+              onChange={(e) => form.setData("owner", e.target.value)}
+            />
           </Field>
           <Button type="submit" variant="outline" disabled={form.processing}>
             Add template
           </Button>
         </form>
         <Hint>
-          <Code>*</Code> matches one path segment, <Code>**</Code> matches any depth, and a pattern starting with <Code>~</Code> is a regular expression.
+          <Code>*</Code> matches one path segment, <Code>**</Code> matches any
+          depth, and a pattern starting with <Code>~</Code> is a regular
+          expression.
         </Hint>
       </div>
     </Section>
@@ -380,11 +755,20 @@ function Targets({ targets, pageTypes, urls }: Edit) {
               <TableBody>
                 {targets.map((t, i) => (
                   <TableRow key={i}>
-                    <TableCell className="font-medium">{t.type === "*" ? "Whole site" : t.type}</TableCell>
-                    <TableCell>{NAMES[t.metric as "lcp"] ?? t.metric}</TableCell>
-                    <TableCell className="text-right tabular-nums">{value(t.metric, t.value)}</TableCell>
+                    <TableCell className="font-medium">
+                      {t.type === "*" ? "Whole site" : t.type}
+                    </TableCell>
+                    <TableCell>
+                      {NAMES[t.metric as "lcp"] ?? t.metric}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {value(t.metric, t.value)}
+                    </TableCell>
                     <TableCell className="text-right">
-                      <ConfirmAction url={t.destroyUrl} title="Remove this target?">
+                      <ConfirmAction
+                        url={t.destroyUrl}
+                        title="Remove this target?"
+                      >
                         Remove
                       </ConfirmAction>
                     </TableCell>
@@ -398,11 +782,18 @@ function Targets({ targets, pageTypes, urls }: Edit) {
           className="grid items-end gap-3 sm:grid-cols-[1fr_10rem_8rem_auto]"
           onSubmit={(e) => {
             e.preventDefault();
-            form.post(urls.target, { preserveScroll: true, onSuccess: () => form.setData("value", "") });
+            form.post(urls.target, {
+              preserveScroll: true,
+              onSuccess: () => form.setData("value", ""),
+            });
           }}
         >
           <Field label="Page type" htmlFor="g-type" error={form.errors.type}>
-            <NativeSelect id="g-type" value={form.data.type} onChange={(e) => form.setData("type", e.target.value)}>
+            <NativeSelect
+              id="g-type"
+              value={form.data.type}
+              onChange={(e) => form.setData("type", e.target.value)}
+            >
               <option value="*">Whole site</option>
               {pageTypes.map((t) => (
                 <option key={t} value={t}>
@@ -412,7 +803,11 @@ function Targets({ targets, pageTypes, urls }: Edit) {
             </NativeSelect>
           </Field>
           <Field label="Metric" htmlFor="g-metric" error={form.errors.metric}>
-            <NativeSelect id="g-metric" value={form.data.metric} onChange={(e) => form.setData("metric", e.target.value)}>
+            <NativeSelect
+              id="g-metric"
+              value={form.data.metric}
+              onChange={(e) => form.setData("metric", e.target.value)}
+            >
               {ALL.map((m) => (
                 <option key={m} value={m}>
                   {LABELS[m]}
@@ -437,8 +832,10 @@ function Targets({ targets, pageTypes, urls }: Edit) {
           </Button>
         </form>
         <Hint>
-          Milliseconds for LCP, INP, FCP and TTFB (2000 = 2 s); a plain number for CLS (0.05). Google's “good” limits are LCP 2500, INP 200, CLS 0.1, FCP 1800 and TTFB 800.
-          Saving a target for the same page type and metric replaces it.
+          Milliseconds for LCP, INP, FCP and TTFB (2000 = 2 s); a plain number
+          for CLS (0.05). Google's “good” limits are LCP 2500, INP 200, CLS 0.1,
+          FCP 1800 and TTFB 800. Saving a target for the same page type and
+          metric replaces it.
         </Hint>
       </div>
     </Section>
@@ -448,7 +845,8 @@ function Targets({ targets, pageTypes, urls }: Edit) {
 function Budgets({ budgets, budgetMetrics, labPaths, urls }: Edit) {
   const form = useForm({ path: "*", device: "*", metric: "js", value: "" });
   const metric = budgetMetrics.find((m) => m.key === form.data.metric);
-  const label = (key: string) => budgetMetrics.find((m) => m.key === key)?.label ?? key;
+  const label = (key: string) =>
+    budgetMetrics.find((m) => m.key === key)?.label ?? key;
   return (
     <Section
       id="budgets"
@@ -471,15 +869,26 @@ function Budgets({ budgets, budgetMetrics, labPaths, urls }: Edit) {
               <TableBody>
                 {budgets.map((b, i) => (
                   <TableRow key={i}>
-                    <TableCell className="font-medium">{b.path === "*" ? "Every tested page" : <Code>{b.path}</Code>}</TableCell>
-                    <TableCell>{b.device === "*" ? "Both" : b.device}</TableCell>
+                    <TableCell className="font-medium">
+                      {b.path === "*" ? (
+                        "Every tested page"
+                      ) : (
+                        <Code>{b.path}</Code>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {b.device === "*" ? "Both" : b.device}
+                    </TableCell>
                     <TableCell>{label(b.metric)}</TableCell>
                     <TableCell className="text-right tabular-nums">
                       {b.metric === "score" ? "at least " : "under "}
                       {b.text}
                     </TableCell>
                     <TableCell className="text-right">
-                      <ConfirmAction url={b.destroyUrl} title="Remove this budget?">
+                      <ConfirmAction
+                        url={b.destroyUrl}
+                        title="Remove this budget?"
+                      >
                         Remove
                       </ConfirmAction>
                     </TableCell>
@@ -493,11 +902,18 @@ function Budgets({ budgets, budgetMetrics, labPaths, urls }: Edit) {
           className="grid items-end gap-3 sm:grid-cols-[1fr_8rem_10rem_8rem_auto]"
           onSubmit={(e) => {
             e.preventDefault();
-            form.post(urls.budget, { preserveScroll: true, onSuccess: () => form.setData("value", "") });
+            form.post(urls.budget, {
+              preserveScroll: true,
+              onSuccess: () => form.setData("value", ""),
+            });
           }}
         >
           <Field label="Page" htmlFor="b-path" error={form.errors.path}>
-            <NativeSelect id="b-path" value={form.data.path} onChange={(e) => form.setData("path", e.target.value)}>
+            <NativeSelect
+              id="b-path"
+              value={form.data.path}
+              onChange={(e) => form.setData("path", e.target.value)}
+            >
               <option value="*">Every tested page</option>
               {labPaths.map((p) => (
                 <option key={p} value={p}>
@@ -507,14 +923,22 @@ function Budgets({ budgets, budgetMetrics, labPaths, urls }: Edit) {
             </NativeSelect>
           </Field>
           <Field label="Device" htmlFor="b-device" error={form.errors.device}>
-            <NativeSelect id="b-device" value={form.data.device} onChange={(e) => form.setData("device", e.target.value)}>
+            <NativeSelect
+              id="b-device"
+              value={form.data.device}
+              onChange={(e) => form.setData("device", e.target.value)}
+            >
               <option value="*">Both</option>
               <option value="mobile">Mobile</option>
               <option value="desktop">Desktop</option>
             </NativeSelect>
           </Field>
           <Field label="Budget" htmlFor="b-metric" error={form.errors.metric}>
-            <NativeSelect id="b-metric" value={form.data.metric} onChange={(e) => form.setData("metric", e.target.value)}>
+            <NativeSelect
+              id="b-metric"
+              value={form.data.metric}
+              onChange={(e) => form.setData("metric", e.target.value)}
+            >
               {budgetMetrics.map((m) => (
                 <option key={m.key} value={m.key}>
                   {m.label}
@@ -522,14 +946,31 @@ function Budgets({ budgets, budgetMetrics, labPaths, urls }: Edit) {
               ))}
             </NativeSelect>
           </Field>
-          <Field label={metric?.dir === "min" ? "At least" : `Limit${metric?.unit ? ` (${metric.unit})` : ""}`} htmlFor="b-value" error={form.errors.value}>
+          <Field
+            label={
+              metric?.dir === "min"
+                ? "At least"
+                : `Limit${metric?.unit ? ` (${metric.unit})` : ""}`
+            }
+            htmlFor="b-value"
+            error={form.errors.value}
+          >
             <Input
               id="b-value"
               type="number"
               required
               min={0}
               step="any"
-              placeholder={{ score: "70", cls: "0.1", requests: "80", lcp: "2500", tbt: "300", fcp: "1800" }[form.data.metric] ?? "500"}
+              placeholder={
+                {
+                  score: "70",
+                  cls: "0.1",
+                  requests: "80",
+                  lcp: "2500",
+                  tbt: "300",
+                  fcp: "1800",
+                }[form.data.metric] ?? "500"
+              }
               value={form.data.value}
               onChange={(e) => form.setData("value", e.target.value)}
             />
@@ -539,7 +980,9 @@ function Budgets({ budgets, budgetMetrics, labPaths, urls }: Edit) {
           </Button>
         </form>
         <Hint>
-          Sizes are in KB of transfer (500 = 500 KB, 1024 = 1 MB); times in milliseconds. A budget for one page beats one for every page, and saving the same page, device and budget again replaces it.
+          Sizes are in KB of transfer (500 = 500 KB, 1024 = 1 MB); times in
+          milliseconds. A budget for one page beats one for every page, and
+          saving the same page, device and budget again replaces it.
         </Hint>
       </div>
     </Section>
@@ -557,7 +1000,9 @@ function Sharing({ shares, shareUrl, urls }: Edit) {
       <div className="grid gap-4">
         {shareUrl && (
           <div className="grid gap-1.5">
-            <p className="text-sm font-medium">Your new link. Copy it now: it won't be shown again.</p>
+            <p className="text-sm font-medium">
+              Your new link. Copy it now: it won't be shown again.
+            </p>
             <CopyBlock text={shareUrl} />
           </div>
         )}
@@ -578,10 +1023,19 @@ function Sharing({ shares, shareUrl, urls }: Edit) {
                   <TableRow key={l.id}>
                     <TableCell className="font-medium">{l.label}</TableCell>
                     <TableCell>{l.created}</TableCell>
-                    <TableCell>{l.expires ?? <span className="text-muted-foreground">Expired</span>}</TableCell>
+                    <TableCell>
+                      {l.expires ?? (
+                        <span className="text-muted-foreground">Expired</span>
+                      )}
+                    </TableCell>
                     <TableCell>{l.lastUsed}</TableCell>
                     <TableCell className="text-right">
-                      <ConfirmAction url={l.destroyUrl} title={`Turn off the link for ${l.label}?`} description="Anyone using it loses access." confirm="Turn off">
+                      <ConfirmAction
+                        url={l.destroyUrl}
+                        title={`Turn off the link for ${l.label}?`}
+                        description="Anyone using it loses access."
+                        confirm="Turn off"
+                      >
                         Turn off
                       </ConfirmAction>
                     </TableCell>
@@ -595,14 +1049,32 @@ function Sharing({ shares, shareUrl, urls }: Edit) {
           className="grid items-end gap-3 sm:grid-cols-[1fr_10rem_auto]"
           onSubmit={(e) => {
             e.preventDefault();
-            form.post(urls.share, { preserveScroll: true, onSuccess: () => form.reset() });
+            form.post(urls.share, {
+              preserveScroll: true,
+              onSuccess: () => form.reset(),
+            });
           }}
         >
-          <Field label="Who it's for" htmlFor="sh-label" error={form.errors.label}>
-            <Input id="sh-label" required maxLength={100} placeholder="Acme marketing team" value={form.data.label} onChange={(e) => form.setData("label", e.target.value)} />
+          <Field
+            label="Who it's for"
+            htmlFor="sh-label"
+            error={form.errors.label}
+          >
+            <Input
+              id="sh-label"
+              required
+              maxLength={100}
+              placeholder="Acme marketing team"
+              value={form.data.label}
+              onChange={(e) => form.setData("label", e.target.value)}
+            />
           </Field>
           <Field label="Expires" htmlFor="sh-days" error={form.errors.days}>
-            <NativeSelect id="sh-days" value={form.data.days} onChange={(e) => form.setData("days", e.target.value)}>
+            <NativeSelect
+              id="sh-days"
+              value={form.data.days}
+              onChange={(e) => form.setData("days", e.target.value)}
+            >
               <option value="30">In 30 days</option>
               <option value="7">In 7 days</option>
               <option value="90">In 90 days</option>
@@ -615,7 +1087,9 @@ function Sharing({ shares, shareUrl, urls }: Edit) {
           </Button>
         </form>
         <Hint>
-          The link is shown once, when it's created. PerfWatch keeps only a fingerprint of it, so a lost link can't be shown again: turn it off and make a new one.
+          The link is shown once, when it's created. PerfWatch keeps only a
+          fingerprint of it, so a lost link can't be shown again: turn it off
+          and make a new one.
         </Hint>
       </div>
     </Section>

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\ExportController;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\LabTaskController;
 use App\Http\Controllers\NoticeController;
@@ -111,6 +112,8 @@ Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}/metric/{metric}', [DashboardController::class, 'metric'])
         ->whereIn('metric', DashboardController::METRIC_PAGES)->name('site.metric');
     Route::get('/sites/{site}/pages', [DashboardController::class, 'pages'])->name('site.pages');
+    Route::get('/sites/{site}/pages.csv', [ExportController::class, 'pages'])->middleware('throttle:20,1')->name('site.pages.csv');
+    Route::get('/sites/{site}/lab.csv', [ExportController::class, 'lab'])->middleware('throttle:20,1')->name('site.lab.csv');
     Route::get('/sites/{site}/third-parties', [DashboardController::class, 'thirdParties'])->name('site.third');
     Route::get('/sites/{site}/lab', [DashboardController::class, 'lab'])->name('site.lab');
     Route::get('/sites/{site}/lab/runs/{run}', [DashboardController::class, 'labRun'])->where('run', '[A-Za-z0-9-]{8,64}')->name('site.lab.debug');
@@ -119,6 +122,7 @@ Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}/cache', [DashboardController::class, 'cache'])->name('site.cache');
     Route::get('/sites/{site}/conversions', [DashboardController::class, 'conversions'])->name('site.conversions');
     Route::get('/sites/{site}/crux', [DashboardController::class, 'crux'])->name('site.crux');
+    Route::get('/sites/{site}/uptime', [DashboardController::class, 'uptime'])->name('site.uptime');
     Route::get('/sites/{site}/releases', [ReleaseController::class, 'index'])->name('site.releases');
     Route::get('/sites/{site}/releases/{deploy}', [ReleaseController::class, 'show'])->name('site.release');
     Route::get('/sites/{site}/checks', [LabTaskController::class, 'checks'])->name('site.checks');

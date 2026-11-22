@@ -18,13 +18,26 @@ abstract class TestCase extends BaseTestCase
 
     private static bool $schemaReady = false;
 
+    /**
+     * Switching user mid-test is a fresh sign-in, not the same session: otherwise
+     * AuthenticateSession sees the last user's password hash and signs this one out.
+     */
+    public function actingAs(\Illuminate\Contracts\Auth\Authenticatable $user, $guard = null)
+    {
+        if ($this->app->bound('session.store')) {
+            $this->app['session.store']->forget('password_hash_'.($guard ?? 'web'));
+        }
+
+        return parent::actingAs($user, $guard);
+    }
+
     protected function setUp(): void
     {
         self::prepareClickHouse();
         parent::setUp();
         // The React pages live in frontend/, outside the PHP image, so assertInertia can't look for the files.
         config(['inertia.testing.ensure_pages_exist' => false]);
-        foreach (['pageviews', 'lab_runs', 'crux', 'errors', 'lab_debug'] as $table) {
+        foreach (['pageviews', 'lab_runs', 'crux', 'errors', 'lab_debug', 'uptime_checks'] as $table) {
             self::clickhouse("TRUNCATE TABLE IF EXISTS $table");
         }
     }

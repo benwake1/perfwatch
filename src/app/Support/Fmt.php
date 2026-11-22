@@ -145,4 +145,24 @@ class Fmt
             $lx, $ly, ['good' => 'good', 'ni' => 'ni', 'poor' => 'poor'][self::rating($metric, $last)] ?? 'muted',
         );
     }
+
+    /** A length of time in words: "45 seconds", "12 minutes", "3 hours 5 minutes", "2 days 4 hours". */
+    public static function duration(int $seconds): string
+    {
+        $plural = fn (int $n, string $unit) => $n.' '.$unit.($n === 1 ? '' : 's');
+        if ($seconds < 60) {
+            return $plural(max(0, $seconds), 'second');
+        }
+        if ($seconds < 3600) {
+            return $plural(intdiv($seconds, 60), 'minute');
+        }
+        if ($seconds < 86400) {
+            $m = intdiv($seconds % 3600, 60);
+
+            return $plural(intdiv($seconds, 3600), 'hour').($m ? ' '.$plural($m, 'minute') : '');
+        }
+        $h = intdiv($seconds % 86400, 3600);
+
+        return $plural(intdiv($seconds, 86400), 'day').($h ? ' '.$plural($h, 'hour') : '');
+    }
 }

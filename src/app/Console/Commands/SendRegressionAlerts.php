@@ -35,7 +35,7 @@ class SendRegressionAlerts extends Command
 
     public function handle(): int
     {
-        $users = User::where('alerts', true)->get(['email', 'alert_sites']);
+        $users = User::where('alerts', true)->get();
         $hook = AlertWebhook::url();
         if ($users->isEmpty() && ! $hook) {
             $this->info('Nobody has regression alerts turned on, and no webhook is set up.');
@@ -88,7 +88,7 @@ class SendRegressionAlerts extends Command
                 continue;
             }
 
-            $to = $users->filter(fn (User $u) => $u->alert_sites === null || in_array($site->id, $u->alert_sites, true))->pluck('email')->all();
+            $to = $users->filter(fn (User $u) => $u->canSee($site) && ($u->alert_sites === null || in_array($site->id, $u->alert_sites, true)))->pluck('email')->all();
             if ($to && ! SystemStatus::mailReady()) {
                 $this->warn("Email isn't set up, so this wasn't emailed: $subject");
             } elseif ($to) {

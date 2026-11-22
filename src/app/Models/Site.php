@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
@@ -28,6 +29,11 @@ class Site extends Model
             'query_params' => 'array',
             'conversions_enabled' => 'boolean',
             'capture_console' => 'boolean',
+            'spa_enabled' => 'boolean',
+            'uptime_enabled' => 'boolean',
+            'uptime_changed_at' => 'datetime',
+            'uptime_checked_at' => 'datetime',
+            'lab_auto_urls' => 'array',
             'exclude' => 'array',
             'lab_last_queued_at' => 'datetime',
             'lab_budgets' => 'array',
@@ -45,6 +51,14 @@ class Site extends Model
             $site->query_params ??= self::DEFAULT_QUERY_PARAMS;
             $site->origin = rtrim($site->origin, '/');
         });
+    }
+
+    /** Only the sites this person may see (all of them for admins and "All sites" accounts). */
+    public function scopeVisibleTo(Builder $query, ?User $user): Builder
+    {
+        $ids = $user?->siteIds();
+
+        return $ids === null ? $query : $query->whereKey($ids);
     }
 
     public function templates(): HasMany
@@ -90,6 +104,9 @@ class Site extends Model
         }
         if ($this->capture_console) {
             $query .= '&console=1';
+        }
+        if ($this->spa_enabled) {
+            $query .= '&spa=1';
         }
 
         return sprintf('<script async src="%s/rum.js?%s"></script>', rtrim($baseUrl, '/'), $query);

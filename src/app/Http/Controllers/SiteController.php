@@ -38,6 +38,43 @@ class SiteController extends Controller
             ->with('status', "Added {$site->name}. Add the snippet below to the site; this page shows when data starts arriving.");
     }
 
+    /** A GitHub Actions workflow that marks each release and, when a staging host is set, checks staging first. */
+    private function workflow(Site $site, string $base): string
+    {
+        $staging = $site->staging_hosts[0] ?? null;
+        $check = $staging ? <<<YAML
+
+      - name: PerfWatch staging check
+        run: |
+          id=\$(curl -fsS -X POST $base/api/checks -H "Authorization: Bearer \$PERFWATCH_TOKEN" \\
+            -d base_url=https://$staging -d release=\$GITHUB_SHA | jq -r .id)
+          while :; do
+            out=\$(curl -fsS "$base/api/checks/\$id?wait=1&format=text" -H "Authorization: Bearer \$PERFWATCH_TOKEN")
+            [ "\$(echo "\$out" | head -1)" != running ] && break
+          done
+          echo "\$out"
+          [ "\$(echo "\$out" | head -1)" = passed ]
+
+YAML : '';
+
+        return <<<YAML
+# .github/workflows/perfwatch.yml
+# Add the site's deploy token as a repository secret named PERFWATCH_TOKEN.
+name: PerfWatch
+on:
+  push:
+    branches: [main]
+jobs:
+  perfwatch:
+    runs-on: ubuntu-latest
+    env:
+      PERFWATCH_TOKEN: \${{ secrets.PERFWATCH_TOKEN }}
+    steps:{$check}
+      - name: Mark the release
+        run: curl -fsS -X POST $base/api/deploys -H "Authorization: Bearer \$PERFWATCH_TOKEN" -d release=\$GITHUB_SHA
+YAML;
+    }
+
     public function edit(Request $request, Site $site)
     {
         [$f, $m, $common] = $this->setup($request, $site, 'settings', options: false);
@@ -51,6 +88,7 @@ class SiteController extends Controller
         return Inertia::render('SiteSettings', $this->shell($f, $common) + $this->formProps($site) + [
             'snippet' => $site->snippet($base),
             'deployCmd' => "curl -X POST $base/api/deploys -H \"Authorization: Bearer {$site->deploy_token}\" -d release=\$GIT_SHA",
+            'workflow' => $this->workflow($site, $base),
             'pageTypes' => $types,
             'templates' => $site->templates->map(fn ($t) => ['id' => $t->id, 'name' => $t->name, 'pattern' => $t->pattern, 'owner' => $t->owner,
                 'destroyUrl' => route('template.destroy', [$site, $t], false)])->values(),
@@ -93,11 +131,17 @@ class SiteController extends Controller
                 'query_params' => implode(', ', $site->query_params ?? Site::DEFAULT_QUERY_PARAMS),
                 'conversions_enabled' => (bool) $site->conversions_enabled,
                 'capture_console' => (bool) $site->capture_console,
+                'spa_enabled' => (bool) $site->spa_enabled,
+                'uptime_enabled' => (bool) $site->uptime_enabled,
+                'uptime_path' => $site->uptime_path ?? '/',
+                'uptime_interval' => (int) ($site->uptime_interval ?? 5),
+                'lab_auto' => (int) ($site->lab_auto ?? 0),
                 'exclude' => implode("\n", $site->exclude ?? []),
             ],
             'yourAddress' => Exclude::suggest(Exclude::clientIp(request())),
             'defaultQueryParams' => implode(', ', Site::DEFAULT_QUERY_PARAMS),
             'exists' => $site->exists,
+            'labPicks' => $site->exists && $site->lab_auto ? ($site->lab_auto_urls ?? []) : null,
             'cruxOwn' => $site->exists && $site->crux_key ? Crux::mask($site->crux_key) : null,
             'cruxGlobal' => (bool) Crux::globalSource(),
         ];
@@ -160,8 +204,17 @@ class SiteController extends Controller
     public function update(Request $request, Site $site)
     {
         $data = $this->validated($request, $site);
-        $site->update($data);
+        $site->fill($data);
+        $pickPages = $site->isDirty('lab_auto');
+        if (! $site->uptime_enabled) {
+            $site->uptime_state = null; // turned off: start fresh when it's turned back on
+            $site->uptime_fails = 0;
+        }
+        $site->save();
         $this->forgetCache($site);
+        if ($pickPages) {
+            \App\Support\LabPages::refresh($site);
+        }
         $this->pullIfNewKey($site, $data);
 
         return redirect()->route('site.settings', $site)->with('status', 'Settings saved.');
@@ -218,8 +271,14 @@ class SiteController extends Controller
             'query_params' => ['nullable', 'string', 'max:1000'],
             'conversions_enabled' => ['nullable', 'boolean'],
             'capture_console' => ['nullable', 'boolean'],
+            'spa_enabled' => ['nullable', 'boolean'],
+            'uptime_enabled' => ['nullable', 'boolean'],
+            // A path on the site's own address, so checks can't be pointed at other hosts.
+            'uptime_path' => ['nullable', 'string', 'max:500', 'regex:/^\/[^\s\x5c]*$/'],
+            'uptime_interval' => ['nullable', 'integer', Rule::in(\App\Support\Uptime::INTERVALS)],
+            'lab_auto' => ['nullable', 'integer', Rule::in(\App\Support\LabPages::CHOICES)],
             'exclude' => ['nullable', 'string', 'max:10000'],
-        ]);
+        ], ['uptime_path.regex' => 'Use a path on the site, starting with /, such as / or /health.']);
 
         // Parameter names to keep, separated by commas, spaces or new lines. * is a wildcard.
         $params = array_values(array_unique(array_filter(preg_split('/[\s,]+/', strtolower((string) ($data['query_params'] ?? ''))))));
@@ -250,6 +309,11 @@ class SiteController extends Controller
             'query_params' => $params,
             'conversions_enabled' => $request->boolean('conversions_enabled'),
             'capture_console' => $request->boolean('capture_console'),
+            'spa_enabled' => $request->boolean('spa_enabled'),
+            'uptime_enabled' => $request->boolean('uptime_enabled'),
+            'uptime_path' => $data['uptime_path'] ?? '/',
+            'uptime_interval' => (int) ($data['uptime_interval'] ?? 5),
+            'lab_auto' => (int) ($data['lab_auto'] ?? 0),
             'exclude' => Exclude::parse((string) ($data['exclude'] ?? '')),
         ];
 

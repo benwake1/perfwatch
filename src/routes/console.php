@@ -36,3 +36,9 @@ Schedule::command('perf:backup --if-requested')->everyMinute()->withoutOverlappi
 
 // Email admins when something on the status page goes down, and again when it's back.
 Schedule::command('perf:health-alert')->everyMinute()->withoutOverlapping(5);
+
+// Lab pages picked from real traffic (a site setting): once a day, before the morning lab runs.
+Schedule::command('perf:lab-pages')->dailyAt('02:53')->withoutOverlapping()->runInBackground();
+
+// Uptime checks: every minute, each site on its own interval.
+Schedule::command('perf:uptime')->everyMinute()->withoutOverlapping(2)->runInBackground();

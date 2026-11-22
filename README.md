@@ -20,7 +20,7 @@ See [DEPLOY.md](DEPLOY.md). In short, copy the folder to a Linux server with Doc
 
 ## Users and sign-in
 
-- **Admins** add sites, change settings and manage users. **Viewers** see every dashboard and can run lab tests.
+- **Admins** add sites, change settings and manage users. **Viewers** see dashboards and can run lab tests. Each viewer sees every site, or only the sites ticked for them on the **Users** page (useful for client logins).
 - Add people on the **Users** page. Each new person gets a temporary password, shown once, and can change it on their account page.
 - **Google or GitHub sign-in (optional):** set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (or the `GITHUB_` pair) in `.env`. Use `APP_URL/auth/google/callback` as the redirect URL. Set `SSO_ALLOWED_DOMAINS=yourcompany.com` to give anyone with that email domain a viewer account on their first sign-in. Then run `docker compose up -d`.
 - If you're locked out, run `docker compose exec app php artisan perf:user you@example.com --admin`. It creates the user, or resets their password, and prints a temporary one.
@@ -59,9 +59,12 @@ Each site has its own sidebar, and a filter bar runs across every page: date ran
 | LCP / INP / CLS / TTFB / FCP | Trend, distribution, and splits by page type, device, browser, country, connection and navigation. LCP adds its four sub-parts, the LCP elements and resources. INP adds its phases, the slow elements and the scripts behind them. CLS adds the elements that shift |
 | Pages | Every URL with its metrics. Click one to filter the whole dashboard to it |
 | Scripts & third parties | Which script hosts run during interactions, and how much of that time is third-party |
-| Lab tests | Lighthouse (median of 3 runs) next to field data for the same page, with top opportunities |
+| Lab tests | Lighthouse (median of 3 runs) next to field data for the same page, with top opportunities. Optionally also the busiest page of the top page types from real traffic |
+| Uptime | Optional checks every 1, 5 or 15 minutes: availability, response time and outages, with alerts |
 | Google CrUX | Your origin, test pages and competitors, with history |
 | Install & status | The snippet, platform guides, page types, releases and live data status |
+
+Pages and Lab tests download as CSV with the current filters. Single-page-app route changes (soft navigations, Chrome 151+) can be tracked per site. For CI, `integrations/github-action` marks releases or runs a staging check and fails the job when it fails.
 
 ## How it fits together
 

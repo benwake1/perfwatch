@@ -213,3 +213,18 @@ CREATE TABLE IF NOT EXISTS perf.crux
 )
 ENGINE = ReplacingMergeTree(pulled_at)
 ORDER BY (site_id, target, form_factor, metric, period_end);
+
+-- Uptime checks: one row per check of a site's page (see app/Support/Uptime.php).
+CREATE TABLE IF NOT EXISTS perf.uptime_checks
+(
+    site_id     UInt32,
+    checked_at  DateTime,
+    ok          UInt8,
+    status      UInt16,              -- HTTP status, 0 when there was no answer
+    ms          Nullable(UInt32),    -- total time including redirects
+    error       String DEFAULT ''
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(checked_at)
+ORDER BY (site_id, checked_at)
+TTL checked_at + INTERVAL 400 DAY;

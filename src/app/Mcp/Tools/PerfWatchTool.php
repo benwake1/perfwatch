@@ -72,7 +72,8 @@ abstract class PerfWatchTool extends Tool
     protected function site(Request $request): Site
     {
         $id = $request->get('site');
-        $site = is_numeric($id) ? Site::find((int) $id) : null;
+        // Someone limited to some sites gets the same answer for the others as for a missing id.
+        $site = is_numeric($id) ? Site::visibleTo($this->user($request))->find((int) $id) : null;
         if (! $site) {
             throw ValidationException::withMessages(['site' => 'No site with that id. Call list-sites for the ids.']);
         }

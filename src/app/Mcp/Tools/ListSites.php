@@ -22,12 +22,12 @@ class ListSites extends PerfWatchTool
 {
     public function handle(Request $request): ResponseFactory
     {
-        $this->user($request);
+        $user = $this->user($request);
         $f = new Filters;
         $ch = ClickHouse::make();
         $notices = Notices::counts();
         $sites = [];
-        foreach (Site::orderBy('name')->get() as $site) {
+        foreach (Site::visibleTo($user)->orderBy('name')->get() as $site) {
             $s = (new Metrics($ch, $site, $f))->summary();
             $row = ['id' => $site->id, 'name' => $site->name, 'origin' => $site->origin, 'views_7d' => (int) ($s['views'] ?? 0),
                 'cwv_assessment' => self::assessment($s)];

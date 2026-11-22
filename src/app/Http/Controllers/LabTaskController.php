@@ -231,7 +231,7 @@ class LabTaskController extends Controller
 
         return Inertia::render('Flows', $this->shell($f, $common) + [
             'flows' => $flows->map(fn ($fl) => [
-                'id' => $fl->id, 'name' => $fl->name, 'devices' => $fl->devices ?: ['mobile'], 'steps' => $fl->steps ?? [], 'enabled' => $fl->enabled,
+                'id' => $fl->id, 'name' => $fl->name, 'devices' => $fl->devices ?: ['mobile'], 'steps' => $admin ? ($fl->steps ?? []) : self::maskTyped($fl->steps ?? []), 'enabled' => $fl->enabled,
                 'runs' => array_map(fn ($r) => $r + ['steps' => array_map(fn ($s) => $s + ['href' => $this->runHref($site, $s['run_id'] ?: null)], $r['steps'])],
                     $runs[$fl->taskId()] ?? []),
                 'updateUrl' => $admin ? route('flow.update', [$site, $fl], false) : null,
@@ -243,6 +243,12 @@ class LabTaskController extends Controller
             'origin' => $site->origin,
             'interval' => (int) $site->lab_interval_minutes,
         ]);
+    }
+
+    /** What a flow types can be a staging password: only admins (who edit flows) see it. */
+    public static function maskTyped(array $steps): array
+    {
+        return array_map(fn ($s) => ($s['action'] ?? null) === 'type' && ($s['text'] ?? '') !== '' ? ['text' => '••••••'] + $s : $s, $steps);
     }
 
     /**

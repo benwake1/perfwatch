@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Site;
+use App\Support\LabPages;
 use App\Support\LabTasks;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Redis;
@@ -22,7 +23,7 @@ class QueueLabTests extends Command
                 || ! $site->lab_last_queued_at
                 || $site->lab_last_queued_at->lte(now()->subMinutes($site->lab_interval_minutes));
 
-            if (! $due || (empty($site->lab_urls) && ! $site->flows()->where('enabled', true)->exists())) {
+            if (! $due || (! LabPages::urls($site) && ! $site->flows()->where('enabled', true)->exists())) {
                 continue;
             }
 
@@ -36,7 +37,7 @@ class QueueLabTests extends Command
     public static function queue(Site $site): int
     {
         $count = 0;
-        foreach ($site->lab_urls ?? [] as $url) {
+        foreach (LabPages::urls($site) as $url) {
             foreach ($site->lab_devices ?: ['mobile'] as $device) {
                 Redis::rpush(config('perf.lab_queue'), json_encode([
                     'site_id' => $site->id,

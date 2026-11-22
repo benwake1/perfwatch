@@ -12,6 +12,7 @@ use App\Support\LabTasks;
 use App\Support\Filters;
 use App\Support\Metrics;
 use App\Support\SiteData;
+use App\Support\Uptime;
 use App\Support\Notices;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -26,7 +27,7 @@ class DashboardController extends Controller
 
     public function index()
     {
-        $sites = Site::orderBy('name')->get();
+        $sites = Site::visibleTo(auth()->user())->orderBy('name')->get();
         if ($sites->count() === 1) {
             return redirect()->route('site', $sites->first());
         }
@@ -128,6 +129,38 @@ class DashboardController extends Controller
             'trend' => $m->cacheTrend(),
             'types' => $m->cacheByType(),
             'misses' => $m->cacheMisses(),
+        ]);
+    }
+
+    /** Whether the site answers: availability, response time and outages from the uptime checks. */
+    public function uptime(Request $request, Site $site)
+    {
+        [$f, , $common] = $this->setup($request, $site, 'uptime', options: false);
+        $window = array_key_exists((string) $request->query('window'), Uptime::WINDOWS) ? (string) $request->query('window') : '7d';
+        $report = null;
+        $error = null;
+        if ($site->uptime_enabled || $site->uptime_checked_at) {
+            try {
+                $report = Uptime::report($site, $window);
+            } catch (Throwable $e) {
+                report($e);
+                $error = 'Uptime history is unavailable right now (ClickHouse didn’t answer).';
+            }
+        }
+
+        return Inertia::render('Uptime', $this->shell($f, $common) + [
+            'enabled' => (bool) $site->uptime_enabled,
+            'url' => Uptime::url($site),
+            'interval' => (int) $site->uptime_interval,
+            'state' => $site->uptime_state,
+            'since' => $site->uptime_changed_at?->toIso8601String(),
+            'lastCheck' => $site->uptime_checked_at?->diffForHumans(),
+            'lastError' => $site->uptime_error,
+            'window' => $window,
+            'windows' => collect(Uptime::WINDOWS)->map(fn ($w) => $w[2]),
+            'report' => $report,
+            'error' => $error,
+            'settingsUrl' => auth()->user()?->isAdmin() ? route('site.settings', $site, false).'#s-uptime' : null,
         ]);
     }
 

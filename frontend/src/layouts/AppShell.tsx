@@ -9,6 +9,7 @@ import {
   FlaskConical,
   Gauge,
   Globe,
+  HeartPulse,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -66,7 +67,7 @@ import type { Nav, SharedProps, ShellProps } from "@/lib/types";
 type NavItem = { key: string; label: string; href: string; icon: typeof Gauge; keepFilters?: boolean; badge?: number };
 
 /** Pages that don't use the dashboard filters. */
-const NO_FILTERS = ["install", "lab", "crux", "releases", "settings", "checks", "experiments", "flows", "report", "help"];
+const NO_FILTERS = ["install", "lab", "crux", "uptime", "releases", "settings", "checks", "experiments", "flows", "report", "help"];
 
 export function AppShell({
   shell,
@@ -123,6 +124,7 @@ export function AppShell({
         { key: "experiments", label: "Experiments", href: routes.experiments, icon: TestTubeDiagonal },
         { key: "checks", label: "Staging checks", href: routes.checks, icon: ShieldCheck },
         { key: "crux", label: "Google CrUX", href: keep(routes.crux), icon: Globe },
+        { key: "uptime", label: "Uptime", href: routes.uptime, icon: HeartPulse },
       ],
     },
   ];

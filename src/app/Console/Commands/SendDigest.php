@@ -31,9 +31,15 @@ class SendDigest extends Command
         }
 
         $ch = ClickHouse::make();
-        $sites = Site::orderBy('name')->get()->map(fn ($s) => Digest::forSite($s, $ch))->all();
+        // Each site is summarised once, then each person gets the sites they can see.
+        $sites = Site::orderBy('name')->get()->mapWithKeys(fn ($s) => [$s->id => Digest::forSite($s, $ch)]);
         foreach ($users as $user) {
-            Mail::to($user)->send(new WeeklyDigest($user, $sites));
+            $ids = $user->siteIds();
+            $mine = $ids === null ? $sites : $sites->only($ids);
+            if ($mine->isEmpty()) {
+                continue;
+            }
+            Mail::to($user)->send(new WeeklyDigest($user, $mine->values()->all()));
             $this->line("Sent to {$user->email}");
         }
 

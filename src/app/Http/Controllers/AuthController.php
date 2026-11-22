@@ -6,11 +6,15 @@ use App\Models\User;
 use App\Support\Sso;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 
 class AuthController extends Controller
 {
+    /** Failed sign-ins for one email in 15 minutes before it's locked for the rest of them. */
+    public const FAILS_PER_ACCOUNT = 10;
+
     public function showLogin()
     {
         // Fresh install: create the first admin instead.
@@ -31,11 +35,25 @@ class AuthController extends Controller
         ]);
         $credentials['email'] = strtolower($credentials['email']);
 
+        // Per account as well as per IP (the route's throttle), so guessing one password from many addresses stalls too.
+        $key = 'login:'.sha1($credentials['email']);
+        if (RateLimiter::tooManyAttempts($key, self::FAILS_PER_ACCOUNT)) {
+            $minutes = (int) ceil(RateLimiter::availableIn($key) / 60);
+
+            return back()
+                ->withErrors(['email' => "Too many failed sign-ins for this account. Try again in $minutes minutes, or ask an admin to reset your password."])
+                ->onlyInput('email');
+        }
+
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
+            RateLimiter::hit($key, 15 * 60);
+
             return back()
                 ->withErrors(['email' => "That email and password don't match an account."])
                 ->onlyInput('email');
         }
+
+        RateLimiter::clear($key);
 
         return $this->signedIn($request);
     }

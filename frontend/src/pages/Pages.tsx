@@ -1,12 +1,19 @@
 import { useState } from "react";
-import { Search, TriangleAlert } from "lucide-react";
+import { Download, Search, TriangleAlert } from "lucide-react";
 import { AppShell } from "@/layouts/AppShell";
 import { Code, Empty, Section } from "@/components/kit";
 import { RatingBar, RatingPill } from "@/components/rating";
 import { LinkRow, RowLink, Views } from "@/components/tables";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { LABELS, num, rating, split, value } from "@/lib/fmt";
 import { withFilters } from "@/lib/filters";
 import type { Row, ShellProps } from "@/lib/types";
@@ -26,36 +33,82 @@ function Change({ change }: { change: number | null }) {
   if (change === null) return <span className="text-muted-foreground">–</span>;
   const pct = Math.round(change * 100);
   // Small swings are noise on one page; only colour a clear change.
-  const tone = pct >= 25 ? "text-poor" : pct <= -25 ? "text-good" : "text-muted-foreground";
+  const tone =
+    pct >= 25
+      ? "text-poor"
+      : pct <= -25
+        ? "text-good"
+        : "text-muted-foreground";
   return (
-    <span className={`tabular-nums ${tone}`} title="LCP at the 75th percentile, against the period of the same length just before">
+    <span
+      className={`tabular-nums ${tone}`}
+      title="LCP at the 75th percentile, against the period of the same length just before"
+    >
       {pct > 0 ? "+" : pct < 0 ? "−" : ""}
       {Math.abs(pct)}%
     </span>
   );
 }
 
-export default function Pages(props: ShellProps & { pages: Row[]; previous: Record<string, Row>; slower: Record<string, Slower[]> }) {
+export default function Pages(
+  props: ShellProps & {
+    pages: Row[];
+    previous: Record<string, Row>;
+    slower: Record<string, Slower[]>;
+  },
+) {
   const { pages, previous, slower, thresholds, filters, routes } = props;
   const [q, setQ] = useState("");
   const [onlySlower, setOnlySlower] = useState(false);
   const slowerCount = Object.keys(slower).length;
   const shown = pages.filter(
-    (p) => (!q || `${p.path} ${p.template}`.toLowerCase().includes(q.toLowerCase())) && (!onlySlower || slower[String(p.path)]),
+    (p) =>
+      (!q ||
+        `${p.path} ${p.template}`.toLowerCase().includes(q.toLowerCase())) &&
+      (!onlySlower || slower[String(p.path)]),
   );
 
   return (
-    <AppShell shell={props} title="Pages" intro="Every URL that real visitors loaded, busiest first. Click a page to filter the whole dashboard to it.">
+    <AppShell
+      shell={props}
+      title="Pages"
+      intro="Every URL that real visitors loaded, busiest first. Click a page to filter the whole dashboard to it."
+      actions={
+        <Button variant="outline" asChild>
+          <a href={withFilters(routes.pagesCsv, filters)} download>
+            <Download /> Download CSV
+          </a>
+        </Button>
+      }
+    >
       <Section>
         <div className="relative mb-3 max-w-md">
-          <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" aria-hidden />
-          <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by URL or page type…" className="pl-8" aria-label="Filter pages" />
+          <Search
+            className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground"
+            aria-hidden
+          />
+          <Input
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Filter by URL or page type…"
+            className="pl-8"
+            aria-label="Filter pages"
+          />
         </div>
         {slowerCount > 0 && (
           <p className="mb-3 flex flex-wrap items-center gap-2 text-sm">
             <TriangleAlert className="size-4 text-ni" aria-hidden />
-            {slowerCount === 1 ? "1 busy page" : `${slowerCount} busy pages`} got slower for real visitors in the last day.
-            <Button variant="outline" size="sm" onClick={() => setOnlySlower(!onlySlower)} aria-pressed={onlySlower}>
+            {slowerCount === 1
+              ? "1 busy page"
+              : `${slowerCount} busy pages`}{" "}
+            got slower for real visitors in the last day.
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setOnlySlower(!onlySlower)}
+              aria-pressed={onlySlower}
+            >
               {onlySlower ? "Show all pages" : "Show only these"}
             </Button>
           </p>
@@ -75,7 +128,10 @@ export default function Pages(props: ShellProps & { pages: Row[]; previous: Reco
                       {LABELS[m]}
                     </TableHead>
                   ))}
-                  <TableHead className="text-right" title="LCP against the period of the same length just before">
+                  <TableHead
+                    className="text-right"
+                    title="LCP against the period of the same length just before"
+                  >
                     LCP change
                   </TableHead>
                   <TableHead className="min-w-36">LCP rating split</TableHead>
@@ -83,26 +139,39 @@ export default function Pages(props: ShellProps & { pages: Row[]; previous: Reco
               </TableHeader>
               <TableBody>
                 {shown.map((p) => {
-                  const href = withFilters(routes.overview, filters, { path: String(p.path) });
+                  const href = withFilters(routes.overview, filters, {
+                    path: String(p.path),
+                  });
                   const s = split(p, "lcp");
                   const warn = slower[String(p.path)];
                   return (
                     <LinkRow key={String(p.path)} href={href}>
-                      <TableCell className="max-w-80 truncate" title={String(p.path)}>
+                      <TableCell
+                        className="max-w-80 truncate"
+                        title={String(p.path)}
+                      >
                         {warn && (
                           <TriangleAlert
                             className="mr-1.5 inline size-4 align-text-bottom text-ni"
                             role="img"
-                            aria-label={warn.map((w) => `${w.title}, since ${w.since}`).join("; ")}
+                            aria-label={warn
+                              .map((w) => `${w.title}, since ${w.since}`)
+                              .join("; ")}
                           >
-                            <title>{warn.map((w) => `${w.title} (since ${w.since})`).join("\n")}</title>
+                            <title>
+                              {warn
+                                .map((w) => `${w.title} (since ${w.since})`)
+                                .join("\n")}
+                            </title>
                           </TriangleAlert>
                         )}
                         <RowLink href={href}>
                           <Code>{String(p.path)}</Code>
                         </RowLink>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap">{p.template}</TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {p.template}
+                      </TableCell>
                       <TableCell className="text-right tabular-nums">
                         <Views row={p} />
                       </TableCell>
@@ -114,13 +183,23 @@ export default function Pages(props: ShellProps & { pages: Row[]; previous: Reco
                         </TableCell>
                       ))}
                       <TableCell className="text-right">
-                        <Change change={lcpChange(p, previous[String(p.path)])} />
+                        <Change
+                          change={lcpChange(p, previous[String(p.path)])}
+                        />
                       </TableCell>
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <RatingBar good={s.good} ni={s.ni} poor={s.poor} className="min-w-20" />
+                          <RatingBar
+                            good={s.good}
+                            ni={s.ni}
+                            poor={s.poor}
+                            className="min-w-20"
+                          />
                           <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                            {num(p.lcp_n) ? `${Math.round((100 * num(p.lcp_poor)) / num(p.lcp_n))}%` : "–"} poor
+                            {num(p.lcp_n)
+                              ? `${Math.round((100 * num(p.lcp_poor)) / num(p.lcp_n))}%`
+                              : "–"}{" "}
+                            poor
                           </span>
                         </div>
                       </TableCell>
@@ -129,8 +208,13 @@ export default function Pages(props: ShellProps & { pages: Row[]; previous: Reco
                 })}
                 {shown.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={9} className="py-6 text-center text-muted-foreground">
-                      {onlySlower && !q ? "None of the slower pages had views in this range." : `No pages match “${q}”.`}
+                    <TableCell
+                      colSpan={9}
+                      className="py-6 text-center text-muted-foreground"
+                    >
+                      {onlySlower && !q
+                        ? "None of the slower pages had views in this range."
+                        : `No pages match “${q}”.`}
                     </TableCell>
                   </TableRow>
                 )}

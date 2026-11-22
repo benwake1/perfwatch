@@ -40,13 +40,15 @@ trait SiteShell
         return [
             'site' => ['id' => $site->id, 'name' => $site->name],
             // A share-link visitor sees only the site they were given, not the names of the others.
-            'sites' => (auth()->check() ? Site::orderBy('name')->get(['id', 'name']) : collect([$site]))
+            'sites' => (auth()->check() ? Site::visibleTo(auth()->user())->orderBy('name')->get(['id', 'name']) : collect([$site]))
                 ->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'href' => route('site', $s, false)])->values(),
             'section' => $common['section'],
             'routes' => [
                 'overview' => route('site', $site, false),
                 'metric' => route('site.metric', [$site, 'metric' => '__m__'], false),
                 'pages' => route('site.pages', $site, false),
+                'pagesCsv' => route('site.pages.csv', $site, false),
+                'labCsv' => route('site.lab.csv', $site, false),
                 'third' => route('site.third', $site, false),
                 'releases' => route('site.releases', $site, false),
                 'cache' => route('site.cache', $site, false),
@@ -54,6 +56,7 @@ trait SiteShell
                 'errors' => route('site.errors', $site, false),
                 'lab' => route('site.lab', $site, false),
                 'crux' => route('site.crux', $site, false),
+                'uptime' => route('site.uptime', $site, false),
                 'checks' => route('site.checks', $site, false),
                 'experiments' => route('site.experiments', $site, false),
                 'flows' => route('site.flows', $site, false),

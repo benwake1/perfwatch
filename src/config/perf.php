@@ -2,6 +2,10 @@
 
 return [
 
+    // Who may tell us a visitor's IP (X-Forwarded-For): "cloudflare" and "private" (the
+    // default), any IPs/CIDRs, or "*" for anyone, only if the server is unreachable except via the proxy.
+    'trusted_proxies' => env('TRUSTED_PROXIES', 'cloudflare,private'),
+
     // Set MCP_LOG=true to log the shape of each /mcp request (never the token), to debug a connector.
     'mcp_log' => (bool) env('MCP_LOG', false),
     'clickhouse' => [

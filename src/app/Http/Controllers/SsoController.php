@@ -36,6 +36,11 @@ class SsoController extends Controller
         if ($email === '') {
             return $this->fail("$label didn't share an email address, so we can't match you to an account.");
         }
+        // Accounts are matched by email, so it must be one the provider has checked belongs to them.
+        // (Socialite's GitHub driver already only returns a verified primary address.)
+        if ($provider === 'google' && ! filter_var($remote->user['email_verified'] ?? $remote->user['verified_email'] ?? false, FILTER_VALIDATE_BOOL)) {
+            return $this->fail("Google hasn't verified $email, so we can't match you to an account.");
+        }
 
         $user = User::where('email', $email)->first();
 
