@@ -4,3 +4,4 @@ rum/dist/
 backups/
 .DS_Store
 deploy/target
+.idea/
