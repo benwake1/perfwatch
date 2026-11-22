@@ -9,6 +9,7 @@ use App\Models\Notice;
 use App\Models\Site;
 use App\Support\ClickHouse;
 use App\Support\LabTasks;
+use App\Support\LabThrottling;
 use App\Support\Filters;
 use App\Support\Metrics;
 use App\Support\SiteData;
@@ -221,6 +222,7 @@ class DashboardController extends Controller
                 ->map(fn ($d) => ['t' => $d->deployed_at->utc()->format('Y-m-d H:i'), 'release' => $d->release, 'kind' => $d->kind]),
             'interval' => $mins >= 60 ? ($mins / 60).' hours' : $mins.' minutes',
             'psiEnabled' => (bool) $site->psi_enabled,
+            'throttling' => LabThrottling::current(),
             // Pages added from real traffic (Site settings), by URL, so the cards can say why they're there.
             'labPicks' => (object) collect((int) $site->lab_auto > 0 ? ($site->lab_auto_urls ?? []) : [])
                 ->filter(fn ($p) => isset($p['url'], $p['type']) && ! in_array($p['url'], $site->lab_urls ?? [], true))

@@ -51,7 +51,7 @@ class LabTasks
 
     private static function push(array $job): void
     {
-        Redis::rpush(config('perf.lab_queue'), json_encode($job + ['queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES));
+        Redis::rpush(config('perf.lab_queue'), json_encode($job + ['throttling' => LabThrottling::current(), 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES));
     }
 
     /**
@@ -188,7 +188,7 @@ class LabTasks
     {
         return $ch->select("
             SELECT variant, url, path, device, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS run_at, runs, score, a11y_score, fcp, lcp, cls, tbt, ttfb,
-                speed_index, page_bytes, requests, weight_by_type, lcp_element, opportunities, error, run_id
+                speed_index, page_bytes, requests, weight_by_type, lcp_element, opportunities, error, run_id, throttling
             FROM lab_task_runs WHERE site_id = {site:UInt32} AND task_id = {task:String}
             ORDER BY path, device, variant
         ", ['site' => $task->site_id, 'task' => $task->id]);
@@ -225,13 +225,16 @@ class LabTasks
         $site = $task->site;
         $budgets = LabBudgets::list($site);
         $baseN = max(1, (int) config('perf.alerts.lab.baseline_runs'));
+        // Production runs made the same way as this check's, or the comparison would be the method, not the release.
+        $method = $rows[0]['throttling'] ?? LabThrottling::current();
         $prod = [];
         foreach ($ch->select("
             SELECT path, device, arraySlice(arrayReverseSort(t -> t.1, groupArray((toUnixTimestamp(run_at), score, lcp, tbt))), 1, $baseN) AS runs
             FROM lab_runs
             WHERE site_id = {site:UInt32} AND source = 'local' AND error = '' AND run_at >= now() - INTERVAL 14 DAY
+              AND throttling = {method:String}
             GROUP BY path, device
-        ", ['site' => $site->id]) as $r) {
+        ", ['site' => $site->id, 'method' => $method]) as $r) {
             $prod[$r['path'].'|'.$r['device']] = [
                 'score' => array_values(array_filter(array_column($r['runs'], 1), fn ($v) => $v !== null)),
                 'lcp' => array_values(array_filter(array_column($r['runs'], 2), fn ($v) => $v !== null)),
@@ -272,7 +275,7 @@ class LabTasks
                 'compare' => $compare, 'budgets' => $checks, 'problems' => $problems, 'passed' => ! $problems];
         }
 
-        return ['failed' => $failed, 'pages' => $pages];
+        return ['failed' => $failed, 'pages' => $pages, 'throttling' => $method];
     }
 
     /** Before and after, metric by metric. */

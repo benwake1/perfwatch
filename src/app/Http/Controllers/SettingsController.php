@@ -7,6 +7,7 @@ use App\Models\Site;
 use App\Support\AlertWebhook;
 use App\Support\Backup;
 use App\Support\Crux;
+use App\Support\LabThrottling;
 use App\Support\MailSettings;
 use App\Support\Psi;
 use Illuminate\Http\Request;
@@ -47,6 +48,7 @@ class SettingsController extends Controller
             'mail' => array_diff_key($mail, ['password' => 1]) + ['hasPassword' => ($mail['password'] ?? '') !== ''],
             // The URL is a secret: anyone with it can post to the channel.
             'webhook' => $hook ? ['kind' => AlertWebhook::label(AlertWebhook::kind($hook)), 'masked' => AlertWebhook::mask($hook)] : null,
+            'lab' => ['throttling' => LabThrottling::current(), 'env' => LabThrottling::fromEnv(), 'saved' => LabThrottling::saved()],
             'mailEnv' => ! MailSettings::saved() && ! in_array(config('mail.default'), ['log', 'array', null], true),
             'urls' => [
                 'crux' => route('settings.update', [], false),
@@ -57,8 +59,22 @@ class SettingsController extends Controller
                 'mailTest' => route('settings.mail.test', [], false),
                 'webhook' => route('settings.webhook', [], false),
                 'webhookTest' => route('settings.webhook.test', [], false),
+                'lab' => route('settings.lab', [], false),
             ],
         ]);
+    }
+
+    /** How lab tests throttle the test browser. Applies from the next test; runs are only compared with runs made the same way. */
+    public function updateLab(Request $request)
+    {
+        $data = $request->validate(['throttling' => ['required', Rule::in(LabThrottling::METHODS)]]);
+        $before = LabThrottling::current();
+        Setting::put(LabThrottling::SETTING, $data['throttling']);
+        if ($before === $data['throttling']) {
+            return back()->with('status', 'Saved.');
+        }
+
+        return back()->with('status', LabThrottling::label($data['throttling']).' throttling from the next lab test. Lab alerts and staging checks wait for a few runs made this way before comparing.');
     }
 
     public function update(Request $request)

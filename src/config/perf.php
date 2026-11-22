@@ -43,6 +43,8 @@ return [
     // Redis lists shared with the lab worker.
     'beacon_queue' => 'perf:beacons',
     'lab_queue' => 'perf:lab_jobs',
+    // Lighthouse throttling for lab tests when none is chosen in Settings: simulate or devtools.
+    'lab_throttling' => env('LAB_THROTTLING', 'simulate'),
 
     // How many beacons one flush moves into ClickHouse at most.
     'flush_batch' => (int) env('PERF_FLUSH_BATCH', 5000),

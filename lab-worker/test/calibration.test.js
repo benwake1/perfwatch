@@ -1,7 +1,7 @@
 // cd lab-worker && npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cpuMultiplier, labConfig, median, TARGET_BENCHMARK } from '../worker.js';
+import { cpuMultiplier, labConfig, median, TARGET_BENCHMARK, throttlingOf, toRow } from '../worker.js';
 
 test('a fast desktop host keeps about the usual 4x', () => {
   assert.equal(cpuMultiplier(1800, null), 4);
@@ -30,4 +30,14 @@ test('mobile config carries the multiplier; desktop stays as Lighthouse sets it'
   assert.equal(mobile.settings.throttling.rttMs, 150);
   assert.match(mobile.settings.emulatedUserAgent, /PerfWatch-Lab/);
   assert.equal(labConfig('desktop', 3).settings.throttling.cpuSlowdownMultiplier, 1);
+});
+
+test('each job runs with the throttling method it asks for, and records it', () => {
+  assert.equal(throttlingOf({ throttling: 'devtools' }), 'devtools');
+  assert.equal(throttlingOf({ throttling: 'bogus' }), 'simulate');
+  assert.equal(throttlingOf({}), 'simulate');
+  assert.equal(labConfig('mobile', 2, {}, 'devtools').settings.throttlingMethod, 'devtools');
+  assert.equal(labConfig('desktop', 1).settings.throttlingMethod, 'simulate');
+  const job = { site_id: 1, url: 'https://shop.example/', device: 'mobile', throttling: 'devtools' };
+  assert.equal(toRow(job, null, 0, 'x').throttling, 'devtools');
 });

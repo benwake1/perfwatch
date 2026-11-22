@@ -3,6 +3,8 @@
 namespace Tests\Feature;
 
 use App\Mcp\PerfWatchServer;
+use App\Mcp\Tools\LabResults;
+use App\Mcp\Tools\MonthlyReport;
 use App\Mcp\Tools\UptimeStatus;
 use App\Models\Site;
 use App\Models\User;
@@ -329,5 +331,68 @@ class FollowUpsTest extends TestCase
         config(['perf.webhook_allow_private' => true]);
         $this->assertNull(AlertWebhook::send('T', 'x', 'https://internal.example/hook'));
         Http::assertSentCount(1);
+    }
+
+    // ----- MCP additions ----------------------------------------------------
+
+    private function mcpUser(Site $site): User
+    {
+        $user = User::create(['name' => 'C', 'email' => 'c@example.test', 'password' => 'secret-password', 'role' => 'viewer', 'all_sites' => false]);
+        $user->sites()->sync([$site->id]);
+
+        return $user->withAccessToken($user->createToken('t', ['mcp:read'])->accessToken);
+    }
+
+    private function structured($res): array
+    {
+        return (fn () => $this->response->toArray())->call($res)['result']['structuredContent'];
+    }
+
+    public function test_assistants_get_the_monthly_report(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-20 10:00', 'UTC'));
+        $site = $this->shop(['created_at' => now()->subMonths(3)]);
+        $this->checks($site, Carbon::parse('2026-10-10 00:00', 'UTC')->getTimestamp(), 100, [50, 51]);
+        $other = Site::create(['name' => 'Other', 'origin' => 'https://other.example']);
+        $user = $this->mcpUser($site);
+
+        $res = PerfWatchServer::actingAs($user)->tool(MonthlyReport::class, ['site' => $site->id])->assertOk()->assertSee('Shop, October 2026');
+        $data = $this->structured($res);
+        $this->assertSame('2026-10', $data['month']);
+        $this->assertSame(98.0, (float) $data['uptime']['availability_pct']);
+        $this->assertSame(1, $data['uptime']['outages']);
+        $this->assertContains('The site answered 98.0% of uptime checks: one outage, 10 minutes.', $data['highlights']);
+        $this->assertArrayHasKey('lcp', $data['metrics']);
+        $this->assertStringEndsWith("/sites/{$site->id}/report?month=2026-10", $data['dashboard_url']);
+
+        $this->assertSame('2026-11', $this->structured(PerfWatchServer::actingAs($user)->tool(MonthlyReport::class, ['site' => $site->id, 'month' => '2026-11']))['month']);
+        PerfWatchServer::actingAs($user)->tool(MonthlyReport::class, ['site' => $site->id, 'month' => '2019-01'])->assertHasErrors(['Pick a month']);
+        PerfWatchServer::actingAs($user)->tool(MonthlyReport::class, ['site' => $other->id])->assertHasErrors(['No site with that id']);
+        Carbon::setTestNow();
+    }
+
+    public function test_the_mcp_server_explains_navigation_types(): void
+    {
+        $this->assertStringContainsString('soft-navigation', PerfWatchServer::instructions());
+        $this->assertStringContainsString('monthly-report', PerfWatchServer::instructions());
+        $this->assertStringContainsString('Lab throttling is either simulated', PerfWatchServer::instructions());
+        $site = $this->shop();
+        PerfWatchServer::actingAs($this->mcpUser($site))->tool(\App\Mcp\Tools\SiteOverview::class, ['site' => $site->id, 'navigation' => 'soft-navigation'])->assertOk();
+    }
+
+    public function test_lab_results_say_which_pages_were_picked_from_traffic(): void
+    {
+        $site = $this->shop(['lab_urls' => ['https://shop.example/'], 'lab_auto' => 1,
+            'lab_auto_urls' => [['url' => 'https://shop.example/p/shoe', 'type' => 'product', 'views' => 900]]]);
+        $at = gmdate('Y-m-d H:i:s', time() - 600);
+        self::clickhouse("INSERT INTO lab_runs (site_id, run_at, url, path, device, runs, score, lcp, tbt, lcp_element, opportunities, error, source) VALUES
+            ({$site->id}, '$at', 'https://shop.example/', '/', 'mobile', 1, 80, 2000, 100, '', '', '', 'local'),
+            ({$site->id}, '$at', 'https://shop.example/p/shoe', '/p/shoe', 'mobile', 1, 81, 2000, 100, '', '', '', 'local')");
+        $pages = collect($this->structured(PerfWatchServer::actingAs($this->mcpUser($site))->tool(LabResults::class, ['site' => $site->id]))['pages'])->keyBy('page');
+        $this->assertSame('listed by an admin', $pages['/']['chosen']);
+        $this->assertSame('picked from traffic', $pages['/p/shoe']['chosen']);
+        $this->assertSame('product', $pages['/p/shoe']['picked_as_busiest_of_page_type']);
+        $this->assertSame('simulated', $pages['/']['throttling']);
+        $this->assertSame('simulated', $pages['/']['score_history'][0]['throttling']);
     }
 }

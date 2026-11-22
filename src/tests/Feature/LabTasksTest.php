@@ -114,6 +114,23 @@ class LabTasksTest extends TestCase
         $this->withToken($other->deploy_token)->getJson("/api/checks/{$task->id}")->assertNotFound();
     }
 
+    public function test_checks_compare_with_production_runs_throttled_the_same_way(): void
+    {
+        $site = $this->site();
+        $this->prodRuns($site, '/', 2000); // simulated, the default
+        \App\Models\Setting::put(\App\Support\LabThrottling::SETTING, 'devtools');
+        $task = LabTasks::queueCheck($site, 'https://staging.shop.example', paths: ['/']);
+        $this->assertSame('devtools', $this->queued[0]['throttling']);
+        self::clickhouse(sprintf(
+            "INSERT INTO lab_task_runs (site_id, task_id, task_kind, variant, run_at, url, path, device, runs, score, lcp, tbt, cls, page_bytes, weight_by_type, error, throttling) VALUES (%d, '%s', 'check', '', now(), 'https://staging.shop.example/', '/', 'mobile', 3, 60, 4200, 100, 0.01, 900000, '{}', '', 'devtools')",
+            $site->id, $task->id));
+        $task = LabTasks::refresh($task->fresh());
+        // No production runs made with applied throttling yet: nothing to compare, so no false failure.
+        $this->assertSame('devtools', $task->result['throttling']);
+        $this->assertNull($task->result['pages'][0]['compare']['lcp']['production']);
+        $this->assertTrue($task->result['pages'][0]['passed']);
+    }
+
     public function test_the_login_is_only_for_staging_hosts(): void
     {
         $site = $this->site();

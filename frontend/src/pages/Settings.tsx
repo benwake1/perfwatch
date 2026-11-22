@@ -37,7 +37,8 @@ type Props = {
   mail: Mail;
   mailEnv: boolean;
   webhook: { kind: string; masked: string } | null;
-  urls: { crux: string; cruxPull: string; backup: string; backupRun: string; mail: string; mailTest: string; webhook: string; webhookTest: string };
+  lab: { throttling: "simulate" | "devtools"; env: "simulate" | "devtools"; saved: boolean };
+  urls: { crux: string; cruxPull: string; backup: string; backupRun: string; mail: string; mailTest: string; webhook: string; webhookTest: string; lab: string };
 };
 
 const kb = (b: number) => (b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
@@ -63,19 +64,24 @@ export default function Settings(props: Props) {
           <a className="text-primary hover:underline" href="#email">
             email
           </a>{" "}
-          and{" "}
+          ,{" "}
           <a className="text-primary hover:underline" href="#chat">
             Slack or Teams alerts
+          </a>{" "}
+          and{" "}
+          <a className="text-primary hover:underline" href="#lab">
+            lab test throttling
           </a>
           .
         </>
       }
     >
-      <ErrorBox errors={[errors.mail, errors.backup, errors.crux, errors.webhook]} />
+      <ErrorBox errors={[errors.mail, errors.backup, errors.crux, errors.webhook, errors.throttling]} />
       <CruxKey {...props} />
       <Backups {...props} />
       <Email {...props} />
       <Webhook {...props} />
+      <LabThrottling {...props} />
       {props.sites.length > 0 && <SiteKeys {...props} />}
     </PlainShell>
   );
@@ -499,6 +505,79 @@ function Webhook({ webhook, urls }: Props) {
               </ConfirmAction>
             </>
           )}
+        </div>
+      </form>
+    </Section>
+  );
+}
+
+const THROTTLING_OPTIONS = [
+  {
+    value: "simulate",
+    title: "Simulated",
+    text: "Loads the page at full speed and works out the slow-phone timings from a model. Quick, steady, and the same method as Google PageSpeed Insights. The filmstrip and waterfall show the fast load, so they finish sooner than the scored LCP.",
+  },
+  {
+    value: "devtools",
+    title: "Applied",
+    text: "Really slows the network and CPU while the page loads. Each mobile test takes two to four times longer and varies a little more, but the filmstrip and waterfall match the numbers, and pages that load things late are measured as they behave. Scores usually come out lower than PageSpeed Insights.",
+  },
+] as const;
+
+function LabThrottling({ lab, urls }: Props) {
+  const form = useForm({ throttling: lab.throttling });
+  return (
+    <Section
+      id="lab"
+      title="Lab test throttling"
+      description="How Lighthouse slows the test browser down to a mid-range phone on a slow 4G connection, for every site's lab tests, staging checks, experiments and flows. A change applies from the next test."
+    >
+      <form
+        className="grid gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          form.put(urls.lab, { preserveScroll: true });
+        }}
+      >
+        <fieldset className="grid gap-3">
+          <legend className="sr-only">Throttling</legend>
+          {THROTTLING_OPTIONS.map((o) => (
+            <label
+              key={o.value}
+              className={cn(
+                "flex cursor-pointer gap-3 rounded-lg border p-3 text-sm",
+                form.data.throttling === o.value ? "border-primary bg-primary/5" : "border-border",
+              )}
+            >
+              <input
+                type="radio"
+                name="throttling"
+                value={o.value}
+                className="mt-1 accent-primary"
+                checked={form.data.throttling === o.value}
+                onChange={() => form.setData("throttling", o.value)}
+              />
+              <span className="grid gap-1">
+                <span className="font-medium">{o.title}</span>
+                <span className="text-muted-foreground">{o.text}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        <Hint>
+          Each lab run records how it was throttled. Lab alerts and staging checks only compare runs made the same way, so after a change they wait
+          until a few new runs are in, and the lab score charts mark where it changed. Budgets are fixed limits, so you may want to review them.
+          {!lab.saved && (
+            <>
+              {" "}
+              Until this is saved, <Code>LAB_THROTTLING</Code> in the server's .env decides ({lab.env === "devtools" ? "applied" : "simulated"}).
+            </>
+          )}
+        </Hint>
+        <div>
+          <Button type="submit" disabled={form.processing || (lab.saved && form.data.throttling === lab.throttling)}>
+            Save
+          </Button>
         </div>
       </form>
     </Section>

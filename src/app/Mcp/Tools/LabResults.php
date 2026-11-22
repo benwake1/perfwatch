@@ -12,7 +12,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('lab-results')]
-#[Description('The latest scheduled lab test (Lighthouse in a throttled test browser) of each tested page and device: performance score, LCP, TBT, CLS, FCP, TTFB, page weight by file type, budgets passed or failed, the top Lighthouse opportunities, real-visitor p75 for the same page, and the recent score history. Lab numbers are one fixed device, so steady but not what visitors felt.')]
+#[Description('The latest scheduled lab test (Lighthouse in a throttled test browser) of each tested page and device: whether the page was listed by an admin or picked automatically as the busiest page of a page type, which throttling it ran with (simulated or applied; scores made the two ways are not comparable), performance score, LCP, TBT, CLS, FCP, TTFB, page weight by file type, budgets passed or failed, the top Lighthouse opportunities, real-visitor p75 for the same page, and the recent score history. Lab numbers are one fixed device, so steady but not what visitors felt.')]
 #[IsReadOnly]
 #[IsIdempotent]
 class LabResults extends PerfWatchTool
@@ -37,6 +37,15 @@ class LabResults extends PerfWatchTool
 
         $rows = array_values(array_filter(SiteData::lab($site, $m), fn ($r) => ($page === null || ($r['path'] ?: '/') === $page) && ($device === null || $r['device'] === $device)));
         $scores = $m->labScores(30);
+        // Pages PerfWatch picked from real traffic (Site settings), as opposed to ones an admin listed.
+        $picks = [];
+        if ((int) $site->lab_auto > 0) {
+            foreach ($site->lab_auto_urls ?? [] as $p) {
+                if (isset($p['url']) && ! in_array($p['url'], $site->lab_urls ?? [], true)) {
+                    $picks[$p['url']] = $p;
+                }
+            }
+        }
         $out = [];
         foreach (array_slice($rows, 0, self::ROWS) as $r) {
             $weight = json_decode($r['weight_by_type'] ?? '' ?: 'null', true);
@@ -47,7 +56,10 @@ class LabResults extends PerfWatchTool
                 'url' => self::clip($r['url']), 'page' => self::clip($r['path'] ?: '/'), 'device' => $r['device'],
                 'last_run' => $r['last_run'] ? str_replace(' ', 'T', (string) $r['last_run']).'Z' : null,
                 'runs_total' => (int) $r['runs_total'],
+                'chosen' => isset($picks[$r['url']]) ? 'picked from traffic' : 'listed by an admin',
+                'picked_as_busiest_of_page_type' => isset($picks[$r['url']]['type']) ? self::clip($picks[$r['url']]['type']) : null,
                 'error' => ($r['error'] ?? '') !== '' ? self::clip($r['error']) : null,
+                'throttling' => $r['last_run'] ? (($r['throttling'] ?? 'simulate') === 'devtools' ? 'applied' : 'simulated') : null,
                 'score' => self::int($r['score']),
                 'lcp_ms' => self::int($r['lcp']), 'tbt_ms' => self::int($r['tbt']), 'cls' => self::num('cls', $r['cls']),
                 'fcp_ms' => self::int($r['fcp']), 'ttfb_ms' => self::int($r['ttfb']),
@@ -60,7 +72,7 @@ class LabResults extends PerfWatchTool
                 'psi_score' => $r['psi'] ? self::int($r['psi']['score']) : null,
                 'field' => $field ? ['views' => (int) $field['views'], 'lcp_p75_ms' => self::int($field['lcp']), 'inp_p75_ms' => self::int($field['inp']),
                     'cls_p75' => self::num('cls', $field['cls']), 'ttfb_p75_ms' => self::int($field['ttfb'])] : null,
-                'score_history' => array_map(fn ($p) => ['at' => $p['t'], 'score' => $p['lab']],
+                'score_history' => array_map(fn ($p) => ['at' => $p['t'], 'score' => $p['lab'], 'throttling' => ($p['method'] ?? 'simulate') === 'devtools' ? 'applied' : 'simulated'],
                     array_slice(array_values(array_filter($scores[$r['url'].'|'.$r['device']] ?? [], fn ($p) => $p['lab'] !== null)), -self::ROWS)),
                 'debug_url' => ($r['run_id'] ?? '') !== '' ? route('site.lab.debug', [$site, $r['run_id']]) : null,
             ];

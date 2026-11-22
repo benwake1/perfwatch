@@ -5,6 +5,7 @@ import {
   ComposedChart,
   Line,
   LineChart,
+  ReferenceLine,
   Tooltip,
   XAxis,
   YAxis,
@@ -63,6 +64,12 @@ type Score = {
   lab: number | null;
   psi: number | null;
   a11y: number | null;
+  /** How the lab run was throttled: "simulate" or "devtools" (null for a PSI-only point). */
+  method: string | null;
+};
+const THROTTLING_LABEL: Record<string, string> = {
+  simulate: "Simulated throttling",
+  devtools: "Applied throttling",
 };
 type Weight = {
   t: string;
@@ -82,6 +89,7 @@ type Props = ShellProps & {
   labDeploys: Marker[];
   interval: string;
   psiEnabled: boolean;
+  throttling: string;
   labPicks: Record<string, { type: string; views: number }>;
   runUrl: string | null;
 };
@@ -112,7 +120,11 @@ export default function Lab(props: Props) {
         <>
           Scheduled Lighthouse tests of speed and accessibility (median of 3
           runs) every {interval}, next to what real visitors experienced on the
-          same page over the {props.filters.label.toLowerCase()}.
+          same page over the {props.filters.label.toLowerCase()}. Tests use{" "}
+          {props.throttling === "devtools"
+            ? "applied throttling (a really slowed-down browser)"
+            : "simulated throttling (the same method as PageSpeed Insights)"}
+          .
           {psiEnabled &&
             " Google PageSpeed Insights also tests the same pages once a day, as a second opinion from Google's servers."}
           {auth?.admin && (
@@ -722,6 +734,14 @@ function ScoreHistory({
       : {}),
   };
   const times = rows.map((r) => r.t);
+  // Where the lab throttling method changed: scores either side aren't like for like.
+  const switches: Score[] = [];
+  let last: string | null = null;
+  for (const r of rows) {
+    if (!r.method) continue;
+    if (last && r.method !== last) switches.push(r);
+    last = r.method;
+  }
   return (
     <ChartFrame
       rows={rows}
@@ -735,6 +755,10 @@ function ScoreHistory({
         ...(hasA11y
           ? [{ label: "Accessibility", get: (r: Score) => r.a11y, num: true }]
           : []),
+        {
+          label: "Throttling",
+          get: (r: Score) => (r.method ? THROTTLING_LABEL[r.method] : ""),
+        },
       ]}
     >
       <ChartContainer config={config} className="aspect-auto h-52 w-full">
@@ -758,6 +782,21 @@ function ScoreHistory({
             axisLine={false}
           />
           {markerLines(deploys, times)}
+          {switches.map((r) => (
+            <ReferenceLine
+              key={`th${r.t}`}
+              x={r.t}
+              stroke="var(--s-lcp)"
+              strokeOpacity={0.7}
+              strokeDasharray="2 2"
+              label={{
+                value: `⇄ ${THROTTLING_LABEL[r.method ?? ""] ?? r.method}`,
+                position: "insideBottomRight",
+                fill: "var(--muted-foreground)",
+                fontSize: 10,
+              }}
+            />
+          ))}
           <Line
             dataKey="lab"
             stroke="var(--color-lab)"
@@ -800,6 +839,11 @@ function ScoreHistory({
                     label="Lighthouse"
                     value={d.lab ?? "–"}
                   />
+                  {d.method && (
+                    <div className="text-muted-foreground pt-0.5 text-[11px]">
+                      {THROTTLING_LABEL[d.method] ?? d.method}
+                    </div>
+                  )}
                   {hasPsi && (
                     <TipRow
                       swatch="var(--s-inp)"

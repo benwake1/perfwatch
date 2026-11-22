@@ -46,8 +46,9 @@ class LabRegressions
             FROM lab_runs
             WHERE site_id = {site:UInt32} AND error = '' AND score IS NOT NULL
               AND run_at >= toDateTime({from:UInt32}) AND run_at <= toDateTime({to:UInt32})
+              AND (source = 'psi' OR throttling = {method:String})
             GROUP BY url, device, source
-        ", ['site' => $site->id, 'from' => $now - 30 * 86400, 'to' => $now]);
+        ", ['site' => $site->id, 'from' => $now - 30 * 86400, 'to' => $now, 'method' => LabThrottling::current()]);
 
         $out = [];
         foreach ($rows as $r) {

@@ -18,12 +18,19 @@ const CH_URL = env('CLICKHOUSE_URL', 'http://clickhouse:8123');
 const CH_DB = env('CLICKHOUSE_DB', 'perf');
 const CH_USER = env('CLICKHOUSE_USER', 'perf');
 const CH_PASS = env('CLICKHOUSE_PASSWORD', '');
-const THROTTLING = env('LAB_THROTTLING', 'simulate'); // simulate | devtools
+// simulate | devtools. The default for jobs that don't say; the app sends the method chosen in Settings with each job.
+export const THROTTLING_METHODS = ['simulate', 'devtools'];
+const THROTTLING = THROTTLING_METHODS.includes(env('LAB_THROTTLING', 'simulate')) ? env('LAB_THROTTLING', 'simulate') : 'simulate';
+
+/** The throttling method for a job: the one it asks for, or the worker's default. */
+export function throttlingOf(job) {
+  return THROTTLING_METHODS.includes(job?.throttling) ? job.throttling : THROTTLING;
+}
 const MAX_RUNS = Number(env('LAB_MAX_RUNS', '5'));
 
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-// Filmstrip: the page loads unthrottled, so it often finishes well inside
+// Filmstrip: with simulated throttling the page loads unthrottled, so it often finishes well inside
 // Lighthouse's default 3 s span and 8 frames miss it. 20 frames over at least
 // 1 s puts a frame every ~50 ms on a fast page; repeated frames are stored once.
 export const FILMSTRIP = { numberOfThumbnails: 20, minimumTimelineDuration: 1000 };
@@ -56,25 +63,25 @@ export function median(xs) {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-export function labConfig(device, multiplier = 4, extra = {}) {
+export function labConfig(device, multiplier = 4, extra = {}, method = 'simulate') {
   const base = device === 'desktop' ? desktopConfig : { extends: 'lighthouse:default' };
   const ua = `${constants.userAgents[device === 'desktop' ? 'desktop' : 'mobile']} ${LAB_UA_MARKER}`;
   // Desktop already runs unslowed (1x); a slower host can't be sped up.
   const throttling = device === 'desktop' ? {} : { throttling: { ...constants.throttling.mobileSlow4G, cpuSlowdownMultiplier: multiplier } };
   return {
     ...base,
-    settings: { ...(base.settings ?? {}), emulatedUserAgent: ua, ...throttling, ...extra },
+    settings: { ...(base.settings ?? {}), emulatedUserAgent: ua, ...throttling, throttlingMethod: method, ...extra },
     audits: [...(base.audits ?? []), { path: 'screenshot-thumbnails', options: FILMSTRIP }],
   };
 }
 
-const FLAGS = { output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices'], throttlingMethod: THROTTLING };
+const FLAGS = { output: 'json', logLevel: 'error', onlyCategories: ['performance', 'accessibility', 'best-practices'] };
 
-export async function runOnce(url, device, multiplier = 4, variant = null, auth = null) {
+export async function runOnce(url, device, multiplier = 4, variant = null, auth = null, method = THROTTLING) {
   // Blocked URLs are a Lighthouse setting; HTTP auth and HTML changes need a Puppeteer page.
   const extra = variant?.block?.length ? { blockedUrlPatterns: variant.block } : {};
   if (auth || variant?.html) {
-    return runOnPage(url, labConfig(device, multiplier, extra), { ...FLAGS }, { auth, html: variant?.html });
+    return runOnPage(url, labConfig(device, multiplier, extra, method), { ...FLAGS, throttlingMethod: method }, { auth, html: variant?.html });
   }
   const chrome = await chromeLauncher.launch({
     chromePath: process.env.CHROME_PATH || undefined,
@@ -82,8 +89,8 @@ export async function runOnce(url, device, multiplier = 4, variant = null, auth 
   });
   try {
     // Best practices brings the console, deprecation and browser-issue audits.
-    const flags = { ...FLAGS, port: chrome.port };
-    const config = labConfig(device, multiplier, extra);
+    const flags = { ...FLAGS, throttlingMethod: method, port: chrome.port };
+    const config = labConfig(device, multiplier, extra, method);
     const result = await lighthouse(url, flags, config);
     // Console messages of every level live in the artifacts, not the report.
     result.lhr.__console = result.artifacts?.ConsoleMessages ?? [];
@@ -162,6 +169,7 @@ export function toRow(job, lhr, runs, error = '', runId = '') {
     a11y_issues: JSON.stringify(lhr ? a11yIssues(lhr) : []),
     error: String(error || lhr?.runtimeError?.message || '').slice(0, 1000),
     source: 'local',
+    throttling: throttlingOf(job),
     run_id: runId,
   };
 }
@@ -197,7 +205,7 @@ export async function handle(job, multiplier = 4) {
   let lastError = '';
   for (let i = 0; i < runs; i++) {
     try {
-      lhrs.push(await runOnce(job.url, job.device, multiplier));
+      lhrs.push(await runOnce(job.url, job.device, multiplier, null, null, throttlingOf(job)));
     } catch (e) {
       lastError = e.message;
       log('run failed', job.url, e.message);
@@ -235,7 +243,7 @@ export async function handleTask(job, multiplier = 4) {
 
   if (job.task_kind === 'flow') {
     try {
-      const { steps, error } = await runFlow(job.steps ?? [], labConfig(job.device, multiplier), { auth: job.auth });
+      const { steps, error } = await runFlow(job.steps ?? [], labConfig(job.device, multiplier, {}, throttlingOf(job)), { auth: job.auth });
       // One id and time for the whole run, so its steps group together.
       const flowRun = randomUUID();
       const at = new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -260,7 +268,7 @@ export async function handleTask(job, multiplier = 4) {
   for (let i = 0; i < runs; i++) {
     for (const [v, variant] of variants.entries()) {
       try {
-        lhrs[v].push(await runOnce(job.url, job.device, multiplier, variant, job.auth));
+        lhrs[v].push(await runOnce(job.url, job.device, multiplier, variant, job.auth, throttlingOf(job)));
       } catch (e) {
         errors[v] = e.message;
         log('task run failed', job.task_id, variant.name, e.message);
@@ -318,7 +326,7 @@ async function main() {
   const redis = createClient({ url: env('REDIS_URL', 'redis://redis:6379') });
   redis.on('error', (e) => log('redis error', e.message));
   await redis.connect();
-  log(`lab worker ready; waiting on ${QUEUE} (throttling: ${THROTTLING})`);
+  log(`lab worker ready; waiting on ${QUEUE} (default throttling: ${THROTTLING})`);
 
   let stopping = false;
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopping = true; log('stopping after current job'); });

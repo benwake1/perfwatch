@@ -870,7 +870,7 @@ class Metrics
                 argMax(page_bytes, run_at) AS page_bytes, argMax(requests, run_at) AS requests,
                 argMax(weight_by_type, run_at) AS weight_by_type, argMax(lcp_element, run_at) AS lcp_element,
                 argMax(opportunities, run_at) AS opportunities, argMax(a11y_issues, run_at) AS a11y_issues,
-                argMax(error, run_at) AS error,
+                argMax(error, run_at) AS error, argMax(throttling, run_at) AS throttling,
                 argMaxIf(run_id, run_at, run_id != '' AND run_id IN (SELECT run_id FROM lab_debug WHERE site_id = {site:UInt32})) AS run_id
             FROM lab_runs
             WHERE site_id = {site:UInt32}
@@ -994,7 +994,7 @@ class Metrics
     public function labHistory(string $url, string $device): array
     {
         return $this->ch->select("
-            SELECT run_at, score, lcp, cls, tbt, fcp, ttfb, page_bytes, requests, error
+            SELECT run_at, score, lcp, cls, tbt, fcp, ttfb, page_bytes, requests, error, throttling
             FROM lab_runs
             WHERE site_id = {site:UInt32} AND url = {url:String} AND device = {device:String} AND source = 'local'
             ORDER BY run_at DESC LIMIT 60
@@ -1035,12 +1035,13 @@ class Metrics
 
     /**
      * Score per run for each lab URL and device, from both the lab worker and
-     * Google PSI, for the history chart: "url|device" => [{t, lab, psi}].
+     * Google PSI, for the history chart: "url|device" => [{t, lab, psi, a11y, method}],
+     * method being the lab run's throttling, so the chart can mark a switch.
      */
     public function labScores(int $days = 90): array
     {
         $rows = $this->ch->select("
-            SELECT url, device, source, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS t, score, a11y_score
+            SELECT url, device, source, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS t, score, a11y_score, throttling
             FROM lab_runs
             WHERE site_id = {site:UInt32} AND run_at >= now() - INTERVAL $days DAY AND error = '' AND score IS NOT NULL
             ORDER BY run_at
@@ -1050,8 +1051,11 @@ class Metrics
         foreach ($rows as $r) {
             $key = $r['url'].'|'.$r['device'];
             $col = $r['source'] === 'psi' ? 'psi' : 'lab';
-            $out[$key][$r['t']] ??= ['t' => $r['t'], 'lab' => null, 'psi' => null, 'a11y' => null];
+            $out[$key][$r['t']] ??= ['t' => $r['t'], 'lab' => null, 'psi' => null, 'a11y' => null, 'method' => null];
             $out[$key][$r['t']][$col] = round($r['score']);
+            if ($col === 'lab') {
+                $out[$key][$r['t']]['method'] = $r['throttling'];
+            }
             if ($col === 'lab' && $r['a11y_score'] !== null) {
                 $out[$key][$r['t']]['a11y'] = round($r['a11y_score']);
             }

@@ -75,6 +75,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/settings', [SettingsController::class, 'show'])->name('settings');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
         Route::put('/settings/backup', [SettingsController::class, 'updateBackup'])->name('settings.backup');
+        Route::put('/settings/lab', [SettingsController::class, 'updateLab'])->name('settings.lab');
         Route::post('/settings/backup/run', [SettingsController::class, 'runBackup'])->name('settings.backup.run');
         Route::put('/settings/mail', [SettingsController::class, 'updateMail'])->name('settings.mail');
         Route::post('/settings/mail/test', [SettingsController::class, 'testMail'])->middleware('throttle:5,1')->name('settings.mail.test');

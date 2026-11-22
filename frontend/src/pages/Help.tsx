@@ -259,6 +259,27 @@ function content(t: Thresholds): Group[] {
           ],
         },
         {
+          id: "throttling",
+          title:
+            "Lab throttling, and why scores differ from PageSpeed Insights",
+          summary: "Simulated or applied: how the test browser is slowed down.",
+          body: [
+            "Lab tests are slowed down to a mid-range phone on 4G. An admin chooses how under Settings → Lab test throttling, for every site at once:",
+            {
+              list: [
+                "Simulated (the default): the page loads at full speed and Lighthouse works out how long it would have taken on the slow phone. It’s quick and steady, and it’s what Google PageSpeed Insights uses, so scores match PSI more closely.",
+                "Applied: the browser’s network and CPU really are slowed down while the page loads. Tests take longer and scores are usually lower, but the timeline, filmstrip and waterfall show what actually happened, so it’s closer to tools like DebugBear or WebPageTest.",
+              ],
+            },
+            "Neither is wrong; they answer slightly different questions. Pick one and stick with it. PageSpeed Insights results on the Lab page are always simulated, by Google, on Google’s servers, so with applied throttling expect PerfWatch’s Lighthouse score to sit below the PSI line.",
+            "Even with the same method, PerfWatch and PSI rarely match exactly: they run from different places, on different hardware, at different times, and one PSI run a day is noisier than PerfWatch’s median of three.",
+            "Each run records the method it used. After a change, the score history shows a ⇄ marker where it switched, lab alerts only compare runs made the same way (so they wait for about 8 new runs), and staging checks only compare with production runs made the same way (they need 5 first). Budgets are fixed numbers, so review them after switching to applied throttling.",
+            {
+              tip: "The setting in Settings wins. Without one, `LAB_THROTTLING` in the server’s .env is used.",
+            },
+          ],
+        },
+        {
           id: "budgets",
           title: "Budgets",
           summary: "Hard limits for lab tests, like “JavaScript under 500 KB”.",
@@ -431,7 +452,7 @@ function content(t: Thresholds): Group[] {
           title: "Connect an AI assistant (MCP)",
           summary: "Ask Claude about your sites' speed.",
           body: [
-            "PerfWatch can answer an AI assistant's questions over MCP (Model Context Protocol), so you can ask things like “why is checkout slow on mobile?” or “did yesterday's release make anything worse?”. The assistant sees the same numbers as the dashboard (real visitors, lab tests, CrUX, releases and uptime), with links back to it.",
+            "PerfWatch can answer an AI assistant's questions over MCP (Model Context Protocol), so you can ask things like “why is checkout slow on mobile?” or “did yesterday's release make anything worse?”. The assistant sees the same numbers as the dashboard (real visitors, lab tests, CrUX, releases, uptime and the monthly client report), with links back to it, so it can also write up a month for a client.",
             "On your Account page, under AI assistant access, create a token and copy it: it's shown once. Then connect your assistant with it:",
             {
               list: [
@@ -518,7 +539,15 @@ const GLOSSARY: [string, string][] = [
   ],
   [
     "Throttling",
-    "Slowing the test browser’s network and CPU to match a mid-range phone on 4G, so lab tests reflect typical mobile visitors.",
+    "Slowing the test browser’s network and CPU to match a mid-range phone on 4G, so lab tests reflect typical mobile visitors. Either simulated or applied (see below).",
+  ],
+  [
+    "Simulated throttling",
+    "Lighthouse loads the page at full speed and estimates how long it would take on a slow phone and network. Lighthouse’s and PageSpeed Insights’ default: quick and steady.",
+  ],
+  [
+    "Applied throttling (devtools)",
+    "The test browser’s network and CPU are really slowed down while the page loads. Slower to run, usually lower scores, but every timing in the timeline is what really happened.",
   ],
   [
     "Opportunity",

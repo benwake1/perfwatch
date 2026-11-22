@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Site;
 use App\Support\LabPages;
 use App\Support\LabTasks;
+use App\Support\LabThrottling;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Redis;
 
@@ -44,6 +45,7 @@ class QueueLabTests extends Command
                     'url' => $url,
                     'device' => $device,
                     'runs' => 3,
+                    'throttling' => LabThrottling::current(),
                     'queued_at' => now()->toIso8601String(),
                 ], JSON_UNESCAPED_SLASHES));
                 $count++;

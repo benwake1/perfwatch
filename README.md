@@ -110,7 +110,7 @@ docker compose exec app php artisan perf:demo   # add a demo site with synthetic
 
 - Long Animation Frames script attribution is Chromium-only, and browser support for INP, LCP and CLS varies. Other browsers report whichever metrics they support, so expect Chromium to dominate the INP views.
 - `APP_URL` must be the public URL that sites load `rum.js` from. Put the app behind your usual TLS proxy or load balancer in production.
-- Lab tests default to Lighthouse's simulated throttling. Set `LAB_THROTTLING=devtools` for applied throttling, which is slower but closer to DebugBear's numbers.
+- Lab tests use Lighthouse's simulated throttling unless an admin picks **Applied** under **Settings → Lab test throttling**. Applied (devtools) throttling really slows the browser down: tests take longer and scores are usually lower, but closer to DebugBear's numbers. `LAB_THROTTLING` in `.env` (`simulate` or `devtools`) is only the default until a choice is saved. Each run records its method; lab alerts, staging checks and the score history compare like with like, and the chart marks where the method changed. Review lab budgets after switching.
 - Page views are kept for 13 months (a ClickHouse TTL).
 
 ## Magento

@@ -30,6 +30,9 @@ abstract class PerfWatchTool extends Tool
     /** Longest untrusted string returned. */
     protected const CLIP = 200;
 
+    /** The navigation types the beacon reports. */
+    public const NAV_TYPES = ['navigate', 'reload', 'back-forward', 'back-forward-cache', 'prerender', 'restore', 'soft-navigation'];
+
     /** Tool argument => dashboard query key. */
     protected const FILTERS = [
         'device' => 'device', 'page_type' => 'type', 'browser' => 'browser', 'country' => 'country',
@@ -53,7 +56,7 @@ abstract class PerfWatchTool extends Tool
             'browser' => $schema->string()->description('Only this browser, e.g. Chrome.'),
             'country' => $schema->string()->description('Only this country, two-letter code, e.g. GB.'),
             'connection' => $schema->string()->description('Only this effective connection type, e.g. 4g.'),
-            'navigation' => $schema->string()->description('Only this navigation type, e.g. navigate, reload, back-forward.'),
+            'navigation' => $schema->string()->enum(self::NAV_TYPES)->description('Only this navigation type: navigate (normal page load), reload, back-forward, back-forward-cache (restored instantly from the browser cache), prerender, restore (a restored tab) or soft-navigation (a single-page-app route change, only on sites that track them).'),
             'release' => $schema->string()->description('Only page views from this release.'),
             'page' => $schema->string()->description('Only this URL path, e.g. /products/blue-shoe.'),
         ];

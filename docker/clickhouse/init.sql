@@ -104,6 +104,7 @@ CREATE TABLE IF NOT EXISTS perf.lab_runs
     a11y_issues   String DEFAULT '',  -- JSON: failing accessibility checks [{id, title, count}]
     error         String,
     source        LowCardinality(String) DEFAULT 'local',  -- 'local' (lab worker) or 'psi' (PageSpeed Insights)
+    throttling    LowCardinality(String) DEFAULT 'simulate',  -- Lighthouse throttling: 'simulate' or 'devtools' (applied), PSI is always simulate
     run_id        String DEFAULT ''  -- links to lab_debug, empty when there's no timeline (PSI, older runs)
 )
 ENGINE = MergeTree
@@ -142,6 +143,7 @@ CREATE TABLE IF NOT EXISTS perf.lab_task_runs
     lcp_element   String DEFAULT '',
     opportunities String DEFAULT '',
     error         String DEFAULT '',
+    throttling    LowCardinality(String) DEFAULT 'simulate',
     run_id        String DEFAULT ''
 )
 ENGINE = MergeTree
