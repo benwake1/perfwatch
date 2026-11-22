@@ -55,17 +55,22 @@ class Uptime
     public static function check(Collection $sites): array
     {
         $times = [];
-        $responses = Http::pool(fn (Pool $pool) => $sites->map(fn (Site $site) => $pool->as((string) $site->id)
-            ->timeout(self::TIMEOUT)->connectTimeout(10)
-            ->withUserAgent('PerfWatch-Uptime/1.0 (+'.rtrim((string) config('app.url'), '/').')')
-            ->withOptions([
-                'allow_redirects' => ['max' => 5],
-                // Every hop of a redirect counts towards the time.
-                'on_stats' => function (TransferStats $s) use (&$times, $site) {
-                    $times[$site->id] = ($times[$site->id] ?? 0) + (float) $s->getTransferTime();
-                },
-            ])
-            ->get(self::url($site)))->all());
+        // Plain closures, not fn: an arrow function copies $times, so the timings would land in a throwaway copy.
+        $responses = Http::pool(function (Pool $pool) use ($sites, &$times) {
+            return $sites->map(function (Site $site) use ($pool, &$times) {
+                return $pool->as((string) $site->id)
+                    ->timeout(self::TIMEOUT)->connectTimeout(10)
+                    ->withUserAgent('PerfWatch-Uptime/1.0 (+'.rtrim((string) config('app.url'), '/').')')
+                    ->withOptions([
+                        'allow_redirects' => ['max' => 5],
+                        // Every hop of a redirect counts towards the time.
+                        'on_stats' => function (TransferStats $s) use (&$times, $site) {
+                            $times[$site->id] = ($times[$site->id] ?? 0) + (float) $s->getTransferTime();
+                        },
+                    ])
+                    ->get(self::url($site));
+            })->all();
+        });
 
         $out = [];
         foreach ($sites as $site) {

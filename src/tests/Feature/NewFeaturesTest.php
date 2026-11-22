@@ -106,6 +106,18 @@ class NewFeaturesTest extends TestCase
         $this->assertTrue($due->fresh()->uptime_checked_at->gt(now()->subMinute()));
     }
 
+    public function test_uptime_checks_record_the_response_time(): void
+    {
+        Http::fake(['*' => Http::response('ok', 200)]);
+        $a = $this->shop();
+        $b = Site::create(['name' => 'Other', 'origin' => 'https://other.example']);
+
+        $r = Uptime::check(collect([$a, $b]));
+
+        $this->assertIsInt($r[$a->id]['ms']);
+        $this->assertIsInt($r[$b->id]['ms']);
+    }
+
     public function test_the_uptime_path_stays_on_the_site(): void
     {
         $this->actingAs($this->admin());
