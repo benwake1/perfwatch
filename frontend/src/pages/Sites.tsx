@@ -7,24 +7,31 @@ import { RatingPill } from "@/components/rating";
 import { CardItem, CardList, LabelledPill, LinkRow, Views } from "@/components/tables";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CORE, LABELS, rating, value, type Thresholds } from "@/lib/fmt";
+import { CORE, LABELS, num, rating, value, type Thresholds } from "@/lib/fmt";
 import type { Row } from "@/lib/types";
 
 type Props = {
-  sites: { id: number; name: string; origin: string; href: string; summary: Row | null; notices: number }[];
+  sites: { id: number; name: string; origin: string; href: string; installHref: string; summary: Row | null; notices: number }[];
   error: string | null;
   createUrl: string | null;
   thresholds: Thresholds;
 };
 
-const VERDICT = { good: "Passing", poor: "Failing", none: "No data yet" } as const;
+/** "Passing", "Failing on INP", "Failing on LCP and CLS": the verdict says which metric to look at. */
+function verdict(s: Row, thresholds: Thresholds) {
+  const ratings = CORE.map((m) => rating(thresholds, m, s[m]));
+  if (ratings.includes("none")) return { ratings, rating: "none" as const, text: num(s.views) ? "Not enough data" : "Waiting for data" };
+  const failing = CORE.filter((_, i) => ratings[i] !== "good").map((m) => LABELS[m]);
+  if (!failing.length) return { ratings, rating: "good" as const, text: "Passing" };
+  return { ratings, rating: "poor" as const, text: `Failing on ${failing.length > 1 ? `${failing.slice(0, -1).join(", ")} and ${failing.at(-1)}` : failing[0]}` };
+}
 
 export default function Sites({ sites, error, createUrl, thresholds }: Props) {
   return (
     <PlainShell
       section="sites"
       title="Sites"
-      intro="Mobile p75 over the last 7 days from real users."
+      intro="How each site felt to real visitors over the last 7 days. A site passes when loading, responsiveness and visual stability are all good."
       actions={
         createUrl && (
           <Button asChild>
@@ -56,23 +63,24 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
           <CardList className="sm:hidden">
             {sites.map((site) => {
               const s = site.summary ?? {};
-              const ratings = CORE.map((m) => rating(thresholds, m, s[m]));
-              const verdict = ratings.includes("none") ? "none" : ratings.every((r) => r === "good") ? "good" : "poor";
+              const v = verdict(s, thresholds);
+              const waiting = !num(s.views);
               return (
                 <CardItem
                   key={site.id}
-                  href={site.href}
+                  href={waiting ? site.installHref : site.href}
                   title={site.name}
-                  aside={<RatingPill rating={verdict}>{VERDICT[verdict]}</RatingPill>}
+                  aside={<RatingPill rating={v.rating}>{v.text}</RatingPill>}
                   meta={
                     <>
                       <span className="font-mono">{site.origin.replace(/^https?:\/\//, "")}</span> · <Views row={s} /> views
                     </>
                   }
                 >
-                  {verdict !== "none" &&
+                  {waiting && <span className="text-xs font-medium text-primary">Finish setup →</span>}
+                  {v.rating !== "none" &&
                     CORE.map((m, i) => (
-                      <LabelledPill key={m} label={LABELS[m]} rating={ratings[i]}>
+                      <LabelledPill key={m} label={LABELS[m]} rating={v.ratings[i]}>
                         {value(m, s[m])}
                       </LabelledPill>
                     ))}
@@ -106,10 +114,10 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
               <TableBody>
                 {sites.map((site) => {
                   const s = site.summary ?? {};
-                  const ratings = CORE.map((m) => rating(thresholds, m, s[m]));
-                  const verdict = ratings.includes("none") ? "none" : ratings.every((r) => r === "good") ? "good" : "poor";
+                  const v = verdict(s, thresholds);
+                  const waiting = !num(s.views);
                   return (
-                    <LinkRow key={site.id} href={site.href}>
+                    <LinkRow key={site.id} href={waiting ? site.installHref : site.href}>
                       <TableCell>
                         <AppLink href={site.href} className="font-medium hover:underline">
                           {site.name}
@@ -123,9 +131,12 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
                         )}
                       </TableCell>
                       <TableCell>
-                        <RatingPill rating={verdict}>
-                          {VERDICT[verdict]}
-                        </RatingPill>
+                        <RatingPill rating={v.rating}>{v.text}</RatingPill>
+                        {waiting && (
+                          <AppLink href={site.installHref} className="ml-2 text-xs font-medium text-primary hover:underline">
+                            Finish setup →
+                          </AppLink>
+                        )}
                       </TableCell>
                       <TableCell className="hidden text-right tabular-nums sm:table-cell">
                         <Views row={s} />

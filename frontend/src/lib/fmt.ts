@@ -11,6 +11,14 @@ export const NAMES: Record<Metric, string> = {
 };
 /** What each metric means in plain words, for navigation and card headings. */
 export const PLAIN: Record<Metric, string> = { lcp: "Loading", inp: "Responsiveness", cls: "Visual stability", fcp: "First paint", ttfb: "Server response" };
+/** The fixes that most often move each metric, for the top of its page. */
+export const FIXES: Record<Metric, string> = {
+  lcp: "a smaller hero image that is preloaded and not lazy-loaded, a faster server response, and fewer render-blocking scripts and fonts.",
+  inp: "breaking up long JavaScript tasks, deferring or removing heavy third-party scripts, and doing less work in click and input handlers.",
+  cls: "setting width and height on images and embeds, reserving space for banners, ads and late content, and fallback fonts sized to match.",
+  fcp: "a faster server response, inlining the CSS needed for the first screen, and deferring scripts and fonts that block the first paint.",
+  ttfb: "full-page caching or a CDN, fewer redirects, and faster back-end work on pages that can't be cached.",
+};
 export const CORE: Metric[] = ["lcp", "inp", "cls"];
 export const ALL: Metric[] = ["lcp", "inp", "cls", "fcp", "ttfb"];
 

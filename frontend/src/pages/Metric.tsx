@@ -8,7 +8,8 @@ import { LowSample, RatingBar, RatingPill, SHAPE, TEXT } from "@/components/rati
 import { LinkRow, RowLink, ScriptsTable, SplitTable, trimUrl } from "@/components/tables";
 import { AppLink } from "@/components/app-link";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { LABELS, NAMES, delta, int, isLow, maybe, num, rating, shortLabel, split, value, type Thresholds } from "@/lib/fmt";
+import { FIXES, LABELS, NAMES, delta, int, isLow, maybe, num, rating, shortLabel, split, value, type Thresholds } from "@/lib/fmt";
+import { Lightbulb } from "lucide-react";
 import { metricPath, withFilters } from "@/lib/filters";
 import type { Metric as M, Row, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -53,6 +54,13 @@ export default function MetricPage(props: Props) {
       }
     >
       <Headline metric={metric} summary={summary} previous={previous} thresholds={thresholds} />
+
+      <p className="flex items-start gap-2 rounded-xl border border-dashed px-4 py-3 text-sm leading-relaxed text-muted-foreground">
+        <Lightbulb className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+        <span>
+          <strong className="font-medium text-foreground">Usually fixed by</strong> {FIXES[metric]} The sections below show where it's slow on your site.
+        </span>
+      </p>
 
       <div className="grid gap-5 xl:grid-cols-5">
         <Section

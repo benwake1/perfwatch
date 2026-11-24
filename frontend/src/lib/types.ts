@@ -55,6 +55,8 @@ export type ShellProps = {
   thresholds: Record<string, [number, number]>;
   /** Set when the site usually sends page views and has gone quiet. */
   silence?: Silence | null;
+  /** False until the site has ever received a page view. */
+  hasData?: boolean;
   /** Open "have a look" notices for this site (0 on share links). */
   noticeCount?: number;
 };

@@ -113,9 +113,12 @@ export function Tag({ children, className }: { children: ReactNode; className?: 
   return <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[0.7rem] font-medium whitespace-nowrap text-muted-foreground", className)}>{children}</span>;
 }
 
-/** A snippet with a copy button. */
-export function CopyBlock({ text, className }: { text: string; className?: string }) {
+/** A snippet with a copy button. With `masked`, a secret shows as dots (Show reveals it) but copies in full. */
+export function CopyBlock({ text, className, masked }: { text: string; className?: string; masked?: { secret: string } }) {
   const [state, setState] = useState<"idle" | "done" | "manual">("idle");
+  const [revealed, setRevealed] = useState(false);
+  const hide = masked && !revealed && state !== "manual";
+  const shown = hide ? text.replace(masked.secret, "•".repeat(12)) : text;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -127,7 +130,12 @@ export function CopyBlock({ text, className }: { text: string; className?: strin
   };
   return (
     <div className={cn("flex min-w-0 items-start gap-2 rounded-lg border bg-muted/50 p-2 pl-3", className)}>
-      <pre className="min-w-0 flex-1 overflow-x-auto py-1 font-mono text-xs leading-relaxed whitespace-pre select-all">{text}</pre>
+      <pre className="min-w-0 flex-1 overflow-x-auto py-1 font-mono text-xs leading-relaxed whitespace-pre select-all">{shown}</pre>
+      {masked && (
+        <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 text-xs" onClick={() => setRevealed((r) => !r)}>
+          {revealed ? "Hide" : "Show"}
+        </Button>
+      )}
       <Button type="button" variant="outline" size="sm" className="h-7 shrink-0 bg-background text-xs" onClick={copy}>
         {state === "done" ? <Check /> : <Copy />}
         {state === "done" ? "Copied" : state === "manual" ? "Select & copy" : "Copy"}

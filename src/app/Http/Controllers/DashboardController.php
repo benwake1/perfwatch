@@ -51,7 +51,7 @@ class DashboardController extends Controller
 
         return Inertia::render('Sites', [
             'sites' => $sites->map(fn ($s) => ['id' => $s->id, 'name' => $s->name, 'origin' => $s->origin,
-                'href' => route('site', $s, false), 'summary' => $summaries[$s->id] ?? null, 'notices' => $notices[$s->id] ?? 0])->values(),
+                'href' => route('site', $s, false), 'installHref' => route('site.install', $s, false), 'summary' => $summaries[$s->id] ?? null, 'notices' => $notices[$s->id] ?? 0])->values(),
             'error' => $error,
             'createUrl' => auth()->user()->isAdmin() ? route('site.create', [], false) : null,
             'thresholds' => config('perf.thresholds'),
@@ -61,6 +61,20 @@ class DashboardController extends Controller
     public function overview(Request $request, Site $site)
     {
         [$f, $m, $common] = $this->setup($request, $site, 'overview');
+
+        // A site that has never had a page view gets the setup screen, not a dashboard of dashes.
+        if (! $common['hasData']) {
+            $base = rtrim(config('app.url'), '/');
+
+            return Inertia::render('Overview', $this->shell($f, $common) + ['setup' => [
+                'status' => $m->installStatus(),
+                'statusUrl' => route('site.install.status', $site, false),
+                'snippet' => $site->snippet($base),
+                'src' => $base.'/rum.js?key='.$site->public_key,
+                'host' => $site->host(),
+            ]]);
+        }
+
         $data = SiteData::overview($site, $f, $m, notices: auth()->check());
 
         return Inertia::render('Overview', $this->shell($f, $common) + [

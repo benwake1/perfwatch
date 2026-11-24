@@ -27,6 +27,7 @@ trait SiteShell
         return [$f, $m, [
             'site' => $site,
             'section' => $section,
+            'hasData' => $m->hasEverData(),
             'options' => $options ? $m->filterOptions() : [],
             'deploys' => $deploys,
         ]];
@@ -69,6 +70,8 @@ trait SiteShell
             'filters' => $f->props($common['options']),
             'deploys' => $common['deploys']->map(fn ($d) => $d->marker($f))->values(),
             'thresholds' => config('perf.thresholds'),
+            // False until the first page view ever arrives: Overview shows setup and the sidebar stays short.
+            'hasData' => $common['hasData'] ?? true,
             // A site that usually sends page views and has gone quiet, for signed-in users.
             'silence' => auth()->check() ? Ingest::siteSilence($site) : null,
             // Open "have a look" notices, for the sidebar badge. Not shown on share links.

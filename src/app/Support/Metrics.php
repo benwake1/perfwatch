@@ -686,6 +686,21 @@ class Metrics
 
     // ----- Install status -------------------------------------------------
 
+    /** Whether the site has ever sent a page view. Once true it stays true, so it's cached for good. */
+    public function hasEverData(): bool
+    {
+        $key = "site.{$this->site->id}.has_data";
+        if (\Illuminate\Support\Facades\Cache::get($key)) {
+            return true;
+        }
+        $has = (bool) $this->ch->select('SELECT count() AS n FROM (SELECT 1 FROM pageviews WHERE site_id = {site:UInt32} LIMIT 1)', $this->p)[0]['n'];
+        if ($has) {
+            \Illuminate\Support\Facades\Cache::forever($key, true);
+        }
+
+        return $has;
+    }
+
     public function installStatus(): array
     {
         return $this->ch->select("

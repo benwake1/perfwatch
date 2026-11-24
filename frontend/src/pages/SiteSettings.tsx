@@ -322,7 +322,7 @@ function SettingsForm({
           <Field
             label="Site address"
             htmlFor="s-origin"
-            hint="Beacons from other domains are ignored. Subdomains of this address count."
+            hint="Page views from other domains are ignored. Subdomains of this address count."
             error={form.errors.origin}
           >
             <Input
@@ -335,6 +335,9 @@ function SettingsForm({
             />
           </Field>
         </div>
+        </FormGroup>
+        <MoreOptions open={exists}>
+        <FormGroup title="What's collected" description="Privacy and what the snippet records. Changes here apply from now on.">
         <Field
           label="Collect from this share of page views"
           htmlFor="s-sample"
@@ -358,9 +361,6 @@ function SettingsForm({
             <span className="text-sm text-muted-foreground">%</span>
           </div>
         </Field>
-        </FormGroup>
-        <MoreOptions open={exists}>
-        <FormGroup title="What's collected" description="Privacy and what the snippet records. Changes here apply from now on.">
         <Field
           label="Query parameters to keep"
           htmlFor="s-params"

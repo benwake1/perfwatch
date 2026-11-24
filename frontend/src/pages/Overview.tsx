@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
-import { ArrowDownRight, ArrowUpRight, CircleCheck, CircleHelp, CircleX, Minus } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Check, CircleCheck, CircleHelp, CircleX, Minus, X } from "lucide-react";
 import { AppShell } from "@/layouts/AppShell";
 import { AppLink, visit } from "@/components/app-link";
 import { GoodShareChart } from "@/components/good-share-chart";
 import { LowSample, RatingBar, RatingPill, SHAPE, TEXT, WORD } from "@/components/rating";
 import { InfoTip } from "@/components/kit";
 import { CountryMap } from "@/components/country-map";
+import { InstallStatus, SnippetSteps, isReceiving, useInstallStatus, type Status } from "@/components/install-setup";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -20,7 +21,11 @@ import { cn } from "@/lib/utils";
 type Target = { type: string; metric: Metric; value: number; p75: number | null; n: number; met: boolean | null; over: number | null };
 type Insight = { level: "good" | "ni" | "poor"; title: string; detail: string; metric: Metric | null; filter: Record<string, string>; page: string | null };
 
+type Setup = { status: Status; statusUrl: string; snippet: string; src: string; host: string };
+
 type Props = ShellProps & {
+  /** Only for a site that has never had a page view: the setup screen replaces the dashboard. */
+  setup?: Setup;
   summary: Row;
   previous: Row;
   targets: Target[];
@@ -36,6 +41,10 @@ type Props = ShellProps & {
 const PREV_KEY = "pw.showprev";
 
 export default function Overview(props: Props) {
+  return props.setup ? <SetupScreen shell={props} setup={props.setup} /> : <Dashboard {...props} />;
+}
+
+function Dashboard(props: Props) {
   const { summary, previous, targets, trend, previousTrend, heatmap, pageTypes, countries, insights, notices, routes, filters, thresholds } = props;
   const { auth } = usePage<SharedProps>().props;
   const path = routes.overview;
@@ -94,6 +103,8 @@ export default function Overview(props: Props) {
         </>
       }
     >
+      <HowToRead />
+
       {/* 1. The answer: pass or fail, and the five numbers behind it. */}
       <section aria-labelledby="cwv-verdict" className="grid gap-3">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -120,7 +131,8 @@ export default function Overview(props: Props) {
             {lowVerdict && " There are too few page views to rely on this yet, so it could easily change."}
           </InfoTip>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {/* Three core cards to a row, then the two supporting ones: no card left on its own at any width. */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-6 xl:grid-cols-5">
           {ALL.map((m) => (
             <MetricCard key={m} m={m} summary={summary} previous={previous} rating={r(m, summary[m])} href={metricHref(m)} core={CORE.includes(m)} />
           ))}
@@ -347,7 +359,13 @@ function MetricCard({ m, summary, previous, rating: rt, href, core }: { m: Metri
   const low = isLow(s.n);
   const changed = chg !== null && Math.abs(chg) >= 1 && s.n > 0;
   return (
-    <AppLink href={href} className="group rounded-xl focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none">
+    <AppLink
+      href={href}
+      className={cn(
+        "group rounded-xl focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none xl:col-span-1",
+        core ? "sm:col-span-2" : "sm:col-span-3",
+      )}
+    >
       <Card className="relative h-full gap-3 overflow-hidden py-4 transition-all group-hover:-translate-y-px group-hover:border-foreground/20 group-hover:shadow-md">
         {/* Core metrics carry a rating-coloured edge: they decide the pass. */}
         {core && s.n > 0 && <span aria-hidden className={cn("absolute inset-x-0 top-0 h-0.5", BAR[rt])} />}
@@ -524,4 +542,128 @@ function StateIcon({ state, className }: { state: Rating; className?: string }) 
 
 function listJoin(items: string[]): string {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+/** A new site's Overview: three steps, live status, and the dashboard swaps in by itself when the first page view lands. */
+function SetupScreen({ shell, setup }: { shell: ShellProps; setup: Setup }) {
+  const status = useInstallStatus(setup.status, setup.statusUrl);
+  const receiving = isReceiving(status);
+  const { routes, site } = shell;
+
+  // The first page view has arrived: reload so the server sends the dashboard instead.
+  useEffect(() => {
+    if (!receiving) return;
+    const id = setTimeout(() => router.reload(), 1500);
+    return () => clearTimeout(id);
+  }, [receiving]);
+
+  const steps = [
+    { title: "Paste the snippet", detail: "One line in the <head> of every page." },
+    { title: `Open a page on ${setup.host}`, detail: "Any page, in any browser. Your own visit counts." },
+    { title: "Watch it arrive", detail: "This page turns into your dashboard by itself." },
+  ];
+
+  return (
+    <AppShell shell={shell} title="Overview" intro={`Let's get ${site.name} measuring. It takes about two minutes.`}>
+      <ol className="grid gap-3 sm:grid-cols-3">
+        {steps.map((s, i) => {
+          const done = receiving;
+          return (
+            <li key={s.title} className="flex gap-3 rounded-xl border bg-card p-4">
+              <span
+                className={cn(
+                  "flex size-7 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
+                  done ? "bg-good text-background" : i === 0 ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+                )}
+              >
+                {done ? <Check className="size-4" /> : i + 1}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">{s.title}</span>
+                <span className="block text-sm text-muted-foreground">{s.detail}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+
+      <InstallStatus status={status} host={setup.host} />
+      {receiving && <p className="-mt-2 text-sm text-muted-foreground">Loading your dashboard…</p>}
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <Card className="min-w-0">
+          <CardHeader>
+            <CardTitle>Your snippet</CardTitle>
+            <CardDescription>Paste it as high in the &lt;head&gt; as you can. Pick your platform for exact steps.</CardDescription>
+          </CardHeader>
+          <CardContent className="grid min-w-0 gap-4">
+            <SnippetSteps snippet={setup.snippet} src={setup.src} />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle>While you wait</CardTitle>
+          </CardHeader>
+          <CardContent className="grid gap-1 text-sm">
+            {[
+              { href: routes.lab, title: "Run a lab test", detail: "Test your home page in a lab browser. No snippet needed." },
+              { href: routes.help, title: "What the numbers mean", detail: "LCP, INP and CLS in plain English." },
+              { href: routes.install, title: "More install options", detail: "Page types, releases, custom timings." },
+            ].map((l) => (
+              <AppLink key={l.href} href={l.href} className="-mx-2 rounded-md px-2 py-2 hover:bg-muted">
+                <span className="block font-medium">{l.title} →</span>
+                <span className="block text-muted-foreground">{l.detail}</span>
+              </AppLink>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+    </AppShell>
+  );
+}
+
+const HOWTO_KEY = "pw.howto.dismissed";
+
+/** A first-visit guide to reading the page. Dismissed once, per browser. */
+function HowToRead() {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(HOWTO_KEY) !== "1";
+    } catch {
+      return false;
+    }
+  });
+  if (!open) return null;
+  const close = () => {
+    setOpen(false);
+    try {
+      localStorage.setItem(HOWTO_KEY, "1");
+    } catch {
+      /* private mode: it shows again next time */
+    }
+  };
+  return (
+    <section aria-label="How to read this page" className="relative rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 pr-12">
+      <h2 className="text-sm font-semibold">How to read this page</h2>
+      <ul className="mt-1.5 grid gap-1 text-sm text-muted-foreground md:grid-cols-3 md:gap-4">
+        <li>
+          <strong className="font-medium text-foreground">Three numbers decide pass or fail:</strong> loading (LCP), responsiveness (INP) and visual
+          stability (CLS). The other two help explain them.
+        </li>
+        <li>
+          <strong className="font-medium text-foreground">Each number is the 75th percentile:</strong> three in four visits were this fast or faster.
+          That's how Google judges a site.
+        </li>
+        <li>
+          <strong className="font-medium text-foreground">
+            <span className="text-good">●</span> good, <span className="text-ni">■</span> needs work, <span className="text-poor">▲</span> poor.
+          </strong>{" "}
+          Click any card to see where it's slow and why.
+        </li>
+      </ul>
+      <Button variant="ghost" size="icon" className="absolute top-2 right-2 size-8 text-muted-foreground" onClick={close} aria-label="Dismiss: I know how to read this">
+        <X />
+      </Button>
+    </section>
+  );
 }

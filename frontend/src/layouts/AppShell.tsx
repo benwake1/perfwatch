@@ -144,6 +144,9 @@ export function AppShell({
   if (!shared && auth?.admin) setup.push({ key: "settings", label: "Site settings", href: routes.settings, icon: Settings });
   setup.push({ key: "help", label: "Help & glossary", href: routes.help, icon: CircleHelp });
   groups.push({ id: "setup", label: shared ? "Help" : "Reports & setup", items: setup, collapsed: true });
+  // Before the first page view, the real-visitor pages would all be empty: keep the sidebar to what works today.
+  const waiting = shell.hasData === false;
+  const shown = waiting ? groups.filter((g) => g.id !== "vitals" && g.id !== "explore").map((g) => ({ ...g, collapsed: false })) : groups;
 
   return (
     <SidebarProvider>
@@ -153,9 +156,14 @@ export function AppShell({
           <SiteSwitcher site={site} sites={sites} shared={shared} />
         </SidebarHeader>
         <SidebarContent>
-          {groups.map((g) => (
+          {shown.map((g) => (
             <NavSection key={g.id} group={g} section={section} />
           ))}
+          {waiting && (
+            <p className="px-4 py-2 text-xs leading-relaxed text-muted-foreground group-data-[collapsible=icon]:hidden">
+              Pages, metrics and the rest appear once the first page view arrives.
+            </p>
+          )}
         </SidebarContent>
         <SidebarFooter>
           <HealthLink />
@@ -201,7 +209,7 @@ export function AppShell({
           {ingest?.ok !== false && <SilenceWarning silence={shell.silence} installUrl={routes.install} />}
         </PageBody>
         <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-5 px-4 pb-10 md:px-6">
-          {!NO_FILTERS.includes(section) && <FilterBar filters={filters} path={path} />}
+          {!NO_FILTERS.includes(section) && !waiting && <FilterBar filters={filters} path={path} />}
           {children}
         </div>
       </SidebarInset>

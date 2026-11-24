@@ -127,14 +127,14 @@ export function CountryMap({
             your CDN (Cloudflare's country header); visitors' IP addresses are never stored.
           </InfoTip>
         </CardTitle>
-        <CardAction className="hidden sm:block">{tabs}</CardAction>
+        {rows.length > 0 && <CardAction className="hidden sm:block">{tabs}</CardAction>}
       </CardHeader>
       <CardContent>
         {rows.length > 0 && <div className="mb-3 sm:hidden">{tabs}</div>}
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No country data yet. Countries come from Cloudflare's <code className="rounded bg-muted px-1 text-xs">CF-IPCountry</code> header (or{" "}
-            <code className="rounded bg-muted px-1 text-xs">X-Country</code> from another proxy) on the beacon requests.
+            No country data yet. Countries appear when your site runs behind Cloudflare, which tells PerfWatch the visitor's country. Visitors' IP
+            addresses are never stored.
           </p>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">
