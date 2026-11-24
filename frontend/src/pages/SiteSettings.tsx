@@ -17,6 +17,7 @@ import {
   JumpNav,
 } from "@/components/kit";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -288,7 +289,7 @@ function SettingsForm({
   return (
     <Section id="collection" title={exists ? "Collection & lab tests" : "Site details"}>
       <form
-        className="grid max-w-2xl gap-5"
+        className="grid gap-8"
         onSubmit={(e) => {
           e.preventDefault();
           const opts = {
@@ -306,6 +307,7 @@ function SettingsForm({
               : []
           }
         />
+        <FormGroup title="The site">
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="Name" htmlFor="s-name" error={form.errors.name}>
             <Input
@@ -356,6 +358,9 @@ function SettingsForm({
             <span className="text-sm text-muted-foreground">%</span>
           </div>
         </Field>
+        </FormGroup>
+        <MoreOptions open={exists}>
+        <FormGroup title="What's collected" description="Privacy and what the snippet records. Changes here apply from now on.">
         <Field
           label="Query parameters to keep"
           htmlFor="s-params"
@@ -465,6 +470,8 @@ function SettingsForm({
         >
           Track single-page-app navigations
         </CheckField>
+        </FormGroup>
+        <FormGroup title="Lab tests" description="Scheduled Lighthouse runs in a test browser.">
         <Field
           label="Pages to lab-test"
           htmlFor="s-lab"
@@ -548,6 +555,8 @@ function SettingsForm({
             ))}
           </NativeSelect>
         </Field>
+        </FormGroup>
+        <FormGroup title="Google data and competitors" description="CrUX field data from Chrome users, PageSpeed Insights, and how you compare.">
         <Field
           label="Competitors to benchmark in CrUX"
           htmlFor="s-comp"
@@ -640,6 +649,8 @@ function SettingsForm({
             </CheckField>
           </div>
         )}
+        </FormGroup>
+        <FormGroup title="Uptime">
         <CheckField
           id="s-uptime"
           checked={form.data.uptime_enabled}
@@ -691,10 +702,18 @@ function SettingsForm({
             </Field>
           </div>
         )}
-        <div>
+        </FormGroup>
+        </MoreOptions>
+        <div
+          className={cn(
+            "flex flex-wrap items-center gap-3",
+            exists && form.isDirty && "sticky bottom-0 z-[4] -mx-4 border-t bg-card/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6",
+          )}
+        >
           <Button type="submit" disabled={form.processing}>
             {exists ? "Save settings" : "Add site and get snippet"}
           </Button>
+          {exists && form.isDirty && <span className="text-sm text-muted-foreground">You have unsaved changes.</span>}
         </div>
       </form>
     </Section>
@@ -1430,5 +1449,31 @@ function Sharing({ shares, shareUrl, urls }: Edit) {
         </Hint>
       </div>
     </Section>
+  );
+}
+
+/** A titled part of a long form: heading on the left on wide screens, fields on the right. */
+function FormGroup({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="grid gap-x-10 gap-y-4 border-t pt-6 first:border-t-0 first:pt-0 lg:grid-cols-[14rem_minmax(0,42rem)]">
+      <div>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {description && <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{description}</p>}
+      </div>
+      <div className="grid min-w-0 gap-5">{children}</div>
+    </section>
+  );
+}
+
+/** Adding a site needs only a name and address; everything else can wait, folded away. */
+function MoreOptions({ open, children }: { open: boolean; children: ReactNode }) {
+  if (open) return <>{children}</>;
+  return (
+    <details className="group grid gap-8 border-t pt-6">
+      <summary className="cursor-pointer text-sm font-medium text-primary select-none hover:underline">
+        More options <span className="font-normal text-muted-foreground">(you can change these later in Site settings)</span>
+      </summary>
+      <div className="mt-6 grid gap-8">{children}</div>
+    </details>
   );
 }

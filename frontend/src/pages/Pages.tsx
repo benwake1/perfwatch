@@ -3,7 +3,7 @@ import { Download, Search, TriangleAlert } from "lucide-react";
 import { AppShell } from "@/layouts/AppShell";
 import { Code, Empty, Section } from "@/components/kit";
 import { RatingBar, RatingPill } from "@/components/rating";
-import { LinkRow, RowLink, Views } from "@/components/tables";
+import { CardItem, CardList, LabelledPill, LinkRow, RowLink, Views } from "@/components/tables";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -116,7 +116,43 @@ export default function Pages(
         {pages.length === 0 ? (
           <Empty>No page views in this range.</Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <CardList className="md:hidden">
+            {shown.map((p) => {
+              const href = withFilters(routes.overview, filters, { path: String(p.path) });
+              const warn = slower[String(p.path)];
+              return (
+                <CardItem
+                  key={String(p.path)}
+                  href={href}
+                  title={
+                    <span className="inline-flex items-start gap-1.5">
+                      {warn && <TriangleAlert className="mt-0.5 size-4 shrink-0 text-ni" aria-label="Got slower" />}
+                      <Code className="break-all">{String(p.path)}</Code>
+                    </span>
+                  }
+                  aside={<Change change={lcpChange(p, previous[String(p.path)])} />}
+                  meta={
+                    <>
+                      {p.template} · <Views row={p} /> views
+                    </>
+                  }
+                >
+                  {COLS.map((m) => (
+                    <LabelledPill key={m} label={LABELS[m]} rating={rating(thresholds, m, p[m])}>
+                      {value(m, p[m])}
+                    </LabelledPill>
+                  ))}
+                </CardItem>
+              );
+            })}
+            {shown.length === 0 && (
+              <li className="py-6 text-center text-sm text-muted-foreground">
+                {onlySlower && !q ? "None of the slower pages had views in this range." : `No pages match “${q}”.`}
+              </li>
+            )}
+          </CardList>
+          <div className="hidden overflow-x-auto md:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -221,6 +257,7 @@ export default function Pages(
               </TableBody>
             </Table>
           </div>
+          </>
         )}
       </Section>
     </AppShell>

@@ -4,7 +4,7 @@ import { AppLink } from "@/components/app-link";
 import { ErrorBox } from "@/components/flash";
 import { Empty, Section } from "@/components/kit";
 import { RatingPill } from "@/components/rating";
-import { LinkRow, Views } from "@/components/tables";
+import { CardItem, CardList, LabelledPill, LinkRow, Views } from "@/components/tables";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CORE, LABELS, rating, value, type Thresholds } from "@/lib/fmt";
@@ -52,7 +52,41 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
             )}
           </Empty>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <CardList className="sm:hidden">
+            {sites.map((site) => {
+              const s = site.summary ?? {};
+              const ratings = CORE.map((m) => rating(thresholds, m, s[m]));
+              const verdict = ratings.includes("none") ? "none" : ratings.every((r) => r === "good") ? "good" : "poor";
+              return (
+                <CardItem
+                  key={site.id}
+                  href={site.href}
+                  title={site.name}
+                  aside={<RatingPill rating={verdict}>{VERDICT[verdict]}</RatingPill>}
+                  meta={
+                    <>
+                      <span className="font-mono">{site.origin.replace(/^https?:\/\//, "")}</span> · <Views row={s} /> views
+                    </>
+                  }
+                >
+                  {verdict !== "none" &&
+                    CORE.map((m, i) => (
+                      <LabelledPill key={m} label={LABELS[m]} rating={ratings[i]}>
+                        {value(m, s[m])}
+                      </LabelledPill>
+                    ))}
+                  {site.notices > 0 && (
+                    <span className="inline-flex items-center gap-1 text-xs font-medium text-ni">
+                      <TriangleAlert className="size-3" aria-hidden />
+                      {site.notices} to look at
+                    </span>
+                  )}
+                </CardItem>
+              );
+            })}
+          </CardList>
+          <div className="hidden overflow-x-auto sm:block">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -109,6 +143,7 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
               </TableBody>
             </Table>
           </div>
+          </>
         )}
       </Section>
     </PlainShell>

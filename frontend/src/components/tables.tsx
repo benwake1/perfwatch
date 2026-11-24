@@ -5,7 +5,7 @@ import { Code, Tag } from "@/components/kit";
 import { RatingBar, RatingPill } from "@/components/rating";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { int, isLow, maybe, num, rating, split, value, valueName, views, type Thresholds } from "@/lib/fmt";
-import type { Row } from "@/lib/types";
+import type { Rating, Row } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const trimUrl = (u: unknown, max = 60) => {
@@ -185,5 +185,38 @@ export function ScriptsTable({ scripts, thresholds }: { scripts: Row[]; threshol
         </TableBody>
       </Table>
     </div>
+  );
+}
+
+/**
+ * Wide tables become a list of small cards on phones. Render one of these next to the table and
+ * hide each at the right width (e.g. the list with `md:hidden`, the table's wrapper with `hidden md:block`).
+ */
+export function CardList({ children, className }: { children: ReactNode; className?: string }) {
+  return <ul className={cn("grid gap-2", className)}>{children}</ul>;
+}
+
+export function CardItem({ href, title, aside, meta, children }: { href: string; title: ReactNode; aside?: ReactNode; meta?: ReactNode; children?: ReactNode }) {
+  return (
+    <li>
+      <AppLink href={href} className="block rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/40 active:bg-muted/60">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 font-medium break-words">{title}</div>
+          {aside && <div className="shrink-0">{aside}</div>}
+        </div>
+        {meta && <div className="mt-0.5 text-xs text-muted-foreground">{meta}</div>}
+        {children && <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5">{children}</div>}
+      </AppLink>
+    </li>
+  );
+}
+
+/** "LCP 2.5 s" with its rating, for card rows. */
+export function LabelledPill({ label, rating: r, children }: { label: string; rating: Rating; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs">
+      <span className="font-medium text-muted-foreground">{label}</span>
+      <RatingPill rating={r}>{children}</RatingPill>
+    </span>
   );
 }
