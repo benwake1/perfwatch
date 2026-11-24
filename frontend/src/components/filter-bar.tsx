@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, router } from "@inertiajs/react";
-import { Check, Link2, X } from "lucide-react";
+import { Check, Link2, ListFilter, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { filterQuery, withFilters } from "@/lib/filters";
@@ -21,6 +21,10 @@ const DIMENSIONS: [string, string][] = [
   ["cache", "Any cache state"],
 ];
 
+/** Always shown; the rest sit behind "More filters" until used. */
+const PRIMARY = ["device", "type"];
+const MORE_KEY = "pw.morefilters";
+
 /** The site's own dimensions (PerfWatch.dimension), which arrive as "dim.plan" keys in the options. */
 const customDimensions = (f: FilterProps): [string, string][] =>
   [...new Set([...Object.keys(f.options), ...Object.keys(f.active)])].filter((k) => k.startsWith("dim.")).map((k) => [k, `All ${k.slice(4)}`]);
@@ -32,6 +36,28 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
     router.get(path, filterQuery(f, changes), { preserveScroll: true, preserveState: false });
 
   const active = Object.entries(f.active);
+  const [more, setMore] = useState(() => {
+    try {
+      return localStorage.getItem(MORE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleMore = () => {
+    setMore(!more);
+    try {
+      localStorage.setItem(MORE_KEY, more ? "0" : "1");
+    } catch {
+      /* not remembered */
+    }
+  };
+
+  // Only dimensions with a choice to make; a filter in use always shows.
+  const usable = [...DIMENSIONS, ...customDimensions(f)].filter(([key]) => (f.options[key] ?? []).length >= 2 || f.active[key] !== undefined);
+  const secondary = usable.filter(([key]) => !PRIMARY.includes(key));
+  const hiddenActive = secondary.filter(([key]) => f.active[key] !== undefined).length;
+  const shown = usable.filter(([key]) => PRIMARY.includes(key) || more || f.active[key] !== undefined);
+
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -53,10 +79,9 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
           </SelectContent>
         </Select>
 
-        {[...DIMENSIONS, ...customDimensions(f)].map(([key, all]) => {
+        {shown.map(([key, all]) => {
           const values = f.options[key] ?? [];
           const current = f.active[key];
-          if (values.length < 2 && current === undefined) return null;
           const list = current !== undefined && !values.includes(current) ? [...values, current] : values;
           return (
             <Select key={key} value={current ?? ALL} onValueChange={(v) => go({ [key]: v === ALL ? null : v })}>
@@ -74,6 +99,13 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
             </Select>
           );
         })}
+
+        {secondary.length > hiddenActive && (
+          <Button variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={more} onClick={toggleMore}>
+            <ListFilter />
+            {more ? "Fewer filters" : `More filters`}
+          </Button>
+        )}
 
         <Button
           variant="ghost"

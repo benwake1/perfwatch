@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Head } from "@inertiajs/react";
-import { Activity } from "lucide-react";
+import { BrandMark } from "@/components/brand";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ThemeToggle } from "@/layouts/AppShell";
 
@@ -15,9 +15,7 @@ export function AuthLayout({ title, description, children }: { title: string; de
       <main className="flex flex-1 items-start justify-center px-4 pt-[8vh] pb-12">
         <div className="grid w-full max-w-sm gap-6">
           <div className="flex items-center justify-center gap-2 font-semibold">
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Activity className="size-4" />
-            </span>
+            <BrandMark />
             PerfWatch
           </div>
           <Card>

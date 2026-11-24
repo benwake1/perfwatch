@@ -10,7 +10,7 @@ import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle }
 import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { ALL, CORE, LABELS, NAMES, delta, int, isLow, num, rating, split, value, views } from "@/lib/fmt";
+import { ALL, CORE, LABELS, NAMES, PLAIN, delta, int, isLow, num, rating, split, value, views } from "@/lib/fmt";
 import { metricPath, withFilters } from "@/lib/filters";
 import type { Metric, Notice, Rating, Row, SharedProps, ShellProps } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -333,7 +333,7 @@ function MetricCard({ m, summary, previous, rating: rt, href }: { m: Metric; sum
       <Card className="h-full gap-3 py-4 transition-colors group-hover:border-foreground/20 group-hover:bg-muted/30">
         <CardHeader className="px-4">
           <CardDescription className="truncate">
-            <span className="font-semibold text-foreground">{LABELS[m]}</span> · {NAMES[m]}
+            <span className="font-semibold text-foreground">{LABELS[m]}</span> · <span title={NAMES[m]}>{PLAIN[m]}</span>
           </CardDescription>
           <CardTitle className="flex items-baseline gap-2 text-3xl font-semibold tabular-nums">
             {s.n ? value(m, summary[m]) : "–"}

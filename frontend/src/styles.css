@@ -29,6 +29,10 @@
   --sidebar-accent: oklch(0.967 0.001 286.375);
   --sidebar-border: oklch(0.92 0.004 286.32);
 
+  /* PerfWatch's own accent: the logo, the current page in the sidebar, links. Kept apart from the rating colours. */
+  --brand: oklch(0.55 0.19 262);
+  --brand-foreground: oklch(0.985 0 0);
+
   /* Ratings, never colour alone: each also has a shape (● ■ ▲). */
   --good: #0b8a4a; --ni: #b86e00; --poor: #c8312b;
   /* One colour per metric (checked for colour-blind separation), shared by every chart. */
@@ -60,6 +64,9 @@
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.274 0.006 286.033);
   --sidebar-border: oklch(1 0 0 / 10%);
+
+  --brand: oklch(0.7 0.15 262);
+  --brand-foreground: oklch(0.141 0.005 285.823);
 
   --good: #4cc584; --ni: #f0a43a; --poor: #f06b62;
   --s-lcp: #3987e5; --s-inp: #d95926; --s-cls: #199e70; --s-fcp: #c98500; --s-ttfb: #d55181; --sidebar-primary: hsl(224.3 76.3% 48%); --sidebar-primary-foreground: hsl(0 0% 100%); --sidebar-accent-foreground: hsl(240 4.8% 95.9%); --sidebar-ring: hsl(217.2 91.2% 59.8%);
@@ -94,6 +101,8 @@
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-accent: var(--sidebar-accent);
   --color-sidebar-border: var(--sidebar-border);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
   --color-good: var(--good);
   --color-ni: var(--ni);
   --color-poor: var(--poor);
@@ -111,6 +120,10 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   body { @apply bg-background text-foreground antialiased; font-feature-settings: "cv11", "ss01"; }
+  /* Jump links and #anchors land below the sticky header, not under it. */
+  [id] { scroll-margin-top: 6.5rem; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 }
 
 /* "Needs improvement" diagonal, "poor" cross-hatch: ratings read without colour too. */

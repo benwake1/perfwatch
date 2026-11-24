@@ -17,7 +17,7 @@ type Props = {
   thresholds: Thresholds;
 };
 
-const VERDICT = { good: "Passing", poor: "Failing", none: "Not enough data" } as const;
+const VERDICT = { good: "Passing", poor: "Failing", none: "No data yet" } as const;
 
 export default function Sites({ sites, error, createUrl, thresholds }: Props) {
   return (
@@ -57,13 +57,16 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Site</TableHead>
-                  <TableHead className="text-right">Page views</TableHead>
+                  <TableHead>
+                    <span className="sm:hidden">Vitals</span>
+                    <span className="hidden sm:inline">Core Web Vitals</span>
+                  </TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">Page views</TableHead>
                   {CORE.map((m) => (
-                    <TableHead key={m} className="text-right">
+                    <TableHead key={m} className="hidden text-right md:table-cell">
                       {LABELS[m]}
                     </TableHead>
                   ))}
-                  <TableHead>Core Web Vitals</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -77,7 +80,7 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
                         <AppLink href={site.href} className="font-medium hover:underline">
                           {site.name}
                         </AppLink>
-                        <div className="font-mono text-xs text-muted-foreground">{site.origin}</div>
+                        <div className="max-w-[14rem] truncate font-mono text-xs text-muted-foreground sm:max-w-none">{site.origin}</div>
                         {site.notices > 0 && (
                           <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-ni/10 px-2 py-0.5 text-xs font-medium text-ni ring-1 ring-ni/30">
                             <TriangleAlert className="size-3" aria-hidden />
@@ -85,21 +88,21 @@ export default function Sites({ sites, error, createUrl, thresholds }: Props) {
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        <Views row={s} />
-                      </TableCell>
-                      {CORE.map((m) => (
-                        <TableCell key={m} className="text-right">
-                          <RatingPill rating={rating(thresholds, m, s[m])}>
-                            {value(m, s[m])}
-                          </RatingPill>
-                        </TableCell>
-                      ))}
                       <TableCell>
                         <RatingPill rating={verdict}>
                           {VERDICT[verdict]}
                         </RatingPill>
                       </TableCell>
+                      <TableCell className="hidden text-right tabular-nums sm:table-cell">
+                        <Views row={s} />
+                      </TableCell>
+                      {CORE.map((m) => (
+                        <TableCell key={m} className="hidden text-right md:table-cell">
+                          <RatingPill rating={rating(thresholds, m, s[m])}>
+                            {value(m, s[m])}
+                          </RatingPill>
+                        </TableCell>
+                      ))}
                     </LinkRow>
                   );
                 })}

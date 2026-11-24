@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Head, usePage } from "@inertiajs/react";
-import { Activity, LayoutDashboard, Plus, ScrollText, Settings, UserRound, Users } from "lucide-react";
+import { LayoutDashboard, Plus, ScrollText, Settings, UserRound, Users } from "lucide-react";
 import { AppLink } from "@/components/app-link";
 import { Flash, IngestWarning } from "@/components/flash";
 import { HealthLink } from "@/components/health";
@@ -16,10 +16,9 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarRail,
-  SidebarTrigger,
 } from "@/components/ui/sidebar";
-import { Separator } from "@/components/ui/separator";
-import { ThemeToggle, UserMenu } from "@/layouts/AppShell";
+import { PageBody, TopBar, UserMenu } from "@/layouts/AppShell";
+import { BrandMark } from "@/components/brand";
 import type { SharedProps } from "@/lib/types";
 
 /** Shell for pages that belong to the whole app rather than one site: sites list, users, account, settings. */
@@ -63,10 +62,11 @@ export function PlainShell({
             <SidebarMenuItem>
               <SidebarMenuButton size="lg" asChild>
                 <AppLink href={nav?.sites ?? "/"}>
-                  <span className="flex size-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                    <Activity className="size-4" />
+                  <BrandMark />
+                  <span className="grid flex-1 text-left text-sm leading-tight">
+                    <span className="truncate font-semibold">PerfWatch</span>
+                    <span className="truncate text-xs text-muted-foreground">All sites</span>
                   </span>
-                  <span className="font-semibold">PerfWatch</span>
                 </AppLink>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -96,31 +96,12 @@ export function PlainShell({
       </Sidebar>
 
       <SidebarInset className="min-w-0">
-        <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 rounded-t-xl border-b bg-background/80 px-4 backdrop-blur">
-          <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-1 data-[orientation=vertical]:h-4" />
-          <span className="text-sm font-medium">{title}</span>
-          <div className="ml-auto">
-            <ThemeToggle />
-          </div>
-        </header>
-        <main className="flex flex-1 flex-col gap-5 p-4 md:p-6">
+        <TopBar title={title} />
+        <PageBody title={title} intro={intro} actions={actions} back={back}>
           <Flash status={flash?.status} />
           <IngestWarning ingest={ingest} />
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="max-w-3xl">
-              {back && (
-                <AppLink href={back.href} className="mb-1 inline-block text-sm text-muted-foreground hover:text-foreground">
-                  ← {back.label}
-                </AppLink>
-              )}
-              <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-              {intro && <p className="mt-1 text-sm text-muted-foreground">{intro}</p>}
-            </div>
-            {actions}
-          </div>
-          {children}
-        </main>
+        </PageBody>
+        <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-5 px-4 pb-10 md:px-6">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   );

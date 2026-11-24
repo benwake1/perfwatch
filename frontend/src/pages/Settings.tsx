@@ -3,7 +3,7 @@ import { CircleAlert, CircleCheck, CircleDashed, ExternalLink } from "lucide-rea
 import { PlainShell } from "@/layouts/PlainShell";
 import { AppLink } from "@/components/app-link";
 import { ErrorBox } from "@/components/flash";
-import { CheckField, Code, ConfirmAction, Field, Hint, NativeSelect, PostButton, Section } from "@/components/kit";
+import { CheckField, Code, ConfirmAction, Field, Hint, JumpNav, NativeSelect, PostButton, Section } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -51,32 +51,19 @@ export default function Settings(props: Props) {
     <PlainShell
       section="settings"
       title="Settings"
-      intro={
-        <>
-          Settings that apply to every site:{" "}
-          <a className="text-primary hover:underline" href="#crux">
-            the Google CrUX key
-          </a>
-          ,{" "}
-          <a className="text-primary hover:underline" href="#backups">
-            backups
-          </a>{" "}
-          ,{" "}
-          <a className="text-primary hover:underline" href="#email">
-            email
-          </a>{" "}
-          ,{" "}
-          <a className="text-primary hover:underline" href="#chat">
-            Slack or Teams alerts
-          </a>{" "}
-          and{" "}
-          <a className="text-primary hover:underline" href="#lab">
-            lab test throttling
-          </a>
-          .
-        </>
-      }
+      intro="Settings that apply to every site."
     >
+      <JumpNav
+        items={[
+          { id: "crux", label: "Google CrUX" },
+          { id: "backups", label: "Backups" },
+          { id: "email", label: "Email" },
+          { id: "chat", label: "Slack & Teams" },
+          { id: "lab", label: "Lab throttling" },
+          { id: "security", label: "Sign-in security" },
+          ...(props.sites.length > 0 ? [{ id: "site-keys", label: "Keys per site" }] : []),
+        ]}
+      />
       <ErrorBox errors={[errors.mail, errors.backup, errors.crux, errors.webhook, errors.throttling]} />
       <CruxKey {...props} />
       <Backups {...props} />
@@ -622,7 +609,7 @@ function SignInSecurity({ security, urls }: Props) {
 
 function SiteKeys({ sites, urls }: Props) {
   return (
-    <Section title="Which key each site uses">
+    <Section id="site-keys" title="Which key each site uses">
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>

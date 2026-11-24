@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { router } from "@inertiajs/react";
 import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -53,7 +53,7 @@ export function Section({
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
+  return <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-balance text-muted-foreground">{children}</p>;
 }
 
 export function Hint({ children, className }: { children: ReactNode; className?: string }) {
@@ -242,5 +242,51 @@ export function CheckField({
       </div>
       {hint && <p className="pl-6 text-xs leading-relaxed text-muted-foreground">{hint}</p>}
     </div>
+  );
+}
+
+/** "On this page" links for long pages: sticks under the top bar and marks the section in view. */
+export function JumpNav({ items }: { items: { id: string; label: string }[] }) {
+  const [current, setCurrent] = useState(items[0]?.id);
+  const ids = items.map((i) => i.id).join(",");
+  useEffect(() => {
+    const els = ids
+      .split(",")
+      .map((id) => document.getElementById(id))
+      .filter((el): el is HTMLElement => !!el);
+    if (!els.length || typeof IntersectionObserver === "undefined") return;
+    const visible = new Map<string, boolean>();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) visible.set(e.target.id, e.isIntersecting);
+        const first = els.find((el) => visible.get(el.id));
+        if (first) setCurrent(first.id);
+      },
+      { rootMargin: "-72px 0px -55% 0px" },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, [ids]);
+
+  return (
+    <nav aria-label="On this page" className="sticky top-14 z-[5] -mx-4 border-b bg-background/85 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/70 md:-mx-6 md:px-6">
+      <ul className="flex gap-1 overflow-x-auto [scrollbar-width:none]">
+        {items.map((i) => (
+          <li key={i.id} className="shrink-0">
+            <a
+              href={`#${i.id}`}
+              onClick={() => setCurrent(i.id)}
+              aria-current={current === i.id ? "location" : undefined}
+              className={cn(
+                "block rounded-full px-3 py-1 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                current === i.id && "bg-secondary text-foreground",
+              )}
+            >
+              {i.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

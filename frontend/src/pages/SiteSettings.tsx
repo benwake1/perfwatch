@@ -14,6 +14,7 @@ import {
   NativeSelect,
   PostButton,
   Section,
+  JumpNav,
 } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -169,7 +170,22 @@ export default function SiteSettings(props: Create | Edit) {
       title="Site settings"
       intro={`Collection, lab tests, page templates, targets and sharing for ${p.site.name}.`}
     >
+      <JumpNav
+        items={[
+          { id: "install", label: "Install" },
+          { id: "collection", label: "Collection & tests" },
+          { id: "status-page", label: "Status page" },
+          { id: "templates", label: "Templates" },
+          { id: "targets", label: "Targets" },
+          { id: "budgets", label: "Lab budgets" },
+          { id: "sharing", label: "Sharing" },
+          { id: "report-email", label: "Monthly email" },
+          { id: "site-webhook", label: "Alerts" },
+          { id: "remove", label: "Remove" },
+        ]}
+      />
       <Section
+        id="install"
         title="Install"
         description={
           <>
@@ -213,6 +229,7 @@ export default function SiteSettings(props: Create | Edit) {
       <ReportEmails {...p} />
       <AlertWebhookSection {...p} />
       <Section
+        id="remove"
         title="Remove site"
         description="Stops collecting and removes the site from the dashboard. The snippet on the site will be ignored."
       >
@@ -269,7 +286,7 @@ function SettingsForm({
     );
 
   return (
-    <Section title={exists ? "Settings" : "Site details"}>
+    <Section id="collection" title={exists ? "Collection & lab tests" : "Site details"}>
       <form
         className="grid max-w-2xl gap-5"
         onSubmit={(e) => {
@@ -688,6 +705,7 @@ function Templates({ templates, urls }: Edit) {
   const form = useForm({ name: "", pattern: "", owner: "" });
   return (
     <Section
+      id="templates"
       title="Page templates"
       description="Group URLs into templates (product page, category, checkout) so results show per template and owning team. The first match wins; anything unmatched is “Other”."
     >

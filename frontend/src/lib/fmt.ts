@@ -9,6 +9,8 @@ export const NAMES: Record<Metric, string> = {
   fcp: "First Contentful Paint",
   ttfb: "Time to First Byte",
 };
+/** What each metric means in plain words, for navigation and card headings. */
+export const PLAIN: Record<Metric, string> = { lcp: "Loading", inp: "Responsiveness", cls: "Visual stability", fcp: "First paint", ttfb: "Server response" };
 export const CORE: Metric[] = ["lcp", "inp", "cls"];
 export const ALL: Metric[] = ["lcp", "inp", "cls", "fcp", "ttfb"];
 
