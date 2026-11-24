@@ -71,6 +71,7 @@ class DashboardController extends Controller
             'previousTrend' => $m->previousTrend(),
             'heatmap' => $m->heatmap(),
             'pageTypes' => $m->pageTypes(),
+            'countries' => $m->countries(),
             'insights' => $data['insights'],
             'notices' => $data['notices']->map(fn (Notice $n) => $n->props($site))->values(),
         ]);

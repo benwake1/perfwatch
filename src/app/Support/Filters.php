@@ -126,9 +126,10 @@ class Filters
     }
 
     /** WHERE clause for the current period. */
-    public function where(): string
+    /** $skip leaves one filter out, e.g. the map shows every country while one is selected. */
+    public function where(?string $skip = null): string
     {
-        return $this->periodWhere().$this->dimensionSql();
+        return $this->periodWhere().$this->dimensionSql($skip);
     }
 
     /** Site and time period only, without the dimension filters. */
@@ -161,11 +162,11 @@ class Filters
     }
 
     /** " AND device = ..." for the active dimension filters, for queries with their own time window. */
-    public function dimensionSql(): string
+    public function dimensionSql(?string $skip = null): string
     {
         $sql = '';
         foreach ($this->active as $key => $value) {
-            if (isset(self::DIMENSIONS[$key])) {
+            if (isset(self::DIMENSIONS[$key]) && $key !== $skip) {
                 $sql .= ' AND '.self::DIMENSIONS[$key][0]." = {f_$key:String}";
             }
         }

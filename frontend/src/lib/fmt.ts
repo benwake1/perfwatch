@@ -88,5 +88,13 @@ const NAV_NAMES: Record<string, string> = {
 };
 
 export function valueName(key: string | null | undefined, v: string): string {
-  return key === "nav" ? (NAV_NAMES[v] ?? v) : v;
+  if (key === "nav") return NAV_NAMES[v] ?? v;
+  if (key === "country" && /^[A-Z]{2}$/.test(v)) {
+    try {
+      return new Intl.DisplayNames(["en-GB"], { type: "region" }).of(v) ?? v;
+    } catch {
+      return v;
+    }
+  }
+  return v;
 }

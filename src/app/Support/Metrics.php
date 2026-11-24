@@ -228,6 +228,16 @@ class Metrics
         ", $this->p);
     }
 
+    /** Every country with views, busiest first, for the map: other filters apply, the country one doesn't, so the selected country is shown among the rest. */
+    public function countries(int $limit = 250): array
+    {
+        return $this->ch->select("
+            SELECT country AS value, count() AS views, round(sum(1 / greatest(sample_rate, 0.001))) AS est_views, {$this->ratingColumns()}
+            FROM pageviews FINAL WHERE {$this->f->where('country')} AND country != ''
+            GROUP BY value ORDER BY views DESC LIMIT $limit
+        ", $this->p);
+    }
+
     public function histogram(string $metric): array
     {
         $metric = self::check($metric);

@@ -6,6 +6,7 @@ import { AppLink, visit } from "@/components/app-link";
 import { GoodShareChart } from "@/components/good-share-chart";
 import { LowSample, RatingBar, RatingPill, SHAPE, TEXT, WORD } from "@/components/rating";
 import { InfoTip } from "@/components/kit";
+import { CountryMap } from "@/components/country-map";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,6 +28,7 @@ type Props = ShellProps & {
   previousTrend: Row[];
   heatmap: Row[];
   pageTypes: Row[];
+  countries: Row[];
   insights: Insight[];
   notices: Notice[];
 };
@@ -34,7 +36,7 @@ type Props = ShellProps & {
 const PREV_KEY = "pw.showprev";
 
 export default function Overview(props: Props) {
-  const { summary, previous, targets, trend, previousTrend, heatmap, pageTypes, insights, notices, routes, filters, thresholds } = props;
+  const { summary, previous, targets, trend, previousTrend, heatmap, pageTypes, countries, insights, notices, routes, filters, thresholds } = props;
   const { auth } = usePage<SharedProps>().props;
   const path = routes.overview;
   const metricHref = (m: string, changes: Record<string, string | null> = {}) => withFilters(metricPath(routes, m), filters, changes);
@@ -264,6 +266,8 @@ export default function Overview(props: Props) {
       </Card>
 
       {heatmap.length > 1 && <Heatmap rows={heatmap} metricHref={metricHref} r={r} />}
+
+      <CountryMap rows={countries} filters={filters} path={path} r={r} />
 
       <Card>
         <CardHeader>
