@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { router } from "@inertiajs/react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Info } from "lucide-react";
+import { Popover } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -288,5 +289,36 @@ export function JumpNav({ items }: { items: { id: string; label: string }[] }) {
         ))}
       </ul>
     </nav>
+  );
+}
+
+/** An ⓘ that opens a short explanation on click or tap, so the page itself stays uncluttered. */
+export function InfoTip({ children, label = "What this shows", className }: { children: ReactNode; label?: string; className?: string }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          className={cn(
+            "inline-flex size-5 shrink-0 items-center justify-center rounded-full align-middle text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none data-[state=open]:bg-muted data-[state=open]:text-foreground",
+            className,
+          )}
+        >
+          <Info className="size-3.5" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          side="bottom"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="z-50 max-w-80 rounded-lg border bg-popover px-3.5 py-3 text-sm leading-relaxed font-normal text-popover-foreground shadow-lg data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95"
+        >
+          {children}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }

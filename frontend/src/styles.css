@@ -33,10 +33,12 @@
   --brand: oklch(0.55 0.19 262);
   --brand-foreground: oklch(0.985 0 0);
 
-  /* Ratings, never colour alone: each also has a shape (● ■ ▲). */
-  --good: #0b8a4a; --ni: #b86e00; --poor: #c8312b;
-  /* One colour per metric (checked for colour-blind separation), shared by every chart. */
-  --s-lcp: #2a78d6; --s-inp: #eb6834; --s-cls: #1baf7a; --s-fcp: #eda100; --s-ttfb: #e87ba4;
+  /* Ratings, never colour alone: each also has a shape (● ■ ▲).
+     Good leans teal and poor leans crimson so the two stay apart for red-green colour blindness;
+     all three reach 4.5:1 as text on their own tinted pill. */
+  --good: #00777a; --ni: #9a5b00; --poor: #c42b4e;
+  /* One colour per metric, shared by every chart; each at least 3:1 against the card. */
+  --s-lcp: #2268c9; --s-inp: #c2410c; --s-cls: #0d8a62; --s-fcp: #a68a00; --s-ttfb: #c4497e;
   --chart-1: var(--s-lcp); --chart-2: var(--s-inp); --chart-3: var(--s-cls); --chart-4: var(--s-fcp); --chart-5: var(--s-ttfb); --sidebar-primary: hsl(240 5.9% 10%); --sidebar-primary-foreground: hsl(0 0% 98%); --sidebar-accent-foreground: hsl(240 5.9% 10%); --sidebar-ring: hsl(217.2 91.2% 59.8%);
 }
 
@@ -68,8 +70,8 @@
   --brand: oklch(0.7 0.15 262);
   --brand-foreground: oklch(0.141 0.005 285.823);
 
-  --good: #4cc584; --ni: #f0a43a; --poor: #f06b62;
-  --s-lcp: #3987e5; --s-inp: #d95926; --s-cls: #199e70; --s-fcp: #c98500; --s-ttfb: #d55181; --sidebar-primary: hsl(224.3 76.3% 48%); --sidebar-primary-foreground: hsl(0 0% 100%); --sidebar-accent-foreground: hsl(240 4.8% 95.9%); --sidebar-ring: hsl(217.2 91.2% 59.8%);
+  --good: #35c6d4; --ni: #f0a43a; --poor: #ff6b8a;
+  --s-lcp: #3987e5; --s-inp: #d95926; --s-cls: #199e70; --s-fcp: #c98500; --s-ttfb: #ee8fc0; --sidebar-primary: hsl(224.3 76.3% 48%); --sidebar-primary-foreground: hsl(0 0% 100%); --sidebar-accent-foreground: hsl(240 4.8% 95.9%); --sidebar-ring: hsl(217.2 91.2% 59.8%);
 }
 
 @theme inline {
@@ -128,9 +130,9 @@
 
 /* "Needs improvement" diagonal, "poor" cross-hatch: ratings read without colour too. */
 @utility hatch {
-  background-image: repeating-linear-gradient(45deg, transparent 0 2px, rgb(0 0 0 / 0.22) 2px 3px);
+  background-image: repeating-linear-gradient(45deg, transparent 0 2.5px, rgb(0 0 0 / 0.35) 2.5px 4px);
 }
 @utility hatch-cross {
-  background-image: repeating-linear-gradient(45deg, transparent 0 2px, rgb(0 0 0 / 0.25) 2px 3px),
-    repeating-linear-gradient(-45deg, transparent 0 2px, rgb(0 0 0 / 0.25) 2px 3px);
+  background-image: repeating-linear-gradient(45deg, transparent 0 2.5px, rgb(0 0 0 / 0.38) 2.5px 4px),
+    repeating-linear-gradient(-45deg, transparent 0 2.5px, rgb(0 0 0 / 0.38) 2.5px 4px);
 }

@@ -25,7 +25,7 @@ export function RatingPill({ rating, children, className }: { rating: Rating; ch
       )}
       title={WORD[rating]}
     >
-      <span aria-hidden className="text-[0.6rem] leading-none">
+      <span aria-hidden className="text-[0.7rem] leading-none">
         {SHAPE[rating]}
       </span>
       {children}
@@ -54,7 +54,7 @@ export function LowSample({ n, className }: { n: number; className?: string }) {
 export function RatingBar({ good, ni, poor, className }: { good: number; ni: number; poor: number; className?: string }) {
   const label = `${Math.round(good)}% good, ${Math.round(ni)}% needs improvement, ${Math.round(poor)}% poor`;
   return (
-    <div role="img" aria-label={label} title={label} className={cn("flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full", className)}>
+    <div role="img" aria-label={label} title={label} className={cn("flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full", className)}>
       {good > 0 && <span className="h-full rounded-full bg-good" style={{ width: `${good}%` }} />}
       {ni > 0 && <span className="h-full rounded-full bg-ni hatch" style={{ width: `${ni}%` }} />}
       {poor > 0 && <span className="h-full rounded-full bg-poor hatch-cross" style={{ width: `${poor}%` }} />}
