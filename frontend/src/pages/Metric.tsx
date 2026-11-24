@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { AppShell } from "@/layouts/AppShell";
 import { ChartContainer, ChartLegend, ChartLegendContent, type ChartConfig } from "@/components/ui/chart";
@@ -7,6 +7,7 @@ import { Code, Empty, Hint, Section, Tag } from "@/components/kit";
 import { LowSample, RatingBar, RatingPill, SHAPE, TEXT } from "@/components/rating";
 import { LinkRow, RowLink, ScriptsTable, SplitTable, trimUrl } from "@/components/tables";
 import { AppLink } from "@/components/app-link";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FIXES, LABELS, NAMES, delta, int, isLow, maybe, num, rating, shortLabel, split, value, type Thresholds } from "@/lib/fmt";
 import { Lightbulb } from "lucide-react";
@@ -42,6 +43,9 @@ export default function MetricPage(props: Props) {
   const { metric, summary, previous, thresholds, filters, routes } = props;
   const [goodT, poorT] = thresholds[metric];
   const path = metricPath(routes, metric);
+  const hasWhy =
+    ((metric === "lcp" || metric === "inp") && num(props.parts?.n) > 0) || (metric === "cls" && !!props.elements?.length);
+  const [tab, pick] = useHashTab(hasWhy ? ["time", "where", "why"] : ["time", "where"]);
 
   return (
     <AppShell
@@ -58,49 +62,84 @@ export default function MetricPage(props: Props) {
       <p className="flex items-start gap-2 rounded-xl border border-dashed px-4 py-3 text-sm leading-relaxed text-muted-foreground">
         <Lightbulb className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
         <span>
-          <strong className="font-medium text-foreground">Usually fixed by</strong> {FIXES[metric]} The sections below show where it's slow on your site.
+          <strong className="font-medium text-foreground">Usually fixed by</strong> {FIXES[metric]} The tabs below show when, where and why it's slow on your site.
         </span>
       </p>
 
-      <div className="grid gap-5 xl:grid-cols-5">
-        <Section
-          className="xl:col-span-3"
-          title="Over time"
-          description="p75 against Google's limits, and below it the share of page views in each rating. The dashed line is the period before."
-        >
-          <OverTime {...props} path={path} />
-        </Section>
-        <Section className="xl:col-span-2" title="Distribution" description="How many page views fall at each value. Plain bars are good, striped need improvement, cross-hatched are poor.">
-          <Histogram metric={metric} rows={props.histogram} thresholds={thresholds} />
-        </Section>
-      </div>
-
-      {metric === "lcp" && num(props.parts?.n) > 0 && <LcpDetails {...props} path={path} />}
-      {metric === "inp" && num(props.parts?.n) > 0 && <InpDetails {...props} path={path} />}
-      {metric === "cls" && !!props.elements?.length && <ClsElements elements={props.elements} thresholds={thresholds} />}
-
-      <h2 className="mt-2 text-lg font-semibold tracking-tight">Breakdowns</h2>
-      <div className="grid gap-5 lg:grid-cols-2">
-        {props.splits.map((s) => (
-          <Section key={s.label} title={`By ${s.label.toLowerCase()}`}>
-            {s.rows.length ? (
-              <SplitTable
-                m={metric}
-                label={s.label}
-                filterKey={s.key}
-                rows={s.rows}
-                sparks={s.sparks}
-                thresholds={thresholds}
-                hrefFor={(v) => (s.key && v !== "(not set)" ? withFilters(path, filters, { [s.key]: v }) : null)}
-              />
-            ) : (
-              <Empty>No data.</Empty>
-            )}
-          </Section>
-        ))}
-      </div>
+      <Tabs value={tab} onValueChange={pick} className="gap-5">
+        <TabsList className="w-full sm:w-fit">
+          <TabsTrigger value="time">Over time</TabsTrigger>
+          <TabsTrigger value="where">Where it's slow</TabsTrigger>
+          {hasWhy && <TabsTrigger value="why">Why</TabsTrigger>}
+        </TabsList>
+        <TabsContent value="time" className="flex flex-col gap-5">
+          <div className="grid gap-5 xl:grid-cols-5">
+            <Section
+              className="xl:col-span-3"
+              title="Over time"
+              description="p75 against Google's limits, and below it the share of page views in each rating. The dashed line is the period before."
+            >
+              <OverTime {...props} path={path} />
+            </Section>
+            <Section className="xl:col-span-2" title="Distribution" description="How many page views fall at each value. Plain bars are good, striped need improvement, cross-hatched are poor.">
+              <Histogram metric={metric} rows={props.histogram} thresholds={thresholds} />
+            </Section>
+          </div>
+        </TabsContent>
+        <TabsContent value="where" className="flex flex-col gap-5">
+          <p className="text-sm text-muted-foreground">The busiest few in each breakdown. Click a row to filter the whole dashboard to it.</p>
+          <div className="grid gap-5 lg:grid-cols-2">
+            {props.splits.map((s) => (
+              <Section key={s.label} title={`By ${s.label.toLowerCase()}`}>
+                {s.rows.length ? (
+                  <SplitTable
+                    m={metric}
+                    label={s.label}
+                    filterKey={s.key}
+                    rows={s.rows}
+                    sparks={s.sparks}
+                    thresholds={thresholds}
+                    hrefFor={(v) => (s.key && v !== "(not set)" ? `${withFilters(path, filters, { [s.key]: v })}#where` : null)}
+                  />
+                ) : (
+                  <Empty>No data.</Empty>
+                )}
+              </Section>
+            ))}
+          </div>
+        </TabsContent>
+        {hasWhy && (
+          <TabsContent value="why" className="flex flex-col gap-5">
+              {metric === "lcp" && num(props.parts?.n) > 0 && <LcpDetails {...props} path={path} />}
+              {metric === "inp" && num(props.parts?.n) > 0 && <InpDetails {...props} path={path} />}
+              {metric === "cls" && !!props.elements?.length && <ClsElements elements={props.elements} thresholds={thresholds} />}
+          </TabsContent>
+        )}
+      </Tabs>
     </AppShell>
   );
+}
+
+/** The open tab, kept in the URL hash (#where, #why) so a link or a reload lands on the same tab. */
+function useHashTab(tabs: string[]) {
+  const read = () => {
+    const h = typeof window === "undefined" ? "" : window.location.hash.slice(1);
+    return tabs.includes(h) ? h : tabs[0];
+  };
+  const [tab, setTab] = useState(read);
+  useEffect(() => {
+    const on = () => setTab(read());
+    window.addEventListener("hashchange", on);
+    return () => window.removeEventListener("hashchange", on);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tabs.join()]);
+  const pick = (t: string) => {
+    setTab(t);
+    const url = new URL(window.location.href);
+    url.hash = t === tabs[0] ? "" : t;
+    history.replaceState(history.state, "", url);
+  };
+  return [tabs.includes(tab) ? tab : tabs[0], pick] as const;
 }
 
 function Headline({ metric, summary, previous, thresholds }: { metric: M; summary: Row; previous: Row; thresholds: Thresholds }) {

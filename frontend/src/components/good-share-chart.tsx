@@ -1,9 +1,8 @@
 import { useMemo, useState } from "react";
 import { router } from "@inertiajs/react";
-import { ReferenceLine, Tooltip as RechartsTooltip } from "recharts";
+import { ReferenceLine, Tooltip as RechartsTooltip, usePlotArea, useXAxisScale, useYAxisScale } from "recharts";
 import { Download, Table2 } from "lucide-react";
 import { EvilAreaChart } from "@/components/evilcharts/charts/recharts-area-chart";
-import { ChartLegend, ChartLegendContent } from "@/components/evilcharts/ui/recharts-legend";
 
 const { Area, XAxis, YAxis, Grid } = EvilAreaChart;
 import type { ChartConfig } from "@/components/evilcharts/ui/recharts-chart";
@@ -38,6 +37,23 @@ export function GoodShareChart({
   path: string;
 }) {
   const [table, setTable] = useState(false);
+  // The three core metrics by default; FCP and TTFB on request (remembered per browser). Five lines is too many to tell apart.
+  const [extra, setExtra] = useState(() => {
+    try {
+      return localStorage.getItem(EXTRA_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleExtra = () => {
+    setExtra(!extra);
+    try {
+      localStorage.setItem(EXTRA_KEY, extra ? "0" : "1");
+    } catch {
+      /* not remembered */
+    }
+  };
+  const shown = extra ? ALL : CORE;
 
   const data = useMemo<Point[]>(
     () =>
@@ -59,12 +75,12 @@ export function GoodShareChart({
 
   const config = useMemo(() => {
     const c: ChartConfig = {};
-    for (const m of ALL) {
+    for (const m of shown) {
       c[m] = { label: LABELS[m], colors: { light: [`var(--s-${m})`] } };
       if (showPrevious) c[`prev_${m}`] = { label: `${LABELS[m]} before`, colors: { light: [`color-mix(in oklab, var(--s-${m}) 55%, transparent)`] } };
     }
     return c;
-  }, [showPrevious]);
+  }, [showPrevious, shown]);
 
   const drillable = filters.bucketMinutes > 5;
   const drill = (index: unknown) => {
@@ -91,7 +107,10 @@ export function GoodShareChart({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center gap-1">
-        {drillable && <span className="mr-auto text-xs text-muted-foreground">Click a point to zoom into that time.</span>}
+        <Button variant="outline" size="sm" className="h-7 text-xs" onClick={toggleExtra} aria-pressed={extra}>
+          {extra ? "Hide FCP & TTFB" : "Also show FCP & TTFB"}
+        </Button>
+        {drillable && <span className="ml-2 hidden text-xs text-muted-foreground md:inline">Click a point to zoom into that time.</span>}
         <Button variant="ghost" size="sm" className="ml-auto h-7 text-xs" onClick={() => setTable(!table)} aria-pressed={table}>
           <Table2 /> {table ? "Chart" : "Table"}
         </Button>
@@ -136,7 +155,8 @@ export function GoodShareChart({
           animationType="left-to-right"
           className="aspect-auto h-80 flex-none"
           chartProps={{
-            margin: { top: 18, right: 12, left: 4, bottom: 0 },
+            // Room on the right for the line-end labels.
+            margin: { top: 18, right: 76, left: 4, bottom: 0 },
             onClick: (s) => drill(s?.activeTooltipIndex),
             style: drillable ? { cursor: "zoom-in" } : undefined,
           }}
@@ -161,10 +181,10 @@ export function GoodShareChart({
             />
           ))}
           {showPrevious &&
-            ALL.map((m) => (
+            shown.map((m) => (
               <Area key={`prev_${m}`} dataKey={`prev_${m}`} variant="solid" strokeVariant="dashed" strokeWidth={1.25} connectNulls areaProps={{ fill: "transparent", activeDot: false, legendType: "none" } as never} />
             ))}
-          {ALL.map((m) => (
+          {shown.map((m) => (
             <Area
               key={m}
               dataKey={m}
@@ -176,12 +196,63 @@ export function GoodShareChart({
               areaProps={CORE.includes(m) ? undefined : ({ fill: "transparent" } as never)}
             />
           ))}
+          <EndLabels data={data} metrics={shown} />
           <RechartsTooltip cursor={{ strokeDasharray: "3 3", stroke: "var(--border)" }} content={<ShareTooltip />} />
-          {/* Legend in series order (LCP, INP, CLS, FCP, TTFB), not alphabetical. */}
-          <ChartLegend align="left" verticalAlign="bottom" itemSorter={null} content={<ChartLegendContent />} />
         </EvilAreaChart>
       )}
     </div>
+  );
+}
+
+const EXTRA_KEY = "pw.chart.extra";
+
+/**
+ * Each line's name and latest value at its right-hand end ("LCP 74%"), in its own colour, so nobody has to
+ * match colours to a legend. Labels that would collide are nudged apart and joined to their line by a short tick.
+ */
+function EndLabels({ data, metrics }: { data: Point[]; metrics: Metric[] }) {
+  const y = useYAxisScale();
+  const xs = useXAxisScale();
+  const plot = usePlotArea();
+  if (!y || !plot) return null;
+  const items = metrics
+    .map((m) => {
+      const last = [...data].reverse().find((p) => p[m] != null);
+      if (!last) return null;
+      const v = Number(last[m]);
+      const at = Number(y(v));
+      const from = xs ? Number(xs(last.t)) : NaN;
+      return { m, v, at, pos: at, from: Number.isFinite(from) ? from : plot.x + plot.width };
+    })
+    .filter((i): i is { m: Metric; v: number; at: number; pos: number; from: number } => !!i && Number.isFinite(i.at))
+    .sort((a, b) => a.at - b.at);
+  const GAP = 14;
+  for (let i = 1; i < items.length; i++) items[i].pos = Math.max(items[i].pos, items[i - 1].pos + GAP);
+  const overflow = items.length ? items[items.length - 1].pos - (plot.y + plot.height) : 0;
+  if (overflow > 0) for (const it of items) it.pos -= overflow;
+  const x = plot.x + plot.width;
+  return (
+    <g aria-hidden>
+      {items.map((it) => (
+        <g key={it.m}>
+          {/* Dotted from where the line stops (it may stop early when data does) to its label. */}
+          <path
+            d={`M${it.from + 2},${it.at} L${x + 1},${it.at} L${x + 6},${it.pos}`}
+            stroke={`var(--s-${it.m})`}
+            strokeWidth={1.25}
+            strokeDasharray={x - it.from > 8 ? "1 3" : undefined}
+            strokeOpacity={0.8}
+            fill="none"
+          />
+          <text x={x + 9} y={it.pos} dy="0.35em" fontSize={11} fontWeight={600} fill={`var(--s-${it.m})`}>
+            {LABELS[it.m]}{" "}
+            <tspan fontWeight={400} fill="var(--muted-foreground)">
+              {Math.round(it.v)}%
+            </tspan>
+          </text>
+        </g>
+      ))}
+    </g>
   );
 }
 

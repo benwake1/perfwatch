@@ -50,4 +50,7 @@ Schedule::command('perf:uptime')->everyMinute()->withoutOverlapping(2)->runInBac
 Schedule::command('perf:send-reports')->everyFiveMinutes()->withoutOverlapping(10);
 
 // The audit log keeps a year by default (AUDIT_RETENTION_DAYS).
+// DB-IP's country database: fetched on first run, then refreshed monthly.
+Schedule::command('perf:geoip --if-stale')->hourlyAt(41)->withoutOverlapping()->runInBackground();
+
 Schedule::command('perf:prune-audit')->dailyAt('03:11')->withoutOverlapping();

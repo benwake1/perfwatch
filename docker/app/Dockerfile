@@ -45,8 +45,8 @@ RUN composer create-project "laravel/laravel:${LARAVEL_VERSION}" /tmp/laravel \
     && rm -rf /app/tests /app/database/database.sqlite /app/resources/views/welcome.blade.php
 WORKDIR /app
 
-# Google / GitHub sign-in; Sanctum tokens and the MCP server for AI assistants.
-RUN composer require "laravel/socialite:^5.0" "inertiajs/inertia-laravel:^3.0" "laravel/sanctum:^4.5" "laravel/mcp:^1.2" --update-no-dev --no-scripts --no-interaction --no-progress
+# Google / GitHub sign-in; Sanctum tokens; the MCP server for AI assistants; the IP-to-country reader.
+RUN composer require "laravel/socialite:^5.0" "inertiajs/inertia-laravel:^3.0" "laravel/sanctum:^4.5" "laravel/mcp:^1.2" "maxmind-db/reader:^1.15" --update-no-dev --no-scripts --no-interaction --no-progress
 
 # Our application code overlays the skeleton (routes, bootstrap, app/, views, migrations).
 COPY src/ /app/

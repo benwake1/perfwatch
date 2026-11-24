@@ -123,8 +123,12 @@ export function CountryMap({
           Where visitors are
           <InfoTip label="About the map">
             Each country is coloured by the p75 of the chosen metric there. Striped is needs improvement, cross-hatched is poor, and faded means
-            fewer than 50 views, too few to judge. Click a country to see the whole dashboard for it; click it again to clear. Countries come from
-            your CDN (Cloudflare's country header); visitors' IP addresses are never stored.
+            fewer than 50 views, too few to judge. Click a country to see the whole dashboard for it; click it again to clear. The country comes
+            from Cloudflare when your site uses it, otherwise from{" "}
+            <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              IP geolocation by DB-IP
+            </a>{" "}
+            (CC BY 4.0). Only the country is kept; visitors' IP addresses are never stored.
           </InfoTip>
         </CardTitle>
         {rows.length > 0 && <CardAction className="hidden sm:block">{tabs}</CardAction>}
@@ -133,8 +137,8 @@ export function CountryMap({
         {rows.length > 0 && <div className="mb-3 sm:hidden">{tabs}</div>}
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            No country data yet. Countries appear when your site runs behind Cloudflare, which tells PerfWatch the visitor's country. Visitors' IP
-            addresses are never stored.
+            No country data yet. Each new page view gets its visitor's country, from Cloudflare or a free IP-to-country database. Only the
+            country is kept; visitors' IP addresses are never stored.
           </p>
         ) : (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_17rem]">

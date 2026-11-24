@@ -10,6 +10,8 @@ x-app: &app
   # Backups are written here, so they're on the server's disk, not in a container.
   volumes:
     - ./backups:/backups
+    # DB-IP's country database: downloaded by the scheduler, read by the app.
+    - geo:/app/storage/geo
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -129,3 +131,4 @@ volumes:
   postgres:
   redis:
   clickhouse:
+  geo:

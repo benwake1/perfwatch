@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { AppLink, visit } from "@/components/app-link";
 import { Code, Tag } from "@/components/kit";
+import { Button } from "@/components/ui/button";
 import { RatingBar, RatingPill } from "@/components/rating";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { int, isLow, maybe, num, rating, split, value, valueName, views, type Thresholds } from "@/lib/fmt";
@@ -87,9 +88,12 @@ export function SplitTable({
   thresholds,
   hrefFor,
   filterKey,
+  limit = 5,
 }: {
   m: string;
   label: string;
+  /** Rows shown before "Show all": the busiest few are usually the story. */
+  limit?: number;
   /** The filter this split is for, so values get readable names. */
   filterKey?: string | null;
   rows: Row[];
@@ -98,6 +102,8 @@ export function SplitTable({
   hrefFor?: (value: string) => string | null;
 }) {
   const showSpark = sparks && Object.keys(sparks).length > 0;
+  const [all, setAll] = useState(false);
+  const visible = all ? rows : rows.slice(0, limit);
   return (
     <div className="overflow-x-auto">
       <Table>
@@ -112,7 +118,7 @@ export function SplitTable({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map((r) => {
+          {visible.map((r) => {
             const v = String(r.value);
             const s = split(r, m);
             const href = hrefFor?.(v) ?? null;
@@ -141,6 +147,11 @@ export function SplitTable({
           })}
         </TableBody>
       </Table>
+      {rows.length > limit && (
+        <Button variant="ghost" size="sm" className="mt-1 h-7 text-xs text-muted-foreground" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all ${rows.length}`}
+        </Button>
+      )}
     </div>
   );
 }

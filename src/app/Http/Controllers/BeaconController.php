@@ -6,6 +6,7 @@ use App\Models\Site;
 use App\Support\BeaconRow;
 use App\Support\ClientIp;
 use App\Support\Exclude;
+use App\Support\Geo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
@@ -65,7 +66,8 @@ class BeaconController extends Controller
         $row = BeaconRow::build(
             $b,
             $site,
-            (string) ($request->header('CF-IPCountry') ?? $request->header('X-Country') ?? ''),
+            // Cloudflare's header when there is one, else DB-IP's database. Only the country is kept, never the address.
+            self::country($request, $ip),
             (string) $request->userAgent(),
         );
         if ($row === null) {
@@ -77,6 +79,17 @@ class BeaconController extends Controller
         Redis::rpush(config('perf.beacon_queue'), json_encode($row, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE));
 
         return $done;
+    }
+
+    /** XX is Cloudflare's "unknown" and T1 its Tor code; both mean no country. */
+    public static function country(Request $request, string $ip): string
+    {
+        $header = strtoupper(trim((string) ($request->header('CF-IPCountry') ?? $request->header('X-Country') ?? '')));
+        if (preg_match('/^[A-Z]{2}$/', $header) && $header !== 'XX' && $header !== 'T1') {
+            return $header;
+        }
+
+        return Geo::country($ip);
     }
 
     /**

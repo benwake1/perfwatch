@@ -7,6 +7,9 @@ return [
     'trusted_proxies' => env('TRUSTED_PROXIES', 'cloudflare,private'),
 
     // Set MCP_LOG=true to log the shape of each /mcp request (never the token), to debug a connector.
+    // Country per page view for sites not behind Cloudflare, from DB-IP's free database (perf:geoip). 0 turns it off.
+    'geoip' => (bool) env('GEOIP', true),
+
     'mcp_log' => (bool) env('MCP_LOG', false),
     'clickhouse' => [
         'url' => env('CLICKHOUSE_URL', 'http://clickhouse:8123'),

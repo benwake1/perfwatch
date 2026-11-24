@@ -57,7 +57,7 @@ Everything is also available from the command line (`perf:site`, `perf:template`
 
 ## What you get
 
-Each site has its own sidebar, and a filter bar runs across every page: date range, device, page type, browser, country, connection, navigation type, release and a single page.
+Each site has its own sidebar, and a filter bar runs across every page: date range, device, page type, browser, country, connection, navigation type, release and a single page. Countries come from Cloudflare's header or, without Cloudflare, [IP geolocation by DB-IP](https://db-ip.com) (CC BY 4.0); only the country is stored, never the IP address.
 
 | Page | What it shows |
 | --- | --- |
