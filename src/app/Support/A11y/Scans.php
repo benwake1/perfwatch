@@ -1,0 +1,321 @@
+<?php
+
+namespace App\Support\A11y;
+
+use App\Models\LabTask;
+use App\Models\Site;
+use App\Models\User;
+use App\Support\BeaconRow;
+use App\Support\ClickHouse;
+use App\Support\LabPages;
+use App\Support\LabTasks;
+use Illuminate\Support\Facades\Redis;
+use Throwable;
+
+/**
+ * Accessibility scans: which pages to scan, queueing them for the lab worker
+ * (each page at desktop and mobile), and reading the results back. A scan is
+ * a lab_tasks row of kind "a11y"; its rows are in ClickHouse a11y_scans and
+ * a11y_instances under the task's id.
+ */
+class Scans
+{
+    public const DEVICES = ['desktop', 'mobile'];
+
+    /** Pages per scan, at most. Each is scanned twice (desktop and mobile). */
+    public const MAX_PAGES = 500;
+
+    public const SAMPLE_CHOICES = [0, 1, 3, 5, 10, 25];
+
+    /** Most visited pages per page type taken from real traffic, before sampling. */
+    private const TRAFFIC_PER_TYPE = 25;
+
+    public const WEEK_DAYS = 7;
+
+    /**
+     * The pages a scan covers. Lab-test pages always; then imported pages and
+     * the busiest pages from real traffic, up to `a11y_sample` per page type
+     * (0 = all of them), busiest first.
+     *
+     * @return list<array{url: string, page_type: string, source: string}>
+     */
+    public static function pages(Site $site, ?ClickHouse $ch = null): array
+    {
+        $templates = $site->templates->map(fn ($t) => ['pattern' => $t->pattern, 'name' => $t->name])->all();
+        $type = fn (string $url) => BeaconRow::template($templates, (string) (parse_url($url, PHP_URL_PATH) ?: '/'));
+        $out = [];
+        $add = function (string $url, string $pageType, string $source) use (&$out, $site) {
+            if (! isset($out[$url]) && LabTasks::allowed($site, $url)) {
+                $out[$url] = ['url' => $url, 'page_type' => $pageType, 'source' => $source];
+            }
+        };
+
+        foreach (LabPages::urls($site) as $url) {
+            $add($url, $type($url), 'lab');
+        }
+
+        $candidates = [];
+        try {
+            $rows = ($ch ?? ClickHouse::make())->select("
+                SELECT template, path, views FROM (
+                    SELECT template, path, count() AS views FROM pageviews
+                    WHERE site_id = {site:UInt32} AND started_at >= now() - INTERVAL 7 DAY AND path != ''
+                    GROUP BY template, path
+                ) ORDER BY template, views DESC LIMIT {n:UInt32} BY template", ['site' => $site->id, 'n' => self::TRAFFIC_PER_TYPE]);
+            foreach ($rows as $r) {
+                $candidates[] = [rtrim($site->origin, '/').'/'.ltrim((string) $r['path'], '/'), (string) $r['template'] ?: $type((string) $r['path']), 'traffic'];
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
+        foreach ($site->a11y_urls ?? [] as $url) {
+            $candidates[] = [$url, $type($url), 'import'];
+        }
+
+        $sample = (int) $site->a11y_sample;
+        $perType = [];
+        foreach ($out as $p) {
+            $perType[$p['page_type']] = ($perType[$p['page_type']] ?? 0) + 1;
+        }
+        foreach ($candidates as [$url, $pageType, $source]) {
+            if (count($out) >= self::MAX_PAGES) {
+                break;
+            }
+            if ($sample > 0 && ($perType[$pageType] ?? 0) >= $sample) {
+                continue;
+            }
+            $before = count($out);
+            $add($url, $pageType, $source);
+            if (count($out) > $before) {
+                $perType[$pageType] = ($perType[$pageType] ?? 0) + 1;
+            }
+        }
+
+        return array_values(array_slice($out, 0, self::MAX_PAGES));
+    }
+
+    /** Queue a scan of every page at desktop and mobile. Null when there's nothing to scan. */
+    public static function queue(Site $site, ?User $by = null, string $trigger = 'manual'): ?LabTask
+    {
+        $pages = self::pages($site);
+        if (! $pages) {
+            return null;
+        }
+        $task = LabTask::create([
+            'site_id' => $site->id, 'kind' => 'a11y', 'name' => 'Accessibility scan',
+            'spec' => ['pages' => count($pages), 'devices' => self::DEVICES, 'trigger' => $trigger,
+                'types' => count(array_unique(array_column($pages, 'page_type')))],
+            'expected' => count($pages) * count(self::DEVICES), 'created_by' => $by?->id,
+        ]);
+        $jobs = [];
+        foreach ($pages as $p) {
+            foreach (self::DEVICES as $device) {
+                $jobs[] = json_encode(['task_id' => $task->id, 'site_id' => $site->id, 'url' => $p['url'], 'device' => $device,
+                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
+            }
+        }
+        foreach (array_chunk($jobs, 200) as $chunk) {
+            Redis::rpush(config('perf.a11y_queue'), ...$chunk);
+        }
+        $site->forceFill(['a11y_last_queued_at' => now()])->save();
+
+        return $task;
+    }
+
+    /** Minutes to wait for a scan before calling it timed out: about 30 s a page and viewport, plus slack. */
+    public static function timeoutMinutes(LabTask $task): int
+    {
+        return 30 + (int) ceil($task->expected * 0.5);
+    }
+
+    /** Mark a running scan done once every page has reported, or timed out when it's waited long enough. */
+    public static function refresh(LabTask $task, ?ClickHouse $ch = null): LabTask
+    {
+        if ($task->status !== 'running') {
+            return $task;
+        }
+        $done = self::done($task, $ch ?? ClickHouse::make());
+        $late = $task->created_at->lt(now()->subMinutes(self::timeoutMinutes($task)));
+        if ($done >= $task->expected || $late) {
+            $task->update(['status' => $done >= $task->expected ? 'done' : 'timed_out', 'finished_at' => now(), 'result' => ['done' => $done]]);
+        }
+
+        return $task;
+    }
+
+    public static function done(LabTask $task, ClickHouse $ch): int
+    {
+        return (int) ($ch->select('SELECT count() AS n FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {task:String}',
+            ['site' => $task->site_id, 'task' => $task->id])[0]['n'] ?? 0);
+    }
+
+    public static function latest(Site $site): ?LabTask
+    {
+        return LabTask::where('site_id', $site->id)->where('kind', 'a11y')->latest()->first();
+    }
+
+    /** Earlier scans of the site, newest first, for comparing issues. */
+    public static function earlier(LabTask $task, int $limit = 20): array
+    {
+        return LabTask::where('site_id', $task->site_id)->where('kind', 'a11y')->where('created_at', '<', $task->created_at)
+            ->latest()->limit($limit)->pluck('id')->all();
+    }
+
+    /**
+     * What grading needs from a scan: each criterion's rule outcomes across
+     * pages, its failures (worst impact, page types, element count), and how
+     * many page types were scanned.
+     */
+    public static function gradeInputs(LabTask $task, ClickHouse $ch): array
+    {
+        $p = ['site' => $task->site_id, 'task' => $task->id];
+        $outcomes = [];
+        foreach ($ch->select("
+            SELECT c, groupUniqArray(o) AS outcomes FROM (
+                SELECT JSONExtractString(r, 'outcome') AS o, JSONExtract(r, 'criteria', 'Array(String)') AS cs
+                FROM a11y_scans ARRAY JOIN JSONExtractArrayRaw(rules) AS r
+                WHERE site_id = {site:UInt32} AND task_id = {task:String} AND error = ''
+            ) ARRAY JOIN cs AS c GROUP BY c", $p) as $r) {
+            $outcomes[$r['c']] = $r['outcomes'];
+        }
+        $failures = [];
+        foreach ($ch->select("
+            SELECT c, ['minor', 'moderate', 'serious', 'critical'][max(multiIf(impact = 'critical', 4, impact = 'serious', 3, impact = 'moderate', 2, 1))] AS worst,
+                groupUniqArray(page_type) AS types, count() AS elements
+            FROM a11y_instances ARRAY JOIN criteria AS c
+            WHERE site_id = {site:UInt32} AND task_id = {task:String} AND kind = 'fail'
+            GROUP BY c", $p) as $r) {
+            $failures[$r['c']] = ['impact' => $r['worst'], 'types' => $r['types'], 'elements' => (int) $r['elements']];
+        }
+        $pages = $ch->select("
+            SELECT uniqExactIf(page_type, error = '') AS types, uniqExactIf(url, error = '') AS pages, countIf(error != '') AS errors, count() AS scans,
+                any(axe_version) AS axe
+            FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {task:String}", $p)[0] ?? [];
+
+        return ['outcomes' => $outcomes, 'failures' => $failures, 'types' => (int) ($pages['types'] ?? 0), 'pages' => (int) ($pages['pages'] ?? 0),
+            'errors' => (int) ($pages['errors'] ?? 0), 'scans' => (int) ($pages['scans'] ?? 0), 'axe' => (string) ($pages['axe'] ?? '')];
+    }
+
+    /** Grades for every WCAG version and level, and for each law the site is checked against. */
+    public static function grades(Site $site, array $in, ?string $date = null): array
+    {
+        $date ??= now()->toDateString();
+        $wcag = [];
+        foreach (Registry::targets() as $key => $t) {
+            $wcag[$key] = ['label' => $t['label']] + Grade::compute(Registry::criteriaFor($t['wcag'], $t['level']), $in['outcomes'], $in['failures'], $in['types']);
+        }
+        $laws = [];
+        foreach (Registry::siteLaws($site) as $id) {
+            $law = Registry::law($id);
+            $now = Registry::current($law, $date);
+            $row = ['id' => $id, 'name' => $law['name'], 'short' => $law['short'], 'jurisdiction' => $law['jurisdiction'], 'summary' => $law['summary'],
+                'instrument' => $law['instrument'] ?? null, 'sources' => $law['sources'], 'verified_at' => $law['verified_at'], 'deadlines' => $law['deadlines'],
+                'current' => $now, 'target' => $now ? "{$now['wcag']}-{$now['level']}" : null, 'upcoming' => []];
+            foreach (Registry::upcoming($law, $date) as $o) {
+                $key = "{$o['wcag']}-{$o['level']}";
+                $extra = array_values(array_diff(Registry::criteriaFor($o['wcag'], $o['level']), $now ? Registry::criteriaFor($now['wcag'], $now['level']) : []));
+                $failingExtra = array_values(array_filter($wcag[$key]['criteria'], fn ($c) => in_array($c['id'], $extra, true) && $c['status'] === 'fail'));
+                $row['upcoming'][] = $o + ['target' => $key, 'extra' => count($extra), 'extraFailing' => array_column($failingExtra, 'id'), 'grade' => $wcag[$key]['grade']];
+            }
+            $laws[] = $row;
+        }
+
+        return ['wcag' => $wcag, 'laws' => $laws];
+    }
+
+    /**
+     * Issues: elements grouped by fingerprint (one row for the same bug on 300
+     * pages), with how many pages and elements, and whether each is new since
+     * the previous scan, still there, or back after being fixed.
+     */
+    public static function issues(LabTask $task, ClickHouse $ch, int $limit = 2000): array
+    {
+        $rows = $ch->select("
+            SELECT fingerprint, any(rule) AS rule_id, min(kind) AS result, any(help) AS help_text, any(help_url) AS help_link, any(criteria) AS wcag,
+                max(multiIf(impact = 'critical', 4, impact = 'serious', 3, impact = 'moderate', 2, 1)) AS severity, ['minor', 'moderate', 'serious', 'critical'][severity] AS worst,
+                count() AS elements, uniqExact(url) AS pages, groupUniqArray(page_type) AS types, groupUniqArray(device) AS devices,
+                any(selector) AS sel, any(html) AS snippet, any(summary) AS what, any(url) AS example_url
+            FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {task:String}
+            GROUP BY fingerprint
+            ORDER BY result = 'fail' DESC, severity DESC, pages DESC, elements DESC
+            LIMIT {n:UInt32}", ['site' => $task->site_id, 'task' => $task->id, 'n' => $limit]);
+
+        $earlier = self::earlier($task);
+        $seen = [];
+        if ($earlier) {
+            foreach ($ch->select("
+                SELECT fingerprint, max(task_id = {prev:String}) AS in_prev FROM a11y_instances
+                WHERE site_id = {site:UInt32} AND task_id IN {ids:Array(String)} AND kind = 'fail' GROUP BY fingerprint",
+                ['site' => $task->site_id, 'prev' => $earlier[0], 'ids' => $earlier]) as $r) {
+                $seen[$r['fingerprint']] = (int) $r['in_prev'] ? 'still' : 'back';
+            }
+        }
+        $rows = array_map(fn ($r) => ['fingerprint' => $r['fingerprint'], 'rule' => $r['rule_id'], 'kind' => $r['result'], 'help' => $r['help_text'],
+            'help_url' => $r['help_link'], 'criteria' => $r['wcag'], 'impact' => $r['worst'], 'elements' => $r['elements'], 'pages' => $r['pages'],
+            'types' => $r['types'], 'devices' => $r['devices'], 'selector' => $r['sel'], 'html' => $r['snippet'], 'summary' => $r['what'], 'example_url' => $r['example_url']], $rows);
+        foreach ($rows as &$r) {
+            $r['elements'] = (int) $r['elements'];
+            $r['pages'] = (int) $r['pages'];
+            $r['change'] = $r['kind'] !== 'fail' ? null : ($earlier ? ($seen[$r['fingerprint']] ?? 'new') : null);
+        }
+
+        return $rows;
+    }
+
+    /** Issues failing in the previous scan that this one didn't find. */
+    public static function fixed(LabTask $task, ClickHouse $ch, int $limit = 200): array
+    {
+        $prev = self::earlier($task, 1)[0] ?? null;
+        if (! $prev) {
+            return [];
+        }
+
+        $rows = $ch->select("
+            SELECT fingerprint, any(rule) AS rule_id, any(help) AS help_text, any(criteria) AS wcag, ['minor', 'moderate', 'serious', 'critical'][max(multiIf(impact = 'critical', 4, impact = 'serious', 3, impact = 'moderate', 2, 1))] AS worst, uniqExact(url) AS pages, any(selector) AS sel
+            FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {prev:String} AND kind = 'fail'
+                AND fingerprint NOT IN (SELECT fingerprint FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {task:String})
+            GROUP BY fingerprint ORDER BY pages DESC LIMIT {n:UInt32}",
+            ['site' => $task->site_id, 'prev' => $prev, 'task' => $task->id, 'n' => $limit]);
+
+        return array_map(fn ($r) => ['fingerprint' => $r['fingerprint'], 'rule' => $r['rule_id'], 'help' => $r['help_text'], 'criteria' => $r['wcag'],
+            'impact' => $r['worst'], 'pages' => (int) $r['pages'], 'selector' => $r['sel']], $rows);
+    }
+
+    /** Every element of one issue (or of the whole scan), for the list and the export. */
+    public static function elements(LabTask $task, ClickHouse $ch, ?string $fingerprint = null, int $limit = 500): array
+    {
+        $where = $fingerprint !== null ? ' AND fingerprint = {fp:String}' : '';
+
+        return $ch->select("
+            SELECT fingerprint, rule, kind, impact, criteria, url, path, page_type, device, selector, html, summary, help, help_url
+            FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {task:String}$where
+            ORDER BY kind = 'fail' DESC, multiIf(impact = 'critical', 4, impact = 'serious', 3, impact = 'moderate', 2, 1) DESC, rule, url, device
+            LIMIT {n:UInt32}", ['site' => $task->site_id, 'task' => $task->id, 'fp' => (string) $fingerprint, 'n' => $limit]);
+    }
+
+    /** Pages scanned, with their counts or the error that stopped them. */
+    public static function pageRows(LabTask $task, ClickHouse $ch): array
+    {
+        return $ch->select("
+            SELECT url, path, page_type, device, violations, incomplete, error, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS at
+            FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {task:String}
+            ORDER BY error != '' DESC, violations DESC, url, device LIMIT 2000", ['site' => $task->site_id, 'task' => $task->id]);
+    }
+
+    /** Scores of recent finished scans at a target, for the trend. */
+    public static function history(Site $site, string $target, ClickHouse $ch, int $limit = 12): array
+    {
+        $t = Registry::targets()[$target] ?? Registry::targets()[Registry::DEFAULT_TARGET];
+        $out = [];
+        foreach (LabTask::where('site_id', $site->id)->where('kind', 'a11y')->whereIn('status', ['done', 'timed_out'])->latest()->limit($limit)->get()->reverse() as $task) {
+            $in = self::gradeInputs($task, $ch);
+            if (! $in['scans']) {
+                continue;
+            }
+            $g = Grade::compute(Registry::criteriaFor($t['wcag'], $t['level']), $in['outcomes'], $in['failures'], $in['types']);
+            $out[] = ['id' => $task->id, 'at' => $task->created_at->format('j M'), 'score' => $g['score'], 'grade' => $g['grade'], 'failing' => $g['counts']['fail']];
+        }
+
+        return $out;
+    }
+}

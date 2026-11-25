@@ -70,7 +70,7 @@ class ExportController extends Controller
         return Str::slug($site->name)."-$what-".date('Y-m-d', $f->start()).'-to-'.date('Y-m-d', $f->end()).'.csv';
     }
 
-    private static function csv(string $filename, array $header, array $lines): StreamedResponse
+    public static function csv(string $filename, array $header, array $lines): StreamedResponse
     {
         return response()->streamDownload(function () use ($header, $lines) {
             $out = fopen('php://output', 'w');

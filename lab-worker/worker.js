@@ -7,12 +7,15 @@ import { createClient } from 'redis';
 import { randomUUID } from 'node:crypto';
 import { debugData, slimReport, weightByType } from './extract.js';
 import { renderPdf, runFlow, runOnPage } from './tasks.js';
+import { handleA11y } from './a11y.js';
 
 const env = (k, d) => process.env[k] ?? d;
 const QUEUE = env('LAB_QUEUE', 'perf:lab_jobs');
 // Client report PDFs: someone is waiting on these, so they go before lab tests.
 const PDF_QUEUE = env('PDF_QUEUE', 'perf:pdf_jobs');
 const PDF_TTL = 600;
+// Accessibility scans: often hundreds of pages, so they wait behind lab tests and PDFs.
+const A11Y_QUEUE = env('A11Y_QUEUE', 'perf:a11y_jobs');
 const CH_URL = env('CLICKHOUSE_URL', 'http://clickhouse:8123');
 const CH_DB = env('CLICKHOUSE_DB', 'perf');
 const CH_USER = env('CLICKHOUSE_USER', 'perf');
@@ -174,12 +177,17 @@ export function toDebugRow(job, lhr, runId, runAt) {
 }
 
 async function insert(row, table = 'lab_runs') {
+  await insertMany([row], table);
+}
+
+async function insertMany(rows, table) {
+  if (!rows.length) return;
   // Skipping unknown fields lets a newer worker write to a table whose new column isn't added yet.
   const qs = new URLSearchParams({ query: `INSERT INTO ${table} FORMAT JSONEachRow`, database: CH_DB, input_format_skip_unknown_fields: '1' });
   const res = await fetch(`${CH_URL}/?${qs}`, {
     method: 'POST',
     headers: { 'X-ClickHouse-User': CH_USER, 'X-ClickHouse-Key': CH_PASS, 'Content-Type': 'application/x-ndjson' },
-    body: JSON.stringify(row),
+    body: rows.map((r) => JSON.stringify(r)).join('\n'),
   });
   if (!res.ok) throw new Error(`ClickHouse insert failed: ${res.status} ${await res.text()}`);
 }
@@ -307,11 +315,24 @@ async function handlePdf(redis, job) {
   }
 }
 
+async function handleA11yJob(job) {
+  const t0 = Date.now();
+  const { scan, instances } = await handleA11y(job);
+  try {
+    // Elements first, so a scan row never claims results that aren't there.
+    await insertMany(instances, 'a11y_instances');
+    await insert(scan, 'a11y_scans');
+    log('a11y', job.device, job.url, scan.error || `${scan.violations} failing, ${scan.incomplete} to review in ${Math.round((Date.now() - t0) / 1000)}s`);
+  } catch (e) {
+    log('a11y not saved', job.url, e.message);
+  }
+}
+
 async function main() {
   const redis = createClient({ url: env('REDIS_URL', 'redis://redis:6379') });
   redis.on('error', (e) => log('redis error', e.message));
   await redis.connect();
-  log(`lab worker ready; waiting on ${QUEUE} (default throttling: ${THROTTLING})`);
+  log(`lab worker ready; waiting on ${QUEUE} and ${A11Y_QUEUE} (default throttling: ${THROTTLING})`);
 
   let stopping = false;
   for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopping = true; log('stopping after current job'); });
@@ -320,12 +341,16 @@ async function main() {
   const beat = () => redis.set('perf:heartbeat:lab-worker', String(Math.floor(Date.now() / 1000))).catch(() => {});
   while (!stopping) {
     await beat();
-    const item = await redis.blPop([PDF_QUEUE, QUEUE], 5);
+    const item = await redis.blPop([PDF_QUEUE, QUEUE, A11Y_QUEUE], 5);
     if (!item) continue;
     let job;
     try { job = JSON.parse(item.element); } catch { log('bad job', item.element); continue; }
     if (item.key === PDF_QUEUE) {
       await handlePdf(redis, job);
+      continue;
+    }
+    if (item.key === A11Y_QUEUE) {
+      await handleA11yJob(job);
       continue;
     }
     const t0 = Date.now();

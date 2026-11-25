@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Head, router, usePage } from "@inertiajs/react";
 import { AppLink } from "@/components/app-link";
 import {
+  Accessibility,
   BookMarked,
   Check,
   ChevronLeft,
@@ -75,7 +76,7 @@ type NavItem = { key: string; label: string; short?: string; tooltip?: string; h
 type NavGroup = { id: string; label?: string; items: NavItem[]; collapsed?: boolean };
 
 /** Pages that don't use the dashboard filters. */
-const NO_FILTERS = ["install", "lab", "crux", "uptime", "releases", "settings", "checks", "experiments", "flows", "report", "help"];
+const NO_FILTERS = ["install", "lab", "crux", "uptime", "releases", "settings", "checks", "experiments", "flows", "accessibility", "report", "help"];
 
 export function AppShell({
   shell,
@@ -137,6 +138,7 @@ export function AppShell({
         { key: "uptime", label: "Uptime", href: routes.uptime, icon: HeartPulse },
       ],
     },
+    { id: "a11y", label: "Accessibility", items: [{ key: "accessibility", label: "Accessibility scan", href: routes.accessibility, icon: Accessibility }] },
   ];
   const setup: NavItem[] = [];
   if (!shared) setup.push({ key: "report", label: "Client report", href: routes.report, icon: FileChartColumn });

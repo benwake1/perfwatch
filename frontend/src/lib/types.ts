@@ -36,6 +36,7 @@ export type Routes = {
   checks: string;
   experiments: string;
   flows: string;
+  accessibility: string;
   report: string;
   help: string;
   install: string;

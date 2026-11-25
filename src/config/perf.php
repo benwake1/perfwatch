@@ -49,6 +49,8 @@ return [
     // Redis lists shared with the lab worker.
     'beacon_queue' => 'perf:beacons',
     'lab_queue' => 'perf:lab_jobs',
+    // Accessibility scans: the lab worker takes these after lab tests and report PDFs.
+    'a11y_queue' => 'perf:a11y_jobs',
     // Private hosts the lab may test (comma separated), set for the worker too. Without this, staging and
     // experiment URLs on localhost or a private IP are refused.
     'lab_allow_private_hosts' => env('LAB_ALLOW_PRIVATE_HOSTS', ''),

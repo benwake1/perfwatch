@@ -51,6 +51,7 @@ services:
       REDIS_URL: "redis://redis:6379"
       LAB_QUEUE: "perf:lab_jobs"
       PDF_QUEUE: "perf:pdf_jobs"
+      A11Y_QUEUE: "perf:a11y_jobs"
       APP_INTERNAL_URL: "http://app:8080"
       LAB_THROTTLING: "${LAB_THROTTLING:-simulate}"
       # Private hosts (comma separated) the lab may reach, e.g. a staging server on your network. Empty = none.

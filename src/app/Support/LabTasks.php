@@ -247,6 +247,9 @@ class LabTasks
         if ($task->status !== 'running') {
             return $task;
         }
+        if ($task->kind === 'a11y') {
+            return A11y\Scans::refresh($task, $ch);
+        }
         $ch ??= ClickHouse::make();
         $rows = self::rows($task, $ch);
         $late = $task->created_at->lt(now()->subMinutes(LabTask::TIMEOUT_MINUTES));

@@ -1,0 +1,157 @@
+{
+  "_about": "Laws and the WCAG version and level each one is checked against, with dates. Seeded from PLAN.md §9.2 (researched 2026-11-25). verified_at is null until someone has checked the row against its primary source; the dashboard says so. Change this file (or, later, the Legislation admin page) rather than code.",
+  "laws": [
+    {
+      "id": "wcag22aa",
+      "name": "WCAG 2.2 AA",
+      "short": "WCAG 2.2 AA",
+      "jurisdiction": "Any",
+      "kind": "standard",
+      "summary": "The current W3C standard, for sites with no specific law or as a general benchmark.",
+      "obligations": [
+        { "standard": "WCAG 2.2", "wcag": "2.2", "level": "AA", "from": "2023-10-05", "status": "in-force" }
+      ],
+      "deadlines": [],
+      "sources": ["https://www.w3.org/TR/WCAG22/"],
+      "verified_at": null
+    },
+    {
+      "id": "eaa",
+      "name": "European Accessibility Act",
+      "short": "EAA",
+      "jurisdiction": "EU",
+      "kind": "law",
+      "instrument": "Directive (EU) 2019/882",
+      "summary": "Products and services sold to consumers in the EU, including e-commerce and banking. Microenterprises providing services are exempt. Conformity is presumed by meeting the harmonised standard EN 301 549, whose web clauses follow WCAG.",
+      "obligations": [
+        { "standard": "EN 301 549 v3.2.1", "wcag": "2.1", "level": "AA", "from": "2025-06-28", "status": "in-force" },
+        { "standard": "EN 301 549 v4.1.1", "wcag": "2.2", "level": "AA", "from": null, "status": "expected",
+          "note": "Published 2 Sep 2026. Becomes the presumption standard once cited in the Official Journal of the EU (expected around 30 Nov 2026), with a transition period after that. Date to be confirmed." }
+      ],
+      "deadlines": [
+        { "date": "2030-06-28", "label": "End of the transition for services under contracts made before 28 June 2025" }
+      ],
+      "sources": ["https://eur-lex.europa.eu/eli/dir/2019/882/oj"],
+      "verified_at": null
+    },
+    {
+      "id": "wad",
+      "name": "Web Accessibility Directive",
+      "short": "WAD",
+      "jurisdiction": "EU",
+      "kind": "law",
+      "instrument": "Directive (EU) 2016/2102",
+      "summary": "Websites and apps of public sector bodies in EU member states. Checked against EN 301 549.",
+      "obligations": [
+        { "standard": "EN 301 549 v3.2.1", "wcag": "2.1", "level": "AA", "from": "2018-09-23", "status": "in-force" },
+        { "standard": "EN 301 549 v4.1.1", "wcag": "2.2", "level": "AA", "from": null, "status": "expected",
+          "note": "Follows the EN 301 549 citation in the Official Journal. Date to be confirmed." }
+      ],
+      "deadlines": [],
+      "sources": ["https://eur-lex.europa.eu/eli/dir/2016/2102/oj"],
+      "verified_at": null
+    },
+    {
+      "id": "psbar",
+      "name": "Public Sector Bodies Accessibility Regulations 2018",
+      "short": "PSBAR",
+      "jurisdiction": "UK",
+      "kind": "law",
+      "instrument": "SI 2018/952",
+      "summary": "UK public sector websites and apps. An accessibility statement is required. GDS monitors against WCAG 2.2 AA since October 2024.",
+      "obligations": [
+        { "standard": "WCAG 2.2 (GDS monitoring)", "wcag": "2.2", "level": "AA", "from": "2024-10-01", "status": "in-force" }
+      ],
+      "deadlines": [],
+      "sources": ["https://www.legislation.gov.uk/uksi/2018/952/contents/made"],
+      "verified_at": null
+    },
+    {
+      "id": "equality-act",
+      "name": "Equality Act 2010",
+      "short": "Equality Act",
+      "jurisdiction": "UK",
+      "kind": "law",
+      "summary": "A duty to make reasonable adjustments for disabled people. No standard is named in the Act; WCAG 2.2 AA is the usual benchmark.",
+      "obligations": [
+        { "standard": "WCAG 2.2 (benchmark)", "wcag": "2.2", "level": "AA", "from": "2023-10-05", "status": "benchmark" }
+      ],
+      "deadlines": [],
+      "sources": ["https://www.legislation.gov.uk/ukpga/2010/15/contents"],
+      "verified_at": null
+    },
+    {
+      "id": "ada-title-ii",
+      "name": "ADA Title II (2024 rule, as amended)",
+      "short": "ADA Title II",
+      "jurisdiction": "US",
+      "kind": "law",
+      "summary": "Websites and apps of US state and local governments. The Department of Justice has signalled further rulemaking.",
+      "obligations": [
+        { "standard": "WCAG 2.1", "wcag": "2.1", "level": "AA", "from": "2024-04-24", "status": "in-force" }
+      ],
+      "deadlines": [
+        { "date": "2027-04-26", "label": "Compliance date for governments serving 50,000 people or more" },
+        { "date": "2028-04-26", "label": "Compliance date for smaller governments and special districts" }
+      ],
+      "sources": ["https://www.ada.gov/resources/2024-03-08-web-rule/"],
+      "verified_at": null
+    },
+    {
+      "id": "ada-title-iii",
+      "name": "ADA Title III",
+      "short": "ADA Title III",
+      "jurisdiction": "US",
+      "kind": "law",
+      "summary": "Businesses open to the public. There's no web regulation; courts and settlements generally use WCAG 2.1 AA.",
+      "obligations": [
+        { "standard": "WCAG 2.1 (in practice)", "wcag": "2.1", "level": "AA", "from": "2018-06-05", "status": "benchmark" }
+      ],
+      "deadlines": [],
+      "sources": ["https://www.ada.gov/"],
+      "verified_at": null
+    },
+    {
+      "id": "section-508",
+      "name": "Section 508 (Revised 2017)",
+      "short": "Section 508",
+      "jurisdiction": "US",
+      "kind": "law",
+      "summary": "US federal agencies and what they buy.",
+      "obligations": [
+        { "standard": "WCAG 2.0", "wcag": "2.0", "level": "AA", "from": "2018-01-18", "status": "in-force" }
+      ],
+      "deadlines": [],
+      "sources": ["https://www.access-board.gov/ict/"],
+      "verified_at": null
+    },
+    {
+      "id": "aca",
+      "name": "Accessible Canada Act",
+      "short": "ACA",
+      "jurisdiction": "Canada",
+      "kind": "law",
+      "summary": "Federally regulated organisations in Canada. Uses CAN/ASC–EN 301 549.",
+      "obligations": [
+        { "standard": "CAN/ASC–EN 301 549", "wcag": "2.1", "level": "AA", "from": "2019-07-11", "status": "in-force" }
+      ],
+      "deadlines": [],
+      "sources": ["https://laws-lois.justice.gc.ca/eng/acts/A-0.6/"],
+      "verified_at": null
+    },
+    {
+      "id": "aoda",
+      "name": "Accessibility for Ontarians with Disabilities Act (IASR)",
+      "short": "AODA",
+      "jurisdiction": "Ontario",
+      "kind": "law",
+      "summary": "Ontario organisations with 50 or more employees, and the public sector.",
+      "obligations": [
+        { "standard": "WCAG 2.0", "wcag": "2.0", "level": "AA", "from": "2021-01-01", "status": "in-force" }
+      ],
+      "deadlines": [],
+      "sources": ["https://www.ontario.ca/laws/regulation/110191"],
+      "verified_at": null
+    }
+  ]
+}
