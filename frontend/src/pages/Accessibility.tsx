@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState } from "react";
-import { useForm, usePage } from "@inertiajs/react";
+import { Fragment, useEffect, useMemo, useState, type FormEvent } from "react";
+import { router, useForm, usePage } from "@inertiajs/react";
 import { AlertTriangle, ChevronDown, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import { AppShell } from "@/layouts/AppShell";
 import { AppLink } from "@/components/app-link";
@@ -10,13 +10,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useHashTab } from "@/hooks/use-hash-tab";
 import { cn } from "@/lib/utils";
 import type { ShellProps } from "@/lib/types";
 
 type Status = "fail" | "review" | "pass" | "na" | "untested";
 type Impact = "critical" | "serious" | "moderate" | "minor";
 
-type CriterionRow = { id: string; name: string; level: string; status: Status; impact: Impact | null; elements: number; types: number; penalty: number };
+type CriterionRow = { id: string; name: string; level: string; status: Status; impact: Impact | null; elements: number; types: number; penalty: number; byHand: boolean };
+
+type PathStep = { ids: string[]; name: string; impact: Impact | null; score: number; grade: string; gain: number };
 
 type Grade = {
   label: string;
@@ -24,8 +28,9 @@ type Grade = {
   grade: "A" | "B" | "C" | "D" | "F";
   criteria: CriterionRow[];
   counts: Record<Status, number>;
-  coverage: { tested: number; total: number };
+  coverage: { tested: number; auto: number; byHand: number; total: number };
   version: string;
+  path: PathStep[];
 };
 
 type Obligation = { standard: string; wcag: string; level: string; from: string | null; status: string; note?: string };
@@ -62,9 +67,25 @@ type Issue = {
   summary: string;
   example_url: string;
   change: "new" | "still" | "back" | null;
+  states: string[];
+  status: IssueStatus | null;
+  shot: boolean;
 };
 
-type Element = { url: string; path: string; page_type: string; device: string; selector: string; html: string; summary: string };
+type IssueStatus = {
+  status: "in_progress" | "false_positive" | "accepted";
+  label: string;
+  note: string | null;
+  by: string | null;
+  at: string;
+  assignee: { id: number; name: string } | null;
+};
+
+type Fix = { why: string; before: string; after: string };
+
+type ManualCheck = { result: "pass" | "fail" | "na"; impact: Impact | null; note: string | null; by: string | null; at: string; expires: string; applies: boolean; expired: boolean };
+
+type Element = { url: string; path: string; page_type: string; device: string; state: string; selector: string; html: string; summary: string };
 
 type Report = {
   id: string;
@@ -81,11 +102,19 @@ type Report = {
   grades: Record<string, Grade>;
   laws: Law[];
   issues: Issue[];
+  fixes: Record<string, Fix>;
+  manual: Record<string, ManualCheck>;
+  reportUrl: string;
   fixed: { fingerprint: string; rule: string; help: string; criteria: string[]; impact: Impact; pages: number; selector: string }[];
   pageRows: { url: string; path: string; page_type: string; device: string; violations: number; incomplete: number; error: string; at: string }[];
   compared: boolean;
   csvUrl: string;
   elementsUrl: string;
+  pictureUrl: string;
+  readoutUrl: string;
+  readoutPages: { url: string; devices: string[] }[];
+  excluded: number;
+  releases: { release: string; at: string; href: string }[];
 };
 
 type Props = ShellProps & {
@@ -97,8 +126,23 @@ type Props = ShellProps & {
   targets: { key: string; label: string }[];
   siteLaws: string[];
   allLaws: { id: string; short: string; name: string; jurisdiction: string }[];
-  setup: { urls: number; urlSample: string[]; sample: number; sampleChoices: number[]; weekly: boolean; maxPages: number; maxUrls: number; origin: string };
-  urls: { scan: string | null; import: string | null; clear: string | null; settings: string | null; preview: string | null };
+  setup: {
+    urls: number;
+    urlSample: string[];
+    sample: number;
+    sampleChoices: number[];
+    weekly: boolean;
+    shared: boolean;
+    maxPages: number;
+    maxUrls: number;
+    origin: string;
+    githubRepo: string | null;
+  };
+  urls: { scan: string | null; import: string | null; clear: string | null; settings: string | null; preview: string | null; status: string | null; manual: string | null };
+  statuses: { key: IssueStatus["status"]; label: string }[];
+  users: { id: number; name: string }[];
+  me: number | null;
+  manualResults: { key: ManualCheck["result"]; label: string }[];
 };
 
 const STATUS_WORD: Record<Status, string> = {
@@ -122,11 +166,12 @@ const CHANGE_WORD = { new: "New", still: "Still there", back: "Back again" } as 
 
 const gradeClass = (g: string) => (g === "A" || g === "B" ? "text-good" : g === "C" ? "text-ni" : "text-poor");
 
-function StatusBadge({ status }: { status: Status }) {
+function StatusBadge({ status, byHand }: { status: Status; byHand?: boolean }) {
   return (
     <span className={cn("inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap", STATUS_CLASS[status])}>
       <span aria-hidden>{STATUS_SHAPE[status]}</span>
-      {STATUS_WORD[status]}
+      {byHand ? (status === "pass" ? "Passes" : STATUS_WORD[status]) : STATUS_WORD[status]}
+      {byHand && <span className="font-normal">(by hand)</span>}
     </span>
   );
 }
@@ -135,10 +180,21 @@ function GradeLetter({ grade, className }: { grade: string; className?: string }
   return <span className={cn("font-semibold tabular-nums", gradeClass(grade), className)}>{grade}</span>;
 }
 
+const TABS = ["summary", "fix", "history", "setup"];
+
 export default function AccessibilityPage(props: Props) {
-  const { report, running, urls } = props;
+  const { report, running, urls, target } = props;
   usePollWhile(!!running, 10000);
   const errors = usePage().props.errors as Record<string, string> | undefined;
+  const canSetUp = !!(urls.import || urls.settings);
+  const [tab, setTab] = useHashTab(report ? (canSetUp ? TABS : TABS.slice(0, 3)) : canSetUp ? ["summary", "setup"] : ["summary"], {
+    elements: "fix",
+    criteria: "fix",
+    "screen-reader": "fix",
+    "pages-to-scan": "setup",
+  });
+  // The grade being looked at, shared by the Summary and Fix tabs.
+  const [view, setView] = useState(target);
 
   return (
     <AppShell
@@ -159,19 +215,45 @@ export default function AccessibilityPage(props: Props) {
         </p>
       )}
       {running && <Progress r={running} />}
-      {report ? (
-        <ReportView {...props} report={report} />
-      ) : (
-        !running && (
-          <Section title="No scans yet">
-            <Empty>
-              Scans check your lab test pages, the busiest pages from real traffic, and any pages you import below, at desktop and mobile sizes.
-              {urls.scan ? " Press Scan now to start one." : " Ask someone with an account to start one."}
-            </Empty>
-          </Section>
-        )
-      )}
-      {(urls.import || urls.settings) && <Setup {...props} />}
+      <Tabs value={tab} onValueChange={setTab} className="min-w-0 gap-5">
+        <TabsList className="w-full sm:w-fit">
+          <TabsTrigger value="summary">Summary</TabsTrigger>
+          {report && <TabsTrigger value="fix">What to fix</TabsTrigger>}
+          {report && <TabsTrigger value="history">History</TabsTrigger>}
+          {canSetUp && <TabsTrigger value="setup">Setup</TabsTrigger>}
+        </TabsList>
+        <TabsContent value="summary" className="flex flex-col gap-5">
+          {report ? (
+            <SummaryTab {...props} report={report} view={view} setView={setView} openFix={() => setTab("fix")} />
+          ) : (
+            !running && (
+              <Section title="No scans yet">
+                <Empty>
+                  Scans check your lab test pages, the busiest pages from real traffic, and any pages you import in Setup, at desktop and mobile sizes.
+                  {urls.scan ? " Press Scan now to start one." : " Ask someone with an account to start one."}
+                </Empty>
+              </Section>
+            )
+          )}
+        </TabsContent>
+        {report && (
+          <TabsContent value="fix" className="flex flex-col gap-5">
+            <FixTab {...props} report={report} view={view} setView={setView} />
+          </TabsContent>
+        )}
+        {report && (
+          <TabsContent value="history" className="flex flex-col gap-5">
+            {report.compared && <Fixed rows={report.fixed} />}
+            <History {...props} report={report} />
+            <PagesScanned rows={report.pageRows} />
+          </TabsContent>
+        )}
+        {canSetUp && (
+          <TabsContent value="setup" className="flex flex-col gap-5">
+            <Setup {...props} />
+          </TabsContent>
+        )}
+      </Tabs>
     </AppShell>
   );
 }
@@ -193,9 +275,29 @@ function Progress({ r }: { r: NonNullable<Props["running"]> }) {
   );
 }
 
-function ReportView(props: Props & { report: Report }) {
-  const { report, targets, target } = props;
-  const [view, setView] = useState(target);
+type ViewProps = { view: string; setView: (k: string) => void };
+
+/** Which of the nine WCAG grades the page shows. */
+function ViewPicker({ targets, target, view, setView, id }: Pick<Props, "targets" | "target"> & ViewProps & { id: string }) {
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor={id} className="text-xs text-muted-foreground">
+        Show grade for
+      </label>
+      <NativeSelect id={id} className="w-60 max-w-full" value={view} onChange={(e) => setView(e.target.value)}>
+        {targets.map((t) => (
+          <option key={t.key} value={t.key}>
+            {t.label}
+            {t.key === target ? " (your target)" : ""}
+          </option>
+        ))}
+      </NativeSelect>
+    </div>
+  );
+}
+
+function SummaryTab(props: Props & { report: Report; openFix: () => void } & ViewProps) {
+  const { report, target, view, setView, history, openFix } = props;
   const g = report.grades[view] ?? report.grades[target];
 
   return (
@@ -210,195 +312,408 @@ function ReportView(props: Props & { report: Report }) {
         description={
           <>
             Scan of {report.pages} {report.pages === 1 ? "page" : "pages"} ({report.types} page {report.types === 1 ? "type" : "types"}) at desktop and mobile, {report.ago}
-            {report.by ? ` by ${report.by}` : ""}.{report.errors > 0 && ` ${report.errors} of ${report.scans} page scans couldn’t load the page; see Pages scanned.`}
+            {report.by ? ` by ${report.by}` : ""}.{report.errors > 0 && ` ${report.errors} of ${report.scans} page scans couldn’t load the page; see History.`}
           </>
         }
-        action={
-          <div className="grid gap-1.5">
-            <label htmlFor="a11y-view" className="text-xs text-muted-foreground">
-              Show grade for
-            </label>
-            <NativeSelect id="a11y-view" className="w-60 max-w-full" value={view} onChange={(e) => setView(e.target.value)}>
-              {targets.map((t) => (
-                <option key={t.key} value={t.key}>
-                  {t.label}
-                  {t.key === target ? " (your target)" : ""}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
-        }
+        action={<ViewPicker {...props} id="a11y-view" />}
       >
-        <div className="grid gap-6 xl:grid-cols-[auto_1fr] xl:items-center">
-          <div className="flex items-center gap-5">
-            <div className="grid size-24 place-items-center rounded-2xl border-2 text-6xl" aria-hidden>
-              <GradeLetter grade={g.grade} />
-            </div>
-            <div className="grid gap-1">
-              <div className="text-sm text-muted-foreground">{g.label}{view === target ? ", your target" : ""}</div>
-              <div className="text-2xl font-semibold">
-                <span className="sr-only">Grade </span>
-                <GradeLetter grade={g.grade} className="sr-only" />
-                <span className="tabular-nums">{g.score}</span>
-                <span className="text-base font-normal text-muted-foreground"> / 100</span>
+        <div className="grid gap-5">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="flex items-baseline gap-3">
+              <GradeLetter grade={g.grade} className="text-5xl leading-none" />
+              <div>
+                <div className="text-2xl font-semibold">
+                  <span className="sr-only">Grade {g.grade}, </span>
+                  <span className="tabular-nums">{g.score}</span>
+                  <span className="text-base font-normal text-muted-foreground"> / 100</span>
+                </div>
+                <div className="text-sm text-muted-foreground">
+                  {g.label}
+                  {view === target ? ", your target" : ""}, on automated checks{g.coverage.byHand > 0 ? " and checks by hand" : ""}
+                </div>
               </div>
-              <div className="text-sm text-muted-foreground">
-                {g.counts.fail} failing · {g.counts.review} to check · {g.coverage.tested} of {g.coverage.total} criteria tested automatically
-              </div>
             </div>
+            {view === target && <Trend history={history} />}
+            {g.path.length > 0 && (
+              <p className="text-sm sm:ml-auto">
+                Fixing {g.path.length === 1 ? "1 criterion" : `${g.path.length} criteria`} gets this to{" "}
+                <GradeLetter grade={g.path[g.path.length - 1].grade} />.{" "}
+                <Button variant="link" className="h-auto p-0" onClick={openFix}>
+                  See what to fix
+                </Button>
+              </p>
+            )}
           </div>
+          <Coverage g={g} />
           <GradeMatrix grades={report.grades} view={view} target={target} onPick={setView} />
         </div>
         <Hint className="mt-4">
           A: 90 or more with no critical or serious failures. B: 80 or more with no critical failures. C: 65 or more. D: 50 or more. F: below 50, or a critical failure on a
-          key journey. Each failing criterion costs points by how serious it is and how many page types it’s on. Criteria automated checks can’t test (
-          {g.coverage.total - g.coverage.tested} here) don’t count either way: check those by hand. Grading version {g.version}, axe-core {report.axe || "unknown"}.
+          key journey. Each failing criterion costs points by how serious it is and how many page types it’s on. Criteria nobody has checked yet don’t count either way. Grading
+          version {g.version}, axe-core {report.axe || "unknown"}.
+          {report.excluded > 0 && ` ${report.excluded} ${report.excluded === 1 ? "element" : "elements"} marked “not a real problem” are left out of the grade.`}
         </Hint>
       </Section>
 
-      <Laws laws={report.laws} grades={report.grades} onPick={setView} />
-      <Issues report={report} criteria={g} />
-      <Criteria g={g} />
-      {report.compared && <Fixed rows={report.fixed} />}
-      <PagesScanned rows={report.pageRows} />
-      <History {...props} />
+      <Laws laws={report.laws} grades={report.grades} onPick={setView} admin={!!props.urls.settings} />
     </>
   );
 }
 
-/** All nine grades at a glance: WCAG versions down, levels across. A real table, so screen readers get the headers. */
-function GradeMatrix({ grades, view, target, onPick }: { grades: Record<string, Grade>; view: string; target: string; onPick: (k: string) => void }) {
-  const versions = ["2.0", "2.1", "2.2"];
-  const levels = ["A", "AA", "AAA"];
+/** Score over recent scans at the target: a small line, with the words for screen readers. */
+function Trend({ history }: { history: Props["history"] }) {
+  if (history.length < 2) return null;
+  const w = 120;
+  const h = 32;
+  const pts = history.map((s, i) => [(i / (history.length - 1)) * (w - 4) + 2, h - 2 - (Math.max(0, Math.min(100, s.score)) / 100) * (h - 4)]);
+  const first = history[0];
+  const last = history[history.length - 1];
+  const diff = Math.round((last.score - first.score) * 10) / 10;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full max-w-md text-sm">
-        <caption className="sr-only">Grades for each WCAG version and level. Choose one to see its details.</caption>
-        <thead>
-          <tr>
-            <th scope="col" className="px-2 py-1 text-left font-medium text-muted-foreground">
-              WCAG
-            </th>
-            {levels.map((l) => (
-              <th key={l} scope="col" className="px-2 py-1 text-center font-medium whitespace-nowrap text-muted-foreground">
-                Level {l}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {versions.map((v) => (
-            <tr key={v}>
-              <th scope="row" className="px-2 py-1 text-left font-medium">
-                {v}
-              </th>
-              {levels.map((l) => {
-                const k = `${v}-${l}`;
-                const gr = grades[k];
-                if (!gr) return <td key={k} />;
-                return (
-                  <td key={k} className="p-0.5 text-center">
-                    <button
-                      type="button"
-                      onClick={() => onPick(k)}
-                      aria-pressed={view === k}
-                      aria-label={`WCAG ${v} ${l}: grade ${gr.grade}, ${gr.score} out of 100${k === target ? ", your target" : ""}`}
-                      className={cn(
-                        "w-full rounded-md border px-2 py-1.5 outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                        view === k && "border-primary bg-primary/5",
-                        k === target && "font-semibold",
-                      )}
-                    >
-                      <GradeLetter grade={gr.grade} /> <span className="text-xs text-muted-foreground tabular-nums">{Math.round(gr.score)}</span>
-                      {k === target && <span className="ml-1 text-[0.65rem] text-primary">target</span>}
-                    </button>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <svg viewBox={`0 0 ${w} ${h}`} className="h-8 w-30" aria-hidden>
+        <line x1="2" x2={w - 2} y1={h - 2 - 0.9 * (h - 4)} y2={h - 2 - 0.9 * (h - 4)} stroke="currentColor" strokeOpacity={0.2} strokeDasharray="2 2" />
+        <polyline points={pts.map((p) => p.join(",")).join(" ")} fill="none" stroke="var(--wcag-aa)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+        <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r={2.5} fill="var(--wcag-aa)" />
+      </svg>
+      <span>
+        <span className="sr-only">
+          Over the last {history.length} scans, from {first.score} on {first.at} to {last.score} on {last.at}:{" "}
+        </span>
+        {diff === 0 ? "No change" : `${diff > 0 ? "Up" : "Down"} ${Math.abs(diff)}`} over {history.length} scans
+      </span>
     </div>
   );
 }
 
-function Laws({ laws, grades, onPick }: { laws: Law[]; grades: Record<string, Grade>; onPick: (k: string) => void }) {
+const COVERAGE: { key: Status; label: string; className: string }[] = [
+  { key: "fail", label: "Fail", className: "bg-poor" },
+  { key: "review", label: "Need a check", className: "bg-ni" },
+  { key: "pass", label: "No problems found", className: "bg-good" },
+  { key: "na", label: "Not on these pages", className: "bg-muted-foreground/40" },
+  { key: "untested", label: "Need a person", className: "bg-transparent" },
+];
+
+/** Where each criterion stands, as one bar: the grade only knows about the coloured part. */
+function Coverage({ g }: { g: Grade }) {
+  const total = g.coverage.total || 1;
+  return (
+    <div className="grid gap-2">
+      <div className="flex h-3 overflow-hidden rounded-full border bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--muted)_4px_8px)]" aria-hidden>
+        {COVERAGE.map((c) => g.counts[c.key] > 0 && <div key={c.key} className={cn("h-full", c.className)} style={{ width: `${(100 * g.counts[c.key]) / total}%` }} />)}
+      </div>
+      <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        {COVERAGE.map((c) => (
+          <li key={c.key} className="flex items-center gap-1.5">
+            <span
+              className={cn("inline-block size-2.5 rounded-sm border", c.className, c.key === "untested" && "bg-[repeating-linear-gradient(135deg,transparent_0_2px,var(--muted-foreground)_2px_3px)]")}
+              aria-hidden
+            />
+            <span className="font-medium text-foreground tabular-nums">{g.counts[c.key]}</span> {c.label}
+          </li>
+        ))}
+        <li>
+          of {g.coverage.total} criteria. {g.coverage.auto} had automated checks
+          {g.coverage.byHand > 0 && `; ${g.coverage.byHand} ${g.coverage.byHand === 1 ? "has" : "have"} a result by hand`}.
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+/** The quickest way to an A at the level being viewed: fix the costliest criterion first. */
+function PathToTarget({ g }: { g: Grade }) {
+  if (g.path.length === 0) {
+    return g.counts.fail === 0 ? null : (
+      <p className="text-sm text-muted-foreground">
+        {g.label} is already an A on automated checks. Fixing the {g.counts.fail} {g.counts.fail === 1 ? "criterion" : "criteria"} still failing gets the score to 100.
+      </p>
+    );
+  }
+  const end = g.path[g.path.length - 1];
+  return (
+    <Section
+      title={`The quickest way to ${end.grade === "A" ? "an A" : `a ${end.grade}`} at ${g.label}`}
+      description={`Now ${g.grade} (${g.score}). Fix these in order: each step is the criterion costing the most points, with the score after it. One fix often clears many pages, because it’s usually one template or component.`}
+    >
+      <ol className="grid gap-2">
+        {g.path.map((s, n) => (
+          <li key={s.ids.join()} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm">
+            <span className="grid size-6 place-items-center rounded-full bg-muted text-xs font-medium tabular-nums" aria-hidden>
+              {n + 1}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="sr-only">Step {n + 1}: </span>
+              Fix <span className="font-medium tabular-nums">{s.ids[0]}</span> {s.name}
+              {s.ids.length > 1 && <span className="text-muted-foreground"> (and {s.ids.slice(1).join(", ")}, which it depends on)</span>}
+              {s.impact && <span className="text-muted-foreground"> · {IMPACT_WORD[s.impact]}</span>}
+            </span>
+            <span className="tabular-nums">
+              <span className="text-good">+{s.gain}</span>
+              <span className="text-muted-foreground"> → </span>
+              {s.score} <GradeLetter grade={s.grade} />
+            </span>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
+const VERSIONS = ["2.0", "2.1", "2.2"];
+const LEVELS = ["A", "AA", "AAA"];
+/** Rings, outer to inner: A, AA, AAA, each in its own level colour so they read apart. */
+const RING_R = [52, 38, 24];
+const RING_COLOR = ["var(--wcag-a)", "var(--wcag-aa)", "var(--wcag-aaa)"];
+
+/**
+ * All nine grades at a glance: one card per WCAG version, each with a ring per level
+ * filled to its score. The card and ring being viewed are highlighted. The rings are
+ * a picture of the list under them, which holds the words (and switches the view).
+ */
+function GradeMatrix({ grades, view, target, onPick }: { grades: Record<string, Grade>; view: string; target: string; onPick: (k: string) => void }) {
+  const [viewVersion] = view.split("-");
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      {VERSIONS.map((v) => {
+        const active = v === viewVersion;
+        return (
+          <section
+            key={v}
+            aria-labelledby={`wcag-card-${v}`}
+            className={cn("grid justify-items-center gap-3 rounded-xl border p-4 motion-safe:transition-colors", active ? "border-primary bg-primary/5" : "border-border")}
+          >
+            <h3 id={`wcag-card-${v}`} className={cn("text-sm font-medium", !active && "text-muted-foreground")}>
+              WCAG {v}
+            </h3>
+            <Rings version={v} grades={grades} view={view} />
+            <ul className="grid w-full gap-1">
+              {LEVELS.map((l, i) => {
+                const k = `${v}-${l}`;
+                const gr = grades[k];
+                if (!gr) return null;
+                return (
+                  <li key={k}>
+                    <button
+                      type="button"
+                      onClick={() => onPick(k)}
+                      aria-pressed={view === k}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-md px-2 py-1 text-sm outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                        view === k && "bg-muted",
+                      )}
+                    >
+                      <RingKey index={i} />
+                      {/* Hidden words around the visible ones, so the button's name starts with what people see (WCAG 2.5.3). */}
+                      <span className="sr-only">WCAG {v} </span>
+                      <span className="w-9 text-left font-medium">{l}</span>
+                      <span className="sr-only"> grade </span>
+                      <GradeLetter grade={gr.grade} />{" "}
+                      <span className="text-xs text-muted-foreground tabular-nums">{Math.round(gr.score)}</span>
+                      <span className="sr-only"> out of 100</span>{" "}
+                      {k === target && <span className="ml-auto text-[0.65rem] font-medium text-primary">target</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Three rings, outer A to inner AAA, each filled to its score. Decorative: the list under them says the same in words. */
+function Rings({ version, grades, view }: { version: string; grades: Record<string, Grade>; view: string }) {
+  return (
+    <svg viewBox="0 0 120 120" className="size-44 sm:size-36 md:size-44 lg:size-52 xl:size-60" aria-hidden>
+      {LEVELS.map((l, i) => {
+        const k = `${version}-${l}`;
+        const gr = grades[k];
+        const r = RING_R[i];
+        const c = 2 * Math.PI * r;
+        const score = Math.max(0, Math.min(100, gr?.score ?? 0));
+        const picked = view === k;
+        return (
+          <g key={k} transform="rotate(-90 60 60)">
+            <circle cx="60" cy="60" r={r} fill="none" strokeWidth={9} stroke={RING_COLOR[i]} strokeOpacity={0.15} />
+            {gr && score > 0 && (
+              <circle
+                cx="60"
+                cy="60"
+                r={r}
+                fill="none"
+                strokeWidth={picked ? 11 : 9}
+                strokeLinecap="round"
+                stroke={RING_COLOR[i]}
+                strokeDasharray={`${(score / 100) * c} ${c}`}
+                className={cn("motion-safe:transition-all motion-safe:duration-500", view.startsWith(version) && !picked && "opacity-60")}
+              />
+            )}
+          </g>
+        );
+      })}
+      <text x="60" y="60" textAnchor="middle" dominantBaseline="central" className="fill-foreground text-[15px] font-semibold">
+        {version}
+      </text>
+    </svg>
+  );
+}
+
+/** Which ring a row is: a small bullseye with that ring drawn in its colour. */
+function RingKey({ index }: { index: number }) {
+  return (
+    <svg viewBox="0 0 16 16" className="size-4 shrink-0" aria-hidden>
+      {[7, 4.75, 2.5].map((r, i) => (
+        <circle key={r} cx="8" cy="8" r={r} fill="none" strokeWidth={i === index ? 2 : 1} stroke={i === index ? RING_COLOR[i] : "currentColor"} strokeOpacity={i === index ? 1 : 0.25} />
+      ))}
+    </svg>
+  );
+}
+
+function Laws({ laws, grades, onPick, admin }: { laws: Law[]; grades: Record<string, Grade>; onPick: (k: string) => void; admin: boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
   return (
     <Section
       title="Laws and standards"
-      description="How the site does against what each law checks today, and what changes are coming. Which laws apply depends on who you are and who you serve: ask a lawyer if you’re unsure."
+      description="The laws chosen in Setup, how the site does against what each checks today, and what changes are coming. Which laws apply depends on who you are and who you serve: ask a lawyer if you’re unsure."
     >
-      <div className="grid gap-4 md:grid-cols-2">
-        {laws.map((l) => {
-          const gr = l.target ? grades[l.target] : null;
-          return (
-            <article key={l.id} className="grid content-start gap-2 rounded-lg border p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h3 className="font-medium">{l.name}</h3>
-                  <div className="text-xs text-muted-foreground">
-                    {l.jurisdiction}
-                    {l.instrument ? ` · ${l.instrument}` : ""}
-                  </div>
-                </div>
-                {gr && (
-                  <button type="button" onClick={() => l.target && onPick(l.target)} className="shrink-0 text-right hover:underline" aria-label={`Show the ${gr.label} grade`}>
-                    <GradeLetter grade={gr.grade} className="text-3xl" />
-                    <div className="text-xs text-muted-foreground tabular-nums">{gr.score}</div>
-                  </button>
-                )}
-              </div>
-              <p className="text-sm text-muted-foreground">{l.summary}</p>
-              {l.current ? (
-                <p className="text-sm">
-                  Checked against <strong className="font-medium">{standardName(l.current)}</strong>
-                  {l.current.status === "benchmark" && ", the usual benchmark"}
-                  {gr && `: ${gr.counts.fail} failing criteria.`}
-                </p>
-              ) : (
-                <p className="text-sm">Nothing in force yet.</p>
-              )}
-              {l.upcoming.map((u) => (
-                <div key={u.standard} className="rounded-md border border-ni/40 bg-ni/5 p-2.5 text-sm">
-                  <div className="font-medium">
-                    Coming: {standardName(u)}{u.from ? ` from ${u.from}` : ", date to be confirmed"}
-                  </div>
-                  <div className="text-muted-foreground">
-                    Adds {u.extra} criteria; {u.extraFailing.length ? `${u.extraFailing.length} of them fail now (${u.extraFailing.join(", ")})` : "none of them fail now"}. Grade at that level:{" "}
-                    <GradeLetter grade={u.grade} />.
-                  </div>
-                  {u.note && <div className="mt-1 text-xs text-muted-foreground">{u.note}</div>}
-                </div>
-              ))}
-              {l.deadlines.length > 0 && (
-                <ul className="grid gap-0.5 text-sm">
-                  {l.deadlines.map((d) => (
-                    <li key={d.date}>
-                      <span className="font-medium tabular-nums">{d.date}</span>: {d.label}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                {!l.verified_at && (
-                  <span className="inline-flex items-center gap-1 text-ni">
-                    <AlertTriangle className="size-3" aria-hidden /> Not yet checked against the source
-                  </span>
-                )}
-                {l.sources.map((s) => (
-                  <a key={s} href={s} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-                    Source <span className="sr-only">for {l.short} (opens in a new tab)</span>
-                    <ExternalLink className="size-3" aria-hidden />
-                  </a>
-                ))}
-              </div>
-            </article>
-          );
-        })}
+      <div className="overflow-x-auto">
+        <Table>
+          <caption className="sr-only">Laws and standards the site is checked against</caption>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-8">
+                <span className="sr-only">Open</span>
+              </TableHead>
+              <TableHead>Law</TableHead>
+              <TableHead>Checks against</TableHead>
+              <TableHead className="text-right">Grade</TableHead>
+              <TableHead>Coming</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {laws.map((l) => {
+              const gr = l.target ? grades[l.target] : null;
+              const isOpen = open === l.id;
+              const id = `law-${l.id}`;
+              return (
+                <Fragment key={l.id}>
+                  <TableRow className="align-top">
+                    <TableCell>
+                      <Button variant="ghost" size="icon" className="size-7" aria-expanded={isOpen} aria-controls={id} onClick={() => setOpen(isOpen ? null : l.id)} aria-label={`${isOpen ? "Close" : "Open"} ${l.name}`}>
+                        {isOpen ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
+                      </Button>
+                    </TableCell>
+                    <TableCell className="min-w-48 whitespace-normal">
+                      <div className="font-medium">{l.name}</div>
+                      <div className="text-xs text-muted-foreground">{l.jurisdiction}</div>
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-sm">
+                      {l.current ? standardName(l.current) : "Nothing in force yet"}
+                      {gr && <div className="text-xs text-muted-foreground">{gr.counts.fail} failing criteria</div>}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {gr && l.target && (
+                        <button type="button" onClick={() => onPick(l.target!)} className="rounded hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 outline-none">
+                          <span className="sr-only">Show the {gr.label} grade: </span>
+                          <GradeLetter grade={gr.grade} className="text-lg" /> <span className="text-xs text-muted-foreground tabular-nums">{gr.score}</span>
+                        </button>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-normal text-sm">
+                      {l.upcoming.length === 0
+                        ? <span className="text-muted-foreground">No change announced</span>
+                        : l.upcoming.map((u) => (
+                            <div key={u.standard}>
+                              {standardName(u)} {u.from ? `from ${u.from}` : "(date to be confirmed)"}: <GradeLetter grade={u.grade} />
+                            </div>
+                          ))}
+                    </TableCell>
+                  </TableRow>
+                  {isOpen && (
+                    <TableRow id={id}>
+                      <TableCell />
+                      <TableCell colSpan={4} className="whitespace-normal">
+                        <div className="grid gap-2 py-1 text-sm">
+                          <p className="text-muted-foreground">{l.summary}</p>
+                          {l.instrument && <p className="text-xs text-muted-foreground">{l.instrument}</p>}
+                          {l.current?.status === "benchmark" && <p>{standardName(l.current)} is the usual benchmark for this law, not written into it.</p>}
+                          {l.upcoming.map((u) => (
+                            <div key={u.standard} className="rounded-md border border-ni/40 bg-ni/5 p-2.5">
+                              <div className="font-medium">
+                                Coming: {standardName(u)}
+                                {u.from ? ` from ${u.from}` : ", date to be confirmed"}
+                              </div>
+                              <div className="text-muted-foreground">
+                                Adds {u.extra} criteria; {u.extraFailing.length ? `${u.extraFailing.length} of them fail now (${u.extraFailing.join(", ")})` : "none of them fail now"}.
+                              </div>
+                              {u.note && <div className="mt-1 text-xs text-muted-foreground">{u.note}</div>}
+                            </div>
+                          ))}
+                          {l.deadlines.length > 0 && (
+                            <ul className="grid gap-0.5">
+                              {l.deadlines.map((d) => (
+                                <li key={d.date}>
+                                  <span className="font-medium tabular-nums">{d.date}</span>: {d.label}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                            {admin && !l.verified_at && (
+                              <span className="inline-flex items-center gap-1 text-ni">
+                                <AlertTriangle className="size-3" aria-hidden /> Not yet checked against the source
+                              </span>
+                            )}
+                            {l.sources.map((s) => (
+                              <a key={s} href={s} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+                                {sourceName(s)} <span className="sr-only">for {l.short} (opens in a new tab)</span>
+                                <ExternalLink className="size-3" aria-hidden />
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
+              );
+            })}
+          </TableBody>
+        </Table>
       </div>
     </Section>
   );
+}
+
+const SOURCE_NAMES: [RegExp, string][] = [
+  [/(^|\.)eur-lex\.europa\.eu$/, "Official text (EUR-Lex)"],
+  [/(^|\.)nda\.ie$/, "NDA Ireland"],
+  [/(^|\.)federalregister\.gov$/, "Federal Register"],
+  [/(^|\.)legislation\.gov\.uk$/, "legislation.gov.uk"],
+  [/(^|\.)gov\.uk$/, "GOV.UK"],
+  [/(^|\.)w3\.org$/, "W3C"],
+  [/(^|\.)ada\.gov$/, "ADA.gov"],
+  [/(^|\.)section508\.gov$/, "Section508.gov"],
+  [/(^|\.)access-board\.gov$/, "US Access Board"],
+  [/(^|\.)ecfr\.gov$/, "eCFR"],
+  [/(^|\.)laws-lois\.justice\.gc\.ca$/, "Justice Laws (Canada)"],
+  [/(^|\.)ontario\.ca$/, "Ontario.ca"],
+  [/(^|\.)etsi\.org$/, "ETSI"],
+  [/(^|\.)ec\.europa\.eu$/, "European Commission"],
+];
+
+/** A link's name from its host, so several sources on one law read apart. */
+function sourceName(url: string) {
+  let host = "";
+  try {
+    host = new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return "Source";
+  }
+  return SOURCE_NAMES.find(([re]) => re.test(host))?.[1] ?? host;
 }
 
 /** "WCAG 2.2 (GDS monitoring)" at AA reads "WCAG 2.2 AA (GDS monitoring)"; "EN 301 549 v3.2.1" reads "EN 301 549 v3.2.1 (WCAG 2.1 AA)". */
@@ -407,11 +722,32 @@ function standardName(o: Obligation) {
   return o.standard.startsWith(v) ? `${v} ${o.level}${o.standard.slice(v.length)}` : `${o.standard} (${v} ${o.level})`;
 }
 
+function FixTab(props: Props & { report: Report } & ViewProps) {
+  const { report, target, view, urls } = props;
+  const g = report.grades[view] ?? report.grades[target];
+  return (
+    <>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Everything below counts for <strong className="font-medium text-foreground">{g.label}</strong>: grade <GradeLetter grade={g.grade} />, {g.score} / 100.
+        </p>
+        <ViewPicker {...props} id="a11y-view-fix" />
+      </div>
+      <PathToTarget g={g} />
+      <Issues report={report} criteria={g} statusUrl={urls.status} statuses={props.statuses} users={props.users} me={props.me} githubRepo={props.setup.githubRepo} />
+      <Criteria g={g} report={report} url={urls.manual} results={props.manualResults} />
+      <ScreenReader report={report} />
+    </>
+  );
+}
+
 const PAGE = 50;
 
-function Issues({ report, criteria }: { report: Report; criteria: Grade }) {
+type Team = { statusUrl: string | null; statuses: Props["statuses"]; users: Props["users"]; me: number | null; githubRepo: string | null };
+
+function Issues({ report, criteria, ...team }: { report: Report; criteria: Grade } & Team) {
   // Start on failures, or on everything when nothing fails, so an all-clear scan still shows what to check.
-  const [kind, setKind] = useState<"fail" | "review" | "all">(() => (report.issues.some((i) => i.kind === "fail") ? "fail" : "all"));
+  const [kind, setKind] = useState<"fail" | "review" | "all" | "mine">(() => (report.issues.some((i) => i.kind === "fail") ? "fail" : "all"));
   const [impact, setImpact] = useState("");
   const [criterion, setCriterion] = useState("");
   const [type, setType] = useState("");
@@ -425,7 +761,7 @@ function Issues({ report, criteria }: { report: Report; criteria: Grade }) {
     (i) =>
       // Only issues that count at the level being viewed: an AAA-only problem isn't something to fix for AA.
       (i.criteria.length === 0 ? kind !== "fail" : i.criteria.some((c) => inView.has(c))) &&
-      (kind === "all" || i.kind === kind) &&
+      (kind === "all" || i.kind === kind || (kind === "mine" && i.status?.assignee?.id === team.me)) &&
       (!impact || i.impact === impact) &&
       (!criterion || i.criteria.includes(criterion)) &&
       (!type || i.types.includes(type)) &&
@@ -441,6 +777,22 @@ function Issues({ report, criteria }: { report: Report; criteria: Grade }) {
         <>
           The same problem on many pages is one row, most serious first. Open a row for every element and page. “Needs a check” means the scanner couldn’t decide (often colour
           contrast over an image): look at it yourself. Showing issues that count for {criteria.label}.
+          {report.releases.length > 0 && report.issues.some((i) => i.change === "new" || i.change === "back") && (
+            <>
+              {" "}
+              New issues most likely came with a release since the last scan:{" "}
+              {report.releases.map((r, n) => (
+                <Fragment key={r.href}>
+                  {n > 0 && ", "}
+                  <AppLink href={r.href} className="text-primary hover:underline">
+                    {r.release}
+                  </AppLink>{" "}
+                  ({r.at})
+                </Fragment>
+              ))}
+              .
+            </>
+          )}
         </>
       }
       action={
@@ -455,6 +807,7 @@ function Issues({ report, criteria }: { report: Report; criteria: Grade }) {
             <option value="fail">Failures ({fails.length})</option>
             <option value="review">Needs a check</option>
             <option value="all">Both</option>
+            {team.me && report.issues.some((i) => i.status?.assignee) && <option value="mine">Given to me</option>}
           </NativeSelect>
         </Field>
         <Field label="Impact" htmlFor="i-impact">
@@ -522,7 +875,7 @@ function Issues({ report, criteria }: { report: Report; criteria: Grade }) {
               </TableHeader>
               <TableBody>
                 {rows.slice(0, shown).map((i) => (
-                  <IssueRow key={i.fingerprint} issue={i} elementsUrl={report.elementsUrl} />
+                  <IssueRow key={i.fingerprint} issue={i} report={report} {...team} />
                 ))}
               </TableBody>
             </Table>
@@ -538,7 +891,33 @@ function Issues({ report, criteria }: { report: Report; criteria: Grade }) {
   );
 }
 
-function IssueRow({ issue: i, elementsUrl }: { issue: Issue; elementsUrl: string }) {
+const STATE_WORD: Record<string, string> = { "menu open": "With the menu open", "cookie banner answered": "After the cookie banner" };
+
+/** A prefilled "new issue" page on GitHub: nothing is sent until the person presses Submit there. */
+function githubIssueUrl(repo: string, i: Issue, report: Report, fix?: Fix) {
+  const body = [
+    `**${i.help}**`,
+    `Impact: ${IMPACT_WORD[i.impact] ?? i.impact} · WCAG ${i.criteria.join(", ") || "best practice"} · ${i.pages} ${i.pages === 1 ? "page" : "pages"}, ${i.elements} ${i.elements === 1 ? "element" : "elements"} (${i.devices.join(" and ")})`,
+    "",
+    `Example page: ${i.example_url}`,
+    `Element: \`${i.selector}\``,
+    i.html ? "```html\n" + i.html.slice(0, 1500) + "\n```" : "",
+    i.summary ? `What to fix:\n${i.summary.slice(0, 1500)}` : "",
+    fix ? `Usually fixed like this:\n\`\`\`html\n${fix.after}\n\`\`\`` : "",
+    `How to fix: ${i.help_url}`,
+    `Report: ${report.reportUrl}#fix`,
+    "",
+    `<sub>From a PerfWatch accessibility scan (rule ${i.rule}, issue ${i.fingerprint}). Guidance, not legal advice.</sub>`,
+  ]
+    .filter((l, n, all) => l !== "" || all[n - 1] !== "")
+    .join("\n");
+  const q = new URLSearchParams({ title: `Accessibility: ${i.help}${i.criteria.length ? ` (WCAG ${i.criteria.join(", ")})` : ""}`, body: body.slice(0, 6000), labels: "accessibility" });
+  return `https://github.com/${repo}/issues/new?${q}`;
+}
+
+function IssueRow({ issue: i, report, statusUrl, statuses, users, githubRepo }: { issue: Issue; report: Report } & Team) {
+  const { elementsUrl, pictureUrl } = report;
+  const fix = report.fixes[i.rule];
   const [open, setOpen] = useState(false);
   const [elements, setElements] = useState<Element[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -558,7 +937,7 @@ function IssueRow({ issue: i, elementsUrl }: { issue: Issue; elementsUrl: string
 
   return (
     <Fragment>
-      <TableRow className="align-top">
+      <TableRow className={cn("align-top", i.status?.status === "false_positive" && "opacity-60")}>
         <TableCell>
           <Button variant="ghost" size="icon" className="size-7" aria-expanded={open} aria-controls={id} onClick={toggle} aria-label={`${open ? "Close" : "Open"} ${i.help}`}>
             {open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
@@ -569,6 +948,12 @@ function IssueRow({ issue: i, elementsUrl }: { issue: Issue; elementsUrl: string
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             {i.kind === "review" && <Tag className="border-ni/40 text-ni">Needs a check</Tag>}
             {i.change && <Tag className={i.change === "still" ? "" : "border-poor/40 text-poor"}>{CHANGE_WORD[i.change]}</Tag>}
+            {i.status && <Tag>{i.status.label}</Tag>}
+            {i.status?.assignee && <Tag>Given to {i.status.assignee.name}</Tag>}
+            {i.types.length > 1 && <Tag>On {i.types.length} page types</Tag>}
+            {i.states.map((st) => (
+              <Tag key={st}>{STATE_WORD[st] ?? st}</Tag>
+            ))}
             <Code className="text-xs break-all">{trimUrl(i.selector, 80)}</Code>
           </div>
         </TableCell>
@@ -583,11 +968,37 @@ function IssueRow({ issue: i, elementsUrl }: { issue: Issue; elementsUrl: string
           <TableCell colSpan={5} className="whitespace-normal">
             <div className="grid gap-3 py-1">
               {i.summary && <pre className="text-sm whitespace-pre-wrap font-sans text-muted-foreground">{i.summary}</pre>}
+              {i.shot && (
+                <figure className="grid gap-1">
+                  <img
+                    src={`${pictureUrl}&key=${i.fingerprint}`}
+                    alt={`The element with this problem, outlined in red: ${i.selector}`}
+                    loading="lazy"
+                    className="max-h-72 max-w-full justify-self-start rounded border object-contain"
+                  />
+                  <figcaption className="text-xs text-muted-foreground">One of the elements, outlined, at desktop size.</figcaption>
+                </figure>
+              )}
+              {fix && <FixExample fix={fix} />}
+              {i.status && (
+                <p className="text-sm text-muted-foreground">
+                  Marked “{i.status.label}”{i.status.by ? ` by ${i.status.by}` : ""} on {i.status.at}
+                  {i.status.assignee ? `, given to ${i.status.assignee.name}` : ""}
+                  {i.status.note ? `: ${i.status.note}` : "."}
+                </p>
+              )}
+              {statusUrl && <StatusForm issue={i} url={statusUrl} statuses={statuses} users={users} />}
               <div className="flex flex-wrap gap-3 text-sm">
                 <a href={i.help_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
                   How to fix this <span className="sr-only">(opens in a new tab)</span>
                   <ExternalLink className="size-3" aria-hidden />
                 </a>
+                {githubRepo && (
+                  <a href={githubIssueUrl(githubRepo, i, report, fix)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
+                    Create GitHub issue <span className="sr-only">in {githubRepo} (opens in a new tab)</span>
+                    <ExternalLink className="size-3" aria-hidden />
+                  </a>
+                )}
                 <span className="text-muted-foreground">
                   Rule <Code>{i.rule}</Code> · {i.types.join(", ")} · {i.devices.join(" and ")}
                 </span>
@@ -608,6 +1019,7 @@ function IssueRow({ issue: i, elementsUrl }: { issue: Issue; elementsUrl: string
                         </a>
                         <Tag>{e.device}</Tag>
                         <Tag>{e.page_type}</Tag>
+                        {e.state && <Tag>{STATE_WORD[e.state] ?? e.state}</Tag>}
                       </div>
                       <Code className="text-xs">{e.selector}</Code>
                       {e.html && <pre className="overflow-x-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap break-all">{e.html}</pre>}
@@ -624,22 +1036,117 @@ function IssueRow({ issue: i, elementsUrl }: { issue: Issue; elementsUrl: string
   );
 }
 
-function Criteria({ g }: { g: Grade }) {
-  const [filter, setFilter] = useState<"problems" | "all">("problems");
-  const rows = filter === "all" ? g.criteria : g.criteria.filter((c) => c.status === "fail" || c.status === "review");
+/** Admins: mark an issue as being fixed, not a real problem, or accepted for now. */
+function StatusForm({ issue, url, statuses, users }: { issue: Issue; url: string; statuses: Props["statuses"]; users: Props["users"] }) {
+  const [status, setStatus] = useState<string>(issue.status?.status ?? "");
+  const [who, setWho] = useState<string>(issue.status?.assignee ? String(issue.status.assignee.id) : "");
+  const [note, setNote] = useState(issue.status?.note ?? "");
+  const [saving, setSaving] = useState(false);
+  const id = `st-${issue.fingerprint.slice(0, 12)}`;
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    router.put(url, { key: issue.fingerprint, status: status || null, note: note || null, rule: issue.rule, assigned_to: who ? Number(who) : null }, { preserveScroll: true, onFinish: () => setSaving(false) });
+  };
+  return (
+    <form onSubmit={save} className="grid gap-2 rounded-md border border-dashed p-2 sm:grid-cols-[12rem_12rem_1fr_auto] sm:items-end">
+      <Field label="Status" htmlFor={`${id}-s`}>
+        <NativeSelect id={`${id}-s`} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">None</option>
+          {statuses.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field label="Given to" htmlFor={`${id}-w`}>
+        <NativeSelect id={`${id}-w`} value={who} onChange={(e) => setWho(e.target.value)}>
+          <option value="">Nobody</option>
+          {users.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field label="Note (optional)" htmlFor={`${id}-n`}>
+        <Input id={`${id}-n`} value={note} maxLength={1000} placeholder="Why, or the ticket number" onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <Button type="submit" size="sm" variant="outline" disabled={saving}>
+        Save status
+      </Button>
+      <Hint className="sm:col-span-4">
+        “Not a real problem” leaves it out of the grade and the release check; “Accepted for now” is still graded but doesn’t stop a release. Giving it to someone with no status marks it
+        “Being fixed”.
+      </Hint>
+    </form>
+  );
+}
+
+/** The usual fix for a rule, as before and after code. */
+function FixExample({ fix }: { fix: Fix }) {
+  return (
+    <div className="grid gap-2 rounded-md border p-3">
+      <p className="text-sm">
+        <span className="font-medium">The usual fix. </span>
+        {fix.why}
+      </p>
+      <div className="grid gap-2 md:grid-cols-2">
+        {(
+          [
+            ["Before", fix.before, "border-poor/40"],
+            ["After", fix.after, "border-good/40"],
+          ] as const
+        ).map(([label, code, border]) => (
+          <figure key={label} className="grid min-w-0 content-start gap-1">
+            <figcaption className="text-xs font-medium text-muted-foreground">{label}</figcaption>
+            <pre className={cn("overflow-x-auto rounded border-l-4 bg-muted p-2 text-xs whitespace-pre-wrap break-words", border)}>
+              <code>{code}</code>
+            </pre>
+          </figure>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type CriteriaFilter = "problems" | "person" | "hand" | "all";
+
+function Criteria({ g, report, url, results }: { g: Grade; report: Report; url: string | null; results: Props["manualResults"] }) {
+  const needsPerson = (c: CriterionRow) => !c.byHand && (c.status === "untested" || c.status === "review");
+  const [filter, setFilter] = useState<CriteriaFilter>("problems");
+  const [open, setOpen] = useState<string | null>(null);
+  const keep: Record<CriteriaFilter, (c: CriterionRow) => boolean> = {
+    problems: (c) => c.status === "fail" || c.status === "review",
+    person: needsPerson,
+    hand: (c) => !!report.manual[c.id],
+    all: () => true,
+  };
+  const rows = g.criteria.filter(keep[filter]);
+  const counts = Object.fromEntries((Object.keys(keep) as CriteriaFilter[]).map((k) => [k, g.criteria.filter(keep[k]).length])) as Record<CriteriaFilter, number>;
   return (
     <Section
+      id="criteria"
       title={`${g.label} criteria`}
-      description="Each success criterion and what the scan found. “Check by hand” criteria (like captions, or whether link text makes sense) need a person; “No problems found” means the automated rules passed, not that a person has checked."
+      description={
+        <>
+          Each success criterion and what the scan found. “Check by hand” criteria (like captions, or whether link text makes sense) need a person; “No problems found” means the
+          automated rules passed, not that a person has checked.
+          {url && " Record what you find by hand and it counts in the grade for this scan and later ones, for a year. A failure the scan finds always wins."}
+        </>
+      }
       action={
-        <NativeSelect aria-label="Which criteria to show" className="w-44" value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)}>
-          <option value="problems">With problems ({g.counts.fail + g.counts.review})</option>
+        <NativeSelect aria-label="Which criteria to show" className="w-56" value={filter} onChange={(e) => setFilter(e.target.value as CriteriaFilter)}>
+          <option value="problems">With problems ({counts.problems})</option>
+          <option value="person">Need a person ({counts.person})</option>
+          <option value="hand">Checked by hand ({counts.hand})</option>
           <option value="all">All {g.criteria.length}</option>
         </NativeSelect>
       }
     >
       {rows.length === 0 ? (
-        <Empty>No criteria fail or need a check at this level.</Empty>
+        <Empty>{filter === "hand" ? "Nothing has been checked by hand yet." : filter === "person" ? "Nothing left for a person to check at this level." : "No criteria fail or need a check at this level."}</Empty>
       ) : (
         <div className="overflow-x-auto">
           <Table>
@@ -653,26 +1160,329 @@ function Criteria({ g }: { g: Grade }) {
                 <TableHead className="text-right">Elements</TableHead>
                 <TableHead className="text-right">Page types</TableHead>
                 <TableHead className="text-right">Points lost</TableHead>
+                {url && (
+                  <TableHead>
+                    <span className="sr-only">Check by hand</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((c) => (
-                <TableRow key={c.id}>
-                  <TableCell className="whitespace-normal">
-                    <span className="tabular-nums">{c.id}</span> {c.name}
-                  </TableCell>
-                  <TableCell>{c.level}</TableCell>
-                  <TableCell>
-                    <StatusBadge status={c.status} />
-                  </TableCell>
-                  <TableCell>{c.impact ? IMPACT_WORD[c.impact] : ""}</TableCell>
-                  <TableCell className="text-right tabular-nums">{c.elements || ""}</TableCell>
-                  <TableCell className="text-right tabular-nums">{c.types || ""}</TableCell>
-                  <TableCell className="text-right tabular-nums">{c.penalty ? c.penalty.toFixed(1) : ""}</TableCell>
-                </TableRow>
-              ))}
+              {rows.map((c) => {
+                const m = report.manual[c.id];
+                const autoFail = c.status === "fail" && !c.byHand;
+                const formId = `manual-${c.id.replace(/\./g, "-")}`;
+                return (
+                  <Fragment key={c.id}>
+                    <TableRow className="align-top">
+                      <TableCell className="whitespace-normal">
+                        <span className="tabular-nums">{c.id}</span> {c.name}
+                      </TableCell>
+                      <TableCell>{c.level}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        <StatusBadge status={c.status} byHand={c.byHand} />
+                        {m && (
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            {m.applies
+                              ? `${c.byHand ? "Checked" : "Also checked"} by hand${m.by ? ` by ${m.by}` : ""} on ${m.at}${autoFail ? "; the scan’s failure wins" : ""}.`
+                              : `By hand on ${m.at}: doesn’t count for this scan (${m.expired ? "over a year old: check it again" : "recorded after it"}).`}
+                            {m.note && <> “{m.note}”</>}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>{c.impact ? IMPACT_WORD[c.impact] : ""}</TableCell>
+                      <TableCell className="text-right tabular-nums">{c.elements || ""}</TableCell>
+                      <TableCell className="text-right tabular-nums">{c.byHand ? "" : c.types || ""}</TableCell>
+                      <TableCell className="text-right tabular-nums">{c.penalty ? c.penalty.toFixed(1) : ""}</TableCell>
+                      {url && (
+                        <TableCell className="text-right">
+                          {!autoFail && (
+                            <Button variant="outline" size="sm" aria-expanded={open === c.id} aria-controls={formId} onClick={() => setOpen(open === c.id ? null : c.id)}>
+                              {m ? "Change" : "Record"}
+                              <span className="sr-only"> check by hand for {c.id}</span>
+                            </Button>
+                          )}
+                        </TableCell>
+                      )}
+                    </TableRow>
+                    {url && open === c.id && (
+                      <TableRow id={formId}>
+                        <TableCell colSpan={8} className="whitespace-normal">
+                          <ManualForm criterion={c} check={m} url={url} scan={report.id} results={results} onDone={() => setOpen(null)} />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </Fragment>
+                );
+              })}
             </TableBody>
           </Table>
+        </div>
+      )}
+    </Section>
+  );
+}
+
+/** Admins: what a person found for one criterion. */
+function ManualForm({ criterion: c, check, url, scan, results, onDone }: { criterion: CriterionRow; check?: ManualCheck; url: string; scan: string; results: Props["manualResults"]; onDone: () => void }) {
+  const [result, setResult] = useState<string>(check?.result ?? "");
+  const [impact, setImpact] = useState<string>(check?.impact ?? "serious");
+  const [note, setNote] = useState(check?.note ?? "");
+  const [saving, setSaving] = useState(false);
+  const errors = usePage().props.errors as Record<string, string> | undefined;
+  const id = `mf-${c.id.replace(/\./g, "-")}`;
+  const save = (e: FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    router.put(url, { criterion: c.id, result: result || null, impact: result === "fail" ? impact : null, note: note || null, scan }, {
+      preserveScroll: true,
+      onSuccess: onDone,
+      onFinish: () => setSaving(false),
+    });
+  };
+  return (
+    <form onSubmit={save} className="grid gap-2 rounded-md border border-dashed p-2 sm:grid-cols-[12rem_10rem_1fr_auto] sm:items-end">
+      <Field label={`${c.id} by hand`} htmlFor={`${id}-r`}>
+        <NativeSelect id={`${id}-r`} value={result} onChange={(e) => setResult(e.target.value)}>
+          <option value="">Not checked</option>
+          {results.map((r) => (
+            <option key={r.key} value={r.key}>
+              {r.label}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field label="How serious" htmlFor={`${id}-i`} error={errors?.impact}>
+        <NativeSelect id={`${id}-i`} value={impact} disabled={result !== "fail"} onChange={(e) => setImpact(e.target.value)}>
+          {IMPACT_ORDER.map((i) => (
+            <option key={i} value={i}>
+              {IMPACT_WORD[i]}
+            </option>
+          ))}
+        </NativeSelect>
+      </Field>
+      <Field label="Note (optional)" htmlFor={`${id}-n`}>
+        <Input id={`${id}-n`} value={note} maxLength={1000} placeholder="What you checked, and where" onChange={(e) => setNote(e.target.value)} />
+      </Field>
+      <Button type="submit" size="sm" variant="outline" disabled={saving}>
+        Save
+      </Button>
+      <Hint className="sm:col-span-4">
+        Counts for this scan and later ones, for a year. A failure found by hand counts as site-wide.
+      </Hint>
+    </form>
+  );
+}
+
+type Readout = {
+  lines: string[];
+  summary: {
+    headings: { text: string; level: number }[];
+    landmarks: { role: string; name: string }[];
+    counts: { links: number; buttons: number; fields: number; images: number; headings: number };
+    notes: string[];
+    lines: number;
+  };
+};
+
+const NAMEABLE = new Set(["link", "button", "image", "img", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "slider", "spinbutton", "menuitem", "tab", "figure", "dialog"]);
+const STATE_WORDS = new Set(["required", "checked", "not checked", "partially checked", "expanded", "collapsed", "disabled", "pressed", "not pressed", "selected", "not selected", "invalid", "read only", "current page", "current", "busy", "has popup"]);
+const LANDMARK_ROLES = new Set(["banner", "navigation", "main", "contentinfo", "complementary", "search", "region", "form"]);
+const READOUT_FILTERS: Record<string, { label: string; keep: (role: string, line: string) => boolean }> = {
+  all: { label: "Everything, in reading order", keep: () => true },
+  headings: { label: "Headings", keep: (r) => r === "heading" },
+  landmarks: { label: "Landmarks", keep: (r, l) => LANDMARK_ROLES.has(r) && !l.startsWith("end of ") },
+  links: { label: "Links", keep: (r) => r === "link" },
+  controls: { label: "Buttons and form fields", keep: (r) => ["button", "textbox", "searchbox", "combobox", "listbox", "checkbox", "radio", "switch", "slider", "spinbutton"].includes(r) },
+  unnamed: { label: "Things with no name", keep: (r, l) => unnamed(l) },
+};
+
+/** A role read out with nothing but state words after it, e.g. "button" or "checkbox, not checked". */
+function unnamed(line: string) {
+  const [role, ...rest] = line.split(", ");
+  return NAMEABLE.has(role) && rest.every((p) => STATE_WORDS.has(p));
+}
+
+/** What a screen reader would say on a page, from the worker's Virtual Screen Reader run. */
+function ScreenReader({ report }: { report: Report }) {
+  const pages = report.readoutPages;
+  const [url, setUrl] = useState(pages[0]?.url ?? "");
+  const devices = pages.find((p) => p.url === url)?.devices ?? [];
+  const [device, setDevice] = useState("desktop");
+  const dev = devices.includes(device) ? device : (devices[0] ?? "desktop");
+  const [filter, setFilter] = useState("all");
+  const [hideEnds, setHideEnds] = useState(true);
+  const [data, setData] = useState<Readout | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  const query = `${report.readoutUrl}&url=${encodeURIComponent(url)}&device=${dev}`;
+
+  // Read the chosen page as soon as it's picked, starting with the first one.
+  useEffect(() => {
+    if (!url) return;
+    let gone = false;
+    setState("loading");
+    fetch(query, { headers: { Accept: "application/json" }, credentials: "same-origin" })
+      .then((res) => {
+        if (!res.ok) throw new Error(String(res.status));
+        return res.json();
+      })
+      .then((d: Readout) => !gone && (setData(d), setState("idle")))
+      .catch(() => !gone && (setData(null), setState("failed")));
+    return () => {
+      gone = true;
+    };
+  }, [query, url]);
+
+  const shown = useMemo(() => {
+    if (!data) return [];
+    const keep = READOUT_FILTERS[filter].keep;
+    return data.lines
+      .map((line, n) => ({ line, n }))
+      .filter(({ line }) => (filter !== "all" || !hideEnds || !line.startsWith("end of ")) && keep(line.split(", ")[0], line));
+  }, [data, filter, hideEnds]);
+
+  return (
+    <Section
+      id="screen-reader"
+      title="Screen reader view"
+      description="What a screen reader would announce on a page, top to bottom, so you can hear the page the way a blind visitor would. Read it for things a scan can’t judge: does the order make sense, do links and buttons say what they do, do images describe what matters?"
+    >
+      {pages.length === 0 ? (
+        <Empty>No screen reader view in this scan. Scans from now on include one for every page.</Empty>
+      ) : (
+        <div className="grid gap-4">
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="grid min-w-0 flex-1 gap-1.5">
+              <label htmlFor="sr-page" className="text-xs text-muted-foreground">
+                Page
+              </label>
+              <NativeSelect id="sr-page" className="w-full min-w-0 sm:min-w-72" value={url} onChange={(e) => setUrl(e.target.value)}>
+                {pages.map((p) => (
+                  <option key={p.url} value={p.url}>
+                    {trimUrl(p.url, 90)}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <div className="grid gap-1.5">
+              <label htmlFor="sr-device" className="text-xs text-muted-foreground">
+                Viewport
+              </label>
+              <NativeSelect id="sr-device" className="w-32" value={dev} onChange={(e) => setDevice(e.target.value)}>
+                {devices.map((d) => (
+                  <option key={d} value={d}>
+                    {d === "desktop" ? "Desktop" : "Mobile"}
+                  </option>
+                ))}
+              </NativeSelect>
+            </div>
+            <Button variant="outline" asChild>
+              <a href={`${query}&format=txt`}>Download as text</a>
+            </Button>
+            {state === "loading" && (
+              <span className="flex items-center gap-2 self-center text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin" aria-hidden /> Reading…
+              </span>
+            )}
+          </div>
+
+          <div aria-live="polite" className="sr-only">
+            {state === "loading" ? "Loading the screen reader view." : data ? `Loaded ${data.lines.length} lines.` : ""}
+          </div>
+          {state === "failed" && <p className="text-sm text-poor">Couldn’t load the screen reader view for that page. Try again, or pick another page.</p>}
+
+          {data && (
+            <>
+              <div className="flex flex-wrap gap-1.5 text-sm">
+                <Tag>{data.summary.counts.headings} headings</Tag>
+                <Tag>{data.summary.landmarks.length} landmarks</Tag>
+                <Tag>{data.summary.counts.links} links</Tag>
+                <Tag>{data.summary.counts.buttons} buttons</Tag>
+                <Tag>{data.summary.counts.fields} form fields</Tag>
+                <Tag>{data.summary.counts.images} images</Tag>
+              </div>
+              {data.summary.notes.length > 0 && (
+                <div className="rounded-lg border p-3">
+                  <h3 className="flex items-center gap-1.5 text-sm font-medium">
+                    <AlertTriangle className="size-4 text-ni" aria-hidden />
+                    Worth a look
+                  </h3>
+                  <ul className="mt-2 grid list-disc gap-1 pl-5 text-sm">
+                    {data.summary.notes.map((n) => (
+                      <li key={n}>{n}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <div className="grid gap-4 lg:grid-cols-[minmax(0,18rem)_1fr]">
+                <div className="grid content-start gap-2">
+                  <h3 className="text-sm font-medium">Headings outline</h3>
+                  {data.summary.headings.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No headings.</p>
+                  ) : (
+                    <ul className="grid gap-1 text-sm">
+                      {data.summary.headings.map((h, n) => (
+                        <li key={n} style={{ paddingLeft: `${(Math.min(h.level, 6) - 1) * 0.75}rem` }} className="break-words">
+                          <span className="mr-1.5 font-mono text-xs text-muted-foreground">H{h.level}</span>
+                          {h.text || <span className="text-poor">(no text)</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="grid min-w-0 content-start gap-2">
+                  <div className="flex flex-wrap items-end gap-3">
+                    <div className="grid gap-1.5">
+                      <label htmlFor="sr-filter" className="text-xs text-muted-foreground">
+                        Show
+                      </label>
+                      <NativeSelect id="sr-filter" className="w-60 max-w-full" value={filter} onChange={(e) => setFilter(e.target.value)}>
+                        {Object.entries(READOUT_FILTERS).map(([k, f]) => (
+                          <option key={k} value={k}>
+                            {f.label}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </div>
+                    {filter === "all" && (
+                      <CheckField id="sr-hide-ends" checked={hideEnds} onChange={setHideEnds}>
+                        Hide “end of …” lines
+                      </CheckField>
+                    )}
+                  </div>
+                  <div role="region" aria-label="Screen reader announcements" tabIndex={0} className="max-h-[28rem] overflow-auto rounded-lg border bg-muted/30 p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    {shown.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">Nothing of that kind on this page.</p>
+                    ) : (
+                      <ol className="grid gap-0.5 font-mono text-xs">
+                        {shown.map(({ line, n }) => {
+                          const role = line.split(", ")[0];
+                          return (
+                            <li key={n} className={cn("flex gap-3", line.startsWith("end of ") && "text-muted-foreground", (role === "heading" || LANDMARK_ROLES.has(role)) && !line.startsWith("end of ") && "font-semibold", unnamed(line) && "text-poor")}>
+                              <span className="w-10 shrink-0 text-right text-muted-foreground tabular-nums" aria-hidden>
+                                {n + 1}
+                              </span>
+                              <span className="min-w-0 break-words">
+                                {line}
+                                {unnamed(line) && <span className="sr-only"> (no name)</span>}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
+          <Hint>
+            From Guidepup’s Virtual Screen Reader, which reads the page’s roles, names and states the way VoiceOver and NVDA announce them. Real screen readers word things a little
+            differently and differ from each other, so treat this as a close guide and still try VoiceOver (Mac and iPhone) or NVDA (Windows) on key journeys. Red lines are read out
+            with no name.
+          </Hint>
         </div>
       )}
     </Section>
@@ -928,8 +1738,59 @@ function ImportForm({ setup, url, clearUrl, previewUrl }: { setup: Props["setup"
   );
 }
 
+/** The laws that usually apply, by where you are and who you are: a starting point, not legal advice. */
+const SUGGEST: Record<string, Record<string, string[]>> = {
+  uk: { business: ["equality-act"], public: ["psbar", "equality-act"] },
+  eu: { business: ["eaa"], public: ["wad"] },
+  us: { business: ["ada-title-iii"], public: ["ada-title-ii", "section-508"] },
+  ca: { business: ["aca", "aoda"], public: ["aca", "aoda"] },
+  other: { business: [], public: [] },
+};
+
+function LawSuggester({ onPick }: { onPick: (ids: string[]) => void }) {
+  const [region, setRegion] = useState("uk");
+  const [sector, setSector] = useState("business");
+  const [done, setDone] = useState("");
+  return (
+    <div className="grid gap-2 rounded-md border border-dashed p-3">
+      <p className="text-sm">Not sure which? Pick where you are and who you are, and we’ll tick the usual ones.</p>
+      <div className="flex flex-wrap items-end gap-3">
+        <Field label="Where" htmlFor="law-region">
+          <NativeSelect id="law-region" value={region} onChange={(e) => setRegion(e.target.value)}>
+            <option value="uk">United Kingdom</option>
+            <option value="eu">European Union</option>
+            <option value="us">United States</option>
+            <option value="ca">Canada (Ontario)</option>
+            <option value="other">Somewhere else</option>
+          </NativeSelect>
+        </Field>
+        <Field label="Who" htmlFor="law-sector">
+          <NativeSelect id="law-sector" value={sector} onChange={(e) => setSector(e.target.value)}>
+            <option value="business">A business</option>
+            <option value="public">A public sector body</option>
+          </NativeSelect>
+        </Field>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            const ids = ["wcag22aa", ...SUGGEST[region][sector]];
+            onPick(ids);
+            setDone(`Ticked ${ids.length} ${ids.length === 1 ? "law" : "laws"}. Save to keep them.`);
+          }}
+        >
+          Tick the usual laws
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground" role="status">
+        {done || "Selling into another country can bring its laws in too (the EAA covers anyone selling to EU consumers). Guidance, not legal advice."}
+      </p>
+    </div>
+  );
+}
+
 function Settings({ target, targets, siteLaws, allLaws, setup, url }: Props & { url: string }) {
-  const form = useForm({ target, laws: siteLaws, sample: setup.sample, weekly: setup.weekly });
+  const form = useForm({ target, laws: siteLaws, sample: setup.sample, weekly: setup.weekly, shared: setup.shared, github_repo: setup.githubRepo ?? "" });
   const toggleLaw = (id: string, on: boolean) => form.setData("laws", on ? [...form.data.laws, id] : form.data.laws.filter((l) => l !== id));
   return (
     <Section title="Accessibility settings" description="What the headline grade is measured against, which laws to show, and how many pages each scan covers.">
@@ -970,6 +1831,7 @@ function Settings({ target, targets, siteLaws, allLaws, setup, url }: Props & { 
             Laws to check against
             <InfoTip label="About laws">Leave all unticked to grade against WCAG 2.2 AA only. The rules come from each law’s published standard; dates marked “to be confirmed” may change.</InfoTip>
           </legend>
+          <LawSuggester onPick={(ids) => form.setData("laws", ids)} />
           <div className="grid gap-2 sm:grid-cols-2">
             {allLaws.map((l) => (
               <CheckField key={l.id} id={`law-${l.id}`} checked={form.data.laws.includes(l.id)} onChange={(v) => toggleLaw(l.id, v)}>
@@ -983,8 +1845,24 @@ function Settings({ target, targets, siteLaws, allLaws, setup, url }: Props & { 
             </p>
           )}
         </fieldset>
+        <Field
+          label="GitHub repository (optional)"
+          htmlFor="set-github"
+          error={form.errors.github_repo}
+          hint="As owner/name. Adds “Create GitHub issue” to each issue: it opens a filled-in issue on GitHub for you to check and submit. PerfWatch doesn’t send anything itself."
+        >
+          <Input id="set-github" className="sm:max-w-sm" value={form.data.github_repo} placeholder="acme/shop" onChange={(e) => form.setData("github_repo", e.target.value)} />
+        </Field>
         <CheckField id="set-weekly" checked={form.data.weekly} onChange={(v) => form.setData("weekly", v)} hint="Scans run after lab tests, so they don’t hold them up.">
           Scan every week
+        </CheckField>
+        <CheckField
+          id="set-shared"
+          checked={form.data.shared}
+          onChange={(v) => form.setData("shared", v)}
+          hint="Off by default: grades can be misread as a legal verdict. When on, people with a share link can see this page, and the client report gets an accessibility page."
+        >
+          Show accessibility on share links and in the client report
         </CheckField>
         <div>
           <Button type="submit" disabled={form.processing}>

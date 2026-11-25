@@ -69,7 +69,8 @@ export function SnippetSteps({ snippet, src }: { snippet: string; src: string })
   return (
     <>
       <CopyBlock text={snippet} />
-      <Tabs defaultValue="html" className="gap-3">
+      {/* min-w-0: otherwise the tab bar's width stretches the card past a phone screen. */}
+      <Tabs defaultValue="html" className="min-w-0 gap-3">
         <div className="overflow-x-auto">
           <TabsList>
             <TabsTrigger value="html">Any website</TabsTrigger>

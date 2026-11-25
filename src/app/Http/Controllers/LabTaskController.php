@@ -80,6 +80,7 @@ class LabTaskController extends Controller
         return <<<SH
         # PerfWatch staging check: fails the build if staging is slower than production or over budget.
         # Set PERFWATCH_TOKEN to: $token
+        # Add -d a11y=1 to also fail on serious or critical accessibility issues that production doesn't have.
         STAGING_URL=https://staging.example.com
         ID=\$(curl -fsS -X POST $base/api/checks \\
           -H "Authorization: Bearer \$PERFWATCH_TOKEN" \\
@@ -102,8 +103,24 @@ class LabTaskController extends Controller
         return Inertia::render('Check', $this->shell($f, $common) + [
             'check' => $this->listRow($site, $task->load('creator:id,name')) + ['expected' => $task->expected, 'paths' => $task->spec['paths'] ?? [], 'devices' => $task->spec['devices'] ?? []],
             'pages' => $pages,
+            'a11y' => $this->gate($site, $task),
             'listUrl' => route('site.checks', $site, false),
         ]);
+    }
+
+    /** The accessibility step of a check: progress while it runs, then what's new on staging. */
+    private function gate(Site $site, LabTask $task): ?array
+    {
+        $id = $task->spec['a11y'] ?? null;
+        if (! $id) {
+            return null;
+        }
+        if ($r = $task->result['a11y'] ?? null) {
+            return ['running' => false, 'summary' => \App\Support\A11y\Gate::line($r)] + $r;
+        }
+        $gate = LabTask::where('site_id', $site->id)->find($id);
+
+        return ['running' => true, 'scanned' => $gate ? \App\Support\A11y\Scans::done($gate, \App\Support\ClickHouse::make()) : 0, 'expected' => $gate?->expected ?? 0];
     }
 
     public function storeCheck(Request $request, Site $site)

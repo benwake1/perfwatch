@@ -8,6 +8,8 @@ import { createRequire } from 'node:module';
 import * as constants from 'lighthouse/core/config/constants.js';
 import { blockedMessage, createGuard } from './ipguard.js';
 import { intercept, withPage } from './tasks.js';
+import { keyboardWalk, pageStates, reflow, screenshots, textSpacing } from './a11y-checks.js';
+import { screenReader } from './screen-reader.js';
 
 const require = createRequire(import.meta.url);
 let axeSource = null;
@@ -95,6 +97,14 @@ export function fingerprint({ rule, pageType, selector, structure }) {
 }
 
 /**
+ * The same bug in the same component on any page type: a shared header or
+ * footer is one issue site-wide, not one per page type. Issues group by this.
+ */
+export function component({ rule, selector, structure }) {
+  return fingerprint({ rule, pageType: '*', selector, structure });
+}
+
+/**
  * Each rule's outcome on this page: failed beats needs review beats passed
  * beats not applicable (a rule can pass on some elements and fail on others).
  */
@@ -132,17 +142,23 @@ export function toA11yRows(job, results, { error = '', ms = 0, finalUrl = null }
   try { path = new URL(url).pathname || '/'; } catch {}
   const base = { site_id: job.site_id, task_id: job.task_id, run_at: runAt, url, path, page_type: job.page_type ?? '', device: job.device };
   if (!results) {
-    return { scan: { ...base, axe_version: AXE_VERSION, rules: '[]', violations: 0, incomplete: 0, error: String(error).slice(0, 1000), ms }, instances: [] };
+    return { scan: { ...base, axe_version: AXE_VERSION, rules: '[]', violations: 0, incomplete: 0, error: String(error).slice(0, 1000), ms }, instances: [], shots: [], readouts: [] };
   }
 
   const instances = [];
+  const shots = [];
   const push = (rule, kind) => {
     for (const node of (rule.nodes ?? []).slice(0, MAX_NODES_PER_RULE)) {
       if (instances.length >= MAX_INSTANCES) return;
       const selector = selectorOf(node);
+      const fp = fingerprint({ rule: rule.id, pageType: job.page_type, selector, structure: node.structure });
+      const comp = component({ rule: rule.id, selector, structure: node.structure });
+      if (node.shot && kind === 'fail') shots.push({ site_id: job.site_id, task_id: job.task_id, run_at: runAt, url, device: job.device, fingerprint: fp, component: comp, image: node.shot });
       instances.push({
         ...base,
-        fingerprint: fingerprint({ rule: rule.id, pageType: job.page_type, selector, structure: node.structure }),
+        fingerprint: fp,
+        component: comp,
+        state: String(node.state ?? ''),
         rule: rule.id,
         kind,
         impact: node.impact ?? rule.impact ?? 'minor',
@@ -169,6 +185,10 @@ export function toA11yRows(job, results, { error = '', ms = 0, finalUrl = null }
       ms,
     },
     instances,
+    shots,
+    readouts: results.readout?.length
+      ? [{ site_id: job.site_id, task_id: job.task_id, run_at: runAt, url, device: job.device, lines: results.readout }]
+      : [],
   };
 }
 
@@ -214,7 +234,7 @@ async function inPage({ tags, maxNodes }) {
 /* c8 ignore stop */
 
 /** Scan one page at one viewport. Returns axe's (trimmed) results and the address the page ended on. */
-export async function scanPage(url, device, { auth = null, guard = createGuard(), userAgentMarker = 'PerfWatch-Lab' } = {}) {
+export async function scanPage(url, device, { auth = null, guard = createGuard(), userAgentMarker = 'PerfWatch-Lab', extras = true, log = () => {} } = {}) {
   return withPage(async (page) => {
     await intercept(page, { auth, url, guard });
     await page.setViewport(VIEWPORTS[device] ?? VIEWPORTS.desktop);
@@ -232,16 +252,41 @@ export async function scanPage(url, device, { auth = null, guard = createGuard()
     if (res.status() >= 400) throw new Error(`The page answered ${res.status()}`);
     await new Promise((r) => setTimeout(r, SETTLE_MS));
     await page.evaluate(axe());
-    const results = await page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE });
-    return { results, finalUrl: page.url() };
+    const runAxe = () => page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE });
+    const results = await runAxe();
+    const finalUrl = page.url();
+    if (extras) await runExtras(page, device, results, runAxe, log);
+    return { results, finalUrl };
   }, { guard });
 }
 
+/**
+ * The checks axe can't do, each on its own so one going wrong only loses
+ * that check (its rule then has no outcome: "not tested", not a pass).
+ * Desktop: a keyboard walk, text spacing, pictures of failing elements.
+ * Mobile: reflow at 320px. Both: what a screen reader would say (first, while
+ * the page is as it loaded), then page states (menu open, cookie banner answered).
+ */
+export async function runExtras(page, device, results, runAxe, log = () => {}) {
+  const reader = ['screen reader', async () => { results.readout = await screenReader(page); }];
+  const steps = device === 'mobile'
+    ? [reader, ['page states', () => pageStates(page, results, runAxe)], ['reflow', () => reflow(page, results)]]
+    : [reader, ['keyboard', () => keyboardWalk(page, results)], ['text spacing', () => textSpacing(page, results)],
+      ['screenshots', () => screenshots(page, results)], ['page states', () => pageStates(page, results, runAxe)]];
+  for (const [name, fn] of steps) {
+    try {
+      await fn();
+    } catch (e) {
+      log(`a11y ${name} check skipped`, e.message);
+    }
+  }
+}
+
 /** A queued scan job → rows. Never throws: a failed page is a row with its error. */
-export async function handleA11y(job, scan = scanPage) {
+export async function handleA11y(job, scan = scanPage, { log = () => {} } = {}) {
   const t0 = Date.now();
   try {
-    const { results, finalUrl } = await scan(job.url, job.device, { auth: job.auth ?? null });
+    const { results, finalUrl } = await scan(job.url, job.device, { auth: job.auth ?? null, log });
     return toA11yRows(job, results, { ms: Date.now() - t0, finalUrl });
   } catch (e) {
     return toA11yRows(job, null, { error: e.message || 'Scan failed', ms: Date.now() - t0 });

@@ -77,6 +77,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/sites/{site}/accessibility/urls', [AccessibilityController::class, 'import'])->middleware('throttle:20,1')->name('a11y.import');
         Route::delete('/sites/{site}/accessibility/urls', [AccessibilityController::class, 'clearUrls'])->name('a11y.urls.clear');
         Route::put('/sites/{site}/accessibility/settings', [AccessibilityController::class, 'settings'])->name('a11y.settings');
+        Route::put('/sites/{site}/accessibility/status', [AccessibilityController::class, 'status'])->middleware('throttle:120,1')->name('a11y.status');
+        Route::put('/sites/{site}/accessibility/manual', [AccessibilityController::class, 'manual'])->middleware('throttle:120,1')->name('a11y.manual');
         Route::delete('/sites/{site}/targets/{index}', [SiteController::class, 'destroyTarget'])->whereNumber('index')->name('target.destroy');
         Route::post('/sites/{site}/budgets', [SiteController::class, 'storeBudget'])->name('budget.store');
         Route::delete('/sites/{site}/budgets/{index}', [SiteController::class, 'destroyBudget'])->whereNumber('index')->name('budget.destroy');
@@ -170,6 +172,8 @@ Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}/accessibility', [AccessibilityController::class, 'show'])->name('site.a11y');
     Route::get('/sites/{site}/accessibility.csv', [AccessibilityController::class, 'csv'])->middleware('throttle:20,1')->name('site.a11y.csv');
     Route::get('/sites/{site}/accessibility/elements', [AccessibilityController::class, 'elements'])->middleware('throttle:120,1')->name('site.a11y.elements');
+    Route::get('/sites/{site}/accessibility/picture', [AccessibilityController::class, 'picture'])->middleware('throttle:240,1')->name('site.a11y.picture');
+    Route::get('/sites/{site}/accessibility/readout', [AccessibilityController::class, 'readout'])->middleware('throttle:120,1')->name('site.a11y.readout');
 });
 
 // The report as print-ready HTML, for the lab worker to turn into a PDF. Signed, short-lived, relative (the worker uses the internal address).

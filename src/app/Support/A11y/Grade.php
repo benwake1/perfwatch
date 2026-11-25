@@ -14,11 +14,14 @@ namespace App\Support\A11y;
 class Grade
 {
     /** Bump when the weights or the formula change; every result records it. */
-    public const VERSION = '2026-11-30.1';
+    public const VERSION = '2026-11-25.1';
 
     public const IMPACT = ['critical' => 10, 'serious' => 6, 'moderate' => 3, 'minor' => 1];
 
     public const JOURNEY = 1.5;
+
+    /** The page type recorded for a failure found by hand. */
+    public const BY_HAND = 'Checked by hand';
 
     private const STATUS_ORDER = ['fail' => 4, 'review' => 3, 'pass' => 2, 'na' => 1];
 
@@ -28,15 +31,32 @@ class Grade
      * @param  array<string, array{impact: string, types: list<string>, elements: int}>  $failures  criterion → its failing elements
      * @param  int  $typesScanned  page types scanned without an error
      * @param  list<string>  $journeyTypes  page types on a key journey (failures there weigh more)
+     * @param  array<string, array{result: string, impact: ?string}>  $manual  criterion → a person's result (ManualChecks::forTask)
      */
-    public static function compute(array $criteria, array $outcomes, array $failures, int $typesScanned, array $journeyTypes = []): array
+    public static function compute(array $criteria, array $outcomes, array $failures, int $typesScanned, array $journeyTypes = [], array $manual = []): array
     {
         $names = Registry::criteria();
         $rows = [];
         $penalty = 0.0;
         $critical = $serious = $criticalOnJourney = false;
         $counts = ['fail' => 0, 'review' => 0, 'pass' => 0, 'na' => 0, 'untested' => 0];
+        $auto = $byHand = 0;
 
+        // A person's result counts only where automation found no failure: a fail found by hand
+        // counts as site-wide (we don't know which pages), and a pass or "not here" settles a
+        // criterion the scan couldn't decide.
+        $applied = [];
+        foreach ($manual as $c => $m) {
+            if (isset($failures[$c])) {
+                continue;
+            }
+            $applied[$c] = $m['result'];
+            if ($m['result'] === 'fail') {
+                $failures[$c] = ['impact' => $m['impact'] ?: 'serious', 'types' => [self::BY_HAND], 'elements' => 0];
+            }
+        }
+
+        $scanned = $outcomes;
         // A failure of AA contrast is a failure of AAA contrast too, and so on (failedBy in wcag.json).
         foreach ($criteria as $c) {
             foreach ($names[$c]['failedBy'] ?? [] as $lower) {
@@ -56,14 +76,23 @@ class Grade
                 }
             }
             $f = $failures[$c] ?? null;
+            (($scanned[$c] ?? []) || ($f && array_diff($f['types'], [self::BY_HAND]))) && $auto++;
+            $hand = $applied[$c] ?? null;
             if ($f) {
                 $status = 'fail';
+            } elseif ($hand) {
+                $status = $hand;
+            }
+            if ($hand && ($f === null || $hand === 'fail')) {
+                $byHand++;
+            } else {
+                $hand = null;
             }
             $p = 0.0;
             if ($status === 'fail' && $f) {
                 $impact = self::IMPACT[$f['impact']] ?? 1;
                 $types = array_values(array_unique($f['types']));
-                $breadth = 0.5 + 0.5 * min(1, count($types) / max(1, $typesScanned));
+                $breadth = in_array(self::BY_HAND, $types, true) ? 1.0 : 0.5 + 0.5 * min(1, count($types) / max(1, $typesScanned));
                 $journey = array_intersect($types, $journeyTypes) ? self::JOURNEY : 1.0;
                 $p = $impact * $breadth * $journey;
                 $critical = $critical || $f['impact'] === 'critical';
@@ -75,7 +104,7 @@ class Grade
             $rows[] = [
                 'id' => $c, 'name' => $names[$c]['name'] ?? $c, 'level' => $names[$c]['level'] ?? '',
                 'status' => $status, 'impact' => $f['impact'] ?? null, 'elements' => (int) ($f['elements'] ?? 0),
-                'types' => count($f['types'] ?? []), 'penalty' => round($p, 2),
+                'types' => count($f['types'] ?? []), 'penalty' => round($p, 2), 'byHand' => $hand !== null,
             ];
         }
 
@@ -86,9 +115,49 @@ class Grade
             'grade' => self::letter($score, $critical, $serious, $criticalOnJourney),
             'criteria' => $rows,
             'counts' => $counts,
-            'coverage' => ['tested' => count($criteria) - $counts['untested'], 'total' => count($criteria)],
+            // tested: has a result at all; auto: the scan had rules for it; byHand: a person's result counts.
+            'coverage' => ['tested' => count($criteria) - $counts['untested'], 'auto' => $auto, 'byHand' => $byHand, 'total' => count($criteria)],
             'version' => self::VERSION,
         ];
+    }
+
+    /**
+     * The quickest way up: fix the failing criterion that costs the most
+     * points, regrade, and repeat, until the grade is an A or nothing fails.
+     * Each step says what to fix and the score and grade after it. Fixing a
+     * criterion others are failed by (1.4.3 for 1.4.6) fixes those too.
+     *
+     * @return list<array{ids: list<string>, name: string, impact: ?string, score: float, grade: string, gain: float}>
+     */
+    public static function path(array $criteria, array $outcomes, array $failures, int $typesScanned, array $manual = [], int $max = 8): array
+    {
+        $names = Registry::criteria();
+        $g = self::compute($criteria, $outcomes, $failures, $typesScanned, manual: $manual);
+        $steps = [];
+        while (count($steps) < $max && $g['grade'] !== 'A' && $g['counts']['fail'] > 0) {
+            $worst = collect($g['criteria'])->where('status', 'fail')->sortByDesc('penalty')->first();
+            // The criterion and whatever it's failed by, as far down as that goes.
+            $ids = [$worst['id']];
+            for ($n = 0; $n < count($ids); $n++) {
+                foreach ($names[$ids[$n]]['failedBy'] ?? [] as $lower) {
+                    if ((isset($failures[$lower]) || ($manual[$lower]['result'] ?? null) === 'fail') && ! in_array($lower, $ids, true)) {
+                        $ids[] = $lower;
+                    }
+                }
+            }
+            foreach ($ids as $id) {
+                unset($failures[$id]);
+                if (($manual[$id]['result'] ?? null) === 'fail') {
+                    unset($manual[$id]);
+                }
+                $outcomes[$id] = array_values(array_diff($outcomes[$id] ?? [], ['fail'])) ?: ['pass'];
+            }
+            $before = $g['score'];
+            $g = self::compute($criteria, $outcomes, $failures, $typesScanned, manual: $manual);
+            $steps[] = ['ids' => $ids, 'name' => $worst['name'], 'impact' => $worst['impact'], 'score' => $g['score'], 'grade' => $g['grade'], 'gain' => round($g['score'] - $before, 1)];
+        }
+
+        return $steps;
     }
 
     private static function merge(?array $a, array $b): array

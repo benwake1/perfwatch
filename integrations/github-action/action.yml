@@ -31,6 +31,10 @@ inputs:
     description: "check mode: mobile, desktop or both (space separated). Defaults to the site's lab devices."
     required: false
     default: ""
+  accessibility:
+    description: "check mode: also scan the pages on staging and production, and fail on serious or critical accessibility issues production doesn't have (true, false, or warn to report them without failing)."
+    required: false
+    default: "false"
   timeout-minutes:
     description: "check mode: how long to wait for the result before failing."
     required: false
@@ -58,6 +62,7 @@ runs:
         PW_PATHS: ${{ inputs.paths }}
         PW_DEVICES: ${{ inputs.devices }}
         PW_TIMEOUT: ${{ inputs.timeout-minutes }}
+        PW_A11Y: ${{ inputs.accessibility }}
       run: |
         set -euo pipefail
         api="${PW_URL%/}/api"
@@ -79,6 +84,8 @@ runs:
         args=(--data-urlencode "base_url=$PW_BASE_URL" --data-urlencode "release=$PW_RELEASE")
         for p in $PW_PATHS; do args+=(--data-urlencode "paths[]=$p"); done
         for d in $PW_DEVICES; do args+=(--data-urlencode "devices[]=$d"); done
+        if [ "$PW_A11Y" = "true" ]; then args+=(--data-urlencode "a11y=1"); fi
+        if [ "$PW_A11Y" = "warn" ]; then args+=(--data-urlencode "a11y=warn"); fi
 
         body=$(curl -sS -X POST "$api/checks" "${auth[@]}" "${args[@]}" -w '\n%{http_code}')
         code=${body##*$'\n'}; body=${body%$'\n'*}

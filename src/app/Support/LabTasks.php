@@ -103,7 +103,7 @@ class LabTasks
      * Test the site's lab pages on another host (staging) before a release.
      * $paths defaults to the site's lab-test paths, $devices to its devices.
      */
-    public static function queueCheck(Site $site, string $baseUrl, ?string $release = null, ?array $paths = null, ?array $devices = null, ?User $by = null): LabTask
+    public static function queueCheck(Site $site, string $baseUrl, ?string $release = null, ?array $paths = null, ?array $devices = null, ?User $by = null, bool|string $a11y = false): LabTask
     {
         $base = rtrim($baseUrl, '/');
         $paths = $paths ?: array_values(array_unique(array_map(fn ($u) => (string) (parse_url($u, PHP_URL_PATH) ?: '/'), $site->lab_urls ?? ['/'])));
@@ -120,6 +120,9 @@ class LabTasks
                     'runs' => 3, 'auth' => self::authFor($site, $url)]);
             }
         }
+        if ($a11y) {
+            $task->update(['spec' => $task->spec + ['a11y' => A11y\Gate::queue($task, $a11y === 'warn' ? 'warn' : 'fail')->id]]);
+        }
 
         return $task;
     }
@@ -135,13 +138,14 @@ class LabTasks
         $data = Validator::make($input, [
             'base_url' => ['required', 'url:http,https', 'max:255'],
             'release' => ['nullable', 'string', 'max:100'],
+            'a11y' => ['nullable', 'boolean'],
         ])->validate();
         self::assertPublic($data['base_url'], 'base_url');
         if (! self::allowed($site, $data['base_url'])) {
             throw ValidationException::withMessages(['base_url' => 'Only '.implode(', ', self::allowedHosts($site)).' can be checked. An admin can add staging hosts on the Checks page.']);
         }
 
-        return self::queueCheck($site, $data['base_url'], $data['release'] ?? null, by: $by);
+        return self::queueCheck($site, $data['base_url'], $data['release'] ?? null, by: $by, a11y: (bool) ($data['a11y'] ?? false));
     }
 
     /**
@@ -247,7 +251,7 @@ class LabTasks
         if ($task->status !== 'running') {
             return $task;
         }
-        if ($task->kind === 'a11y') {
+        if ($task->kind === 'a11y' || $task->kind === A11y\Gate::KIND) {
             return A11y\Scans::refresh($task, $ch);
         }
         $ch ??= ClickHouse::make();
@@ -256,10 +260,19 @@ class LabTasks
         if (count($rows) < $task->expected && ! $late) {
             return $task;
         }
+        // A check with an accessibility step waits for its scans too (they time out on their own).
+        $gate = $task->kind === 'check' && isset($task->spec['a11y']) ? LabTask::where('site_id', $task->site_id)->find($task->spec['a11y']) : null;
+        if ($gate && A11y\Scans::refresh($gate, $ch)->status === 'running') {
+            return $task;
+        }
         $result = $task->kind === 'check' ? self::judgeCheck($task, $rows, $ch) : self::judgeExperiment($rows);
+        if ($gate) {
+            $result['a11y'] = A11y\Gate::judge($gate, $ch);
+        }
+        $failed = $task->kind === 'check' && ($result['failed'] || count($rows) < $task->expected || ($gate && ! $result['a11y']['passed']));
         $task->update([
             'status' => count($rows) < $task->expected ? 'timed_out' : 'done',
-            'verdict' => $task->kind === 'check' ? ($result['failed'] || count($rows) < $task->expected ? 'failed' : 'passed') : null,
+            'verdict' => $task->kind === 'check' ? ($failed ? 'failed' : 'passed') : null,
             'result' => $result, 'finished_at' => now(),
         ]);
 
@@ -351,13 +364,19 @@ class LabTasks
         if ($task->status === 'running') {
             return 'Running';
         }
+        if ($task->kind === 'a11y' || $task->kind === A11y\Gate::KIND) {
+            $done = (int) ($task->result['done'] ?? 0);
+
+            return "Scanned $done of {$task->expected} pages and viewports".($task->status === 'timed_out' ? ', the rest didn’t finish' : '');
+        }
         if ($task->kind === 'check') {
             $pages = $task->result['pages'] ?? [];
             $failed = count(array_filter($pages, fn ($p) => ! $p['passed']));
             $missing = $task->expected - count($pages);
 
             return ($task->verdict === 'passed' ? 'Passed' : 'Failed').': '.(count($pages) - $failed).' of '.$task->expected.' pages passed'
-                .($missing > 0 ? ", $missing didn’t finish" : '');
+                .($missing > 0 ? ", $missing didn’t finish" : '')
+                .(isset($task->result['a11y']) ? '. '.A11y\Gate::line($task->result['a11y']) : '');
         }
         $c = $task->result['changes'] ?? [];
         $lcp = $c['lcp']['diff'] ?? null;

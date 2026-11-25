@@ -26,13 +26,13 @@
       "obligations": [
         { "standard": "EN 301 549 v3.2.1", "wcag": "2.1", "level": "AA", "from": "2025-06-28", "status": "in-force" },
         { "standard": "EN 301 549 v4.1.1", "wcag": "2.2", "level": "AA", "from": null, "status": "expected",
-          "note": "Published 2 Sep 2026. Becomes the presumption standard once cited in the Official Journal of the EU (expected around 30 Nov 2026), with a transition period after that. Date to be confirmed." }
+          "note": "Published 2 Sep 2026. Becomes the presumption standard once the Commission cites it in the Official Journal of the EU: not cited when last checked (25 Nov 2026), expected December 2026, with a transition period after that. Date to be confirmed." }
       ],
       "deadlines": [
         { "date": "2030-06-28", "label": "End of the transition for services under contracts made before 28 June 2025" }
       ],
-      "sources": ["https://eur-lex.europa.eu/eli/dir/2019/882/oj"],
-      "verified_at": null
+      "sources": ["https://eur-lex.europa.eu/eli/dir/2019/882/oj", "https://nda.ie/news/en301549-published"],
+      "verified_at": "2026-11-25"
     },
     {
       "id": "wad",
@@ -45,11 +45,11 @@
       "obligations": [
         { "standard": "EN 301 549 v3.2.1", "wcag": "2.1", "level": "AA", "from": "2018-09-23", "status": "in-force" },
         { "standard": "EN 301 549 v4.1.1", "wcag": "2.2", "level": "AA", "from": null, "status": "expected",
-          "note": "Follows the EN 301 549 citation in the Official Journal. Date to be confirmed." }
+          "note": "Follows the EN 301 549 v4.1.1 citation in the Official Journal: not cited when last checked (25 Nov 2026), expected December 2026. Date to be confirmed." }
       ],
       "deadlines": [],
       "sources": ["https://eur-lex.europa.eu/eli/dir/2016/2102/oj"],
-      "verified_at": null
+      "verified_at": "2026-11-25"
     },
     {
       "id": "psbar",
@@ -94,8 +94,8 @@
         { "date": "2027-04-26", "label": "Compliance date for governments serving 50,000 people or more" },
         { "date": "2028-04-26", "label": "Compliance date for smaller governments and special districts" }
       ],
-      "sources": ["https://www.ada.gov/resources/2024-03-08-web-rule/"],
-      "verified_at": null
+      "sources": ["https://www.ada.gov/resources/2024-03-08-web-rule/", "https://www.federalregister.gov/documents/2026/04/20/2026-07663/extension-of-compliance-dates-for-nondiscrimination-on-the-basis-of-disability-accessibility-of-web"],
+      "verified_at": "2026-11-25"
     },
     {
       "id": "ada-title-iii",

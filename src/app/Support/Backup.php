@@ -22,7 +22,9 @@ class Backup
     public const TABLES = ['pageviews', 'lab_runs', 'lab_task_runs', 'crux', 'errors', 'uptime_checks', 'a11y_scans', 'a11y_instances'];
 
     /** Tables deliberately not backed up. */
-    public const SKIPPED_TABLES = ['lab_debug'];
+    // lab_debug and a11y_shots: screenshots, big and replaced by the next run (pictures last 90 days anyway).
+    // a11y_readouts: screen reader transcripts, remade by every scan (also kept 90 days).
+    public const SKIPPED_TABLES = ['lab_debug', 'a11y_shots', 'a11y_readouts'];
 
     /** Setting keys. Secrets are only ever written, never sent back to the page. */
     public const FIELDS = [

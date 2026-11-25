@@ -1,11 +1,16 @@
 import * as React from "react"
 import { cn } from "cn"
+import { useScrolls } from "@/hooks/use-scrolls"
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
+  // A table wider than the screen scrolls sideways: let keyboard users reach and scroll it too (WCAG 2.1.1).
+  const [ref, scrolls] = useScrolls<HTMLDivElement>()
   return (
     <div
+      ref={ref}
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      className="relative w-full overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+      tabIndex={scrolls ? 0 : undefined}
     >
       <table
         data-slot="table"

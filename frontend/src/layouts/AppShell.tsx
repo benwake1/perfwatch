@@ -138,8 +138,8 @@ export function AppShell({
         { key: "uptime", label: "Uptime", href: routes.uptime, icon: HeartPulse },
       ],
     },
-    { id: "a11y", label: "Accessibility", items: [{ key: "accessibility", label: "Accessibility scan", href: routes.accessibility, icon: Accessibility }] },
   ];
+  if (routes.accessibility) groups.push({ id: "a11y", label: "Accessibility", items: [{ key: "accessibility", label: "Accessibility scan", href: routes.accessibility, icon: Accessibility }] });
   const setup: NavItem[] = [];
   if (!shared) setup.push({ key: "report", label: "Client report", href: routes.report, icon: FileChartColumn });
   if (!shared) setup.push({ key: "install", label: "Install & status", href: routes.install, icon: Plug });

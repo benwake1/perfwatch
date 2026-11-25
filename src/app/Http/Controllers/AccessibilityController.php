@@ -5,8 +5,14 @@ namespace App\Http\Controllers;
 use App\Http\Controllers\Concerns\SiteShell;
 use App\Models\LabTask;
 use App\Models\Site;
+use App\Support\A11y\Readouts;
 use App\Support\A11y\Registry;
+use App\Models\A11yIssueStatus;
+use App\Models\A11yManualCheck;
+use App\Models\User;
+use App\Support\A11y\ManualChecks;
 use App\Support\A11y\Scans;
+use App\Support\A11y\Statuses;
 use App\Support\A11y\UrlImport;
 use App\Support\Audit;
 use App\Support\ClickHouse;
@@ -28,6 +34,8 @@ class AccessibilityController extends Controller
 
     private function task(Request $request, Site $site): ?LabTask
     {
+        // Share links see accessibility only when the site has turned that on.
+        abort_unless(auth()->check() || $site->a11y_shared, 404);
         $id = (string) $request->query('scan', '');
         $q = LabTask::where('site_id', $site->id)->where('kind', 'a11y');
         if ($id !== '' && Str::isUuid($id)) {
@@ -39,6 +47,7 @@ class AccessibilityController extends Controller
 
     public function show(Request $request, Site $site)
     {
+        abort_unless(auth()->check() || $site->a11y_shared, 404);
         [$f, , $common] = $this->setup($request, $site, 'accessibility', options: false);
         $ch = ClickHouse::make();
         $latest = Scans::latest($site);
@@ -54,17 +63,35 @@ class AccessibilityController extends Controller
         if ($task) {
             $in = Scans::gradeInputs($task, $ch);
             $grades = Scans::grades($site, $in);
+            $issues = Scans::issues($task, $ch);
+            if (! auth()->check()) {
+                // Share visitors don't see who marked or is fixing what.
+                foreach ($issues as &$i) {
+                    $i['status'] && $i['status'] = ['by' => null, 'assignee' => null] + $i['status'];
+                }
+                unset($i);
+            }
+            $fixes = array_intersect_key(Registry::fixes(), array_flip(array_column($issues, 'rule')));
             $report = [
                 'id' => $task->id, 'status' => $task->status, 'at' => $task->created_at->format('j M Y, H:i'), 'ago' => $task->created_at->diffForHumans(),
                 'by' => $task->creator?->name ?? (($task->spec['trigger'] ?? '') === 'weekly' ? 'Weekly schedule' : null),
                 'pages' => $in['pages'], 'types' => $in['types'], 'errors' => $in['errors'], 'scans' => $in['scans'], 'expected' => $task->expected, 'axe' => $in['axe'],
                 'grades' => $grades['wcag'], 'laws' => $grades['laws'],
-                'issues' => Scans::issues($task, $ch),
+                'issues' => $issues,
+                'fixes' => (object) $fixes,
+                // Results recorded by hand; who recorded them only for people signed in.
+                'manual' => (object) array_map(fn ($m) => auth()->check() ? $m : ['by' => null] + $m, ManualChecks::forSite($site->id, $task)),
+                'reportUrl' => route('site.a11y', [$site, 'scan' => $task->id]),
                 'fixed' => Scans::fixed($task, $ch),
                 'pageRows' => Scans::pageRows($task, $ch),
                 'compared' => (bool) Scans::earlier($task, 1),
                 'csvUrl' => route('site.a11y.csv', [$site, 'scan' => $task->id], false),
                 'elementsUrl' => route('site.a11y.elements', [$site, 'scan' => $task->id], false),
+                'pictureUrl' => route('site.a11y.picture', [$site, 'scan' => $task->id], false),
+                'readoutUrl' => route('site.a11y.readout', [$site, 'scan' => $task->id], false),
+                'readoutPages' => Readouts::pages($task, $ch),
+                'excluded' => $in['excluded'],
+                'releases' => Scans::releasesBetween($task),
             ];
         }
 
@@ -88,17 +115,27 @@ class AccessibilityController extends Controller
                 'sample' => (int) $site->a11y_sample,
                 'sampleChoices' => Scans::SAMPLE_CHOICES,
                 'weekly' => (bool) $site->a11y_weekly,
+                'shared' => (bool) $site->a11y_shared,
                 'maxPages' => Scans::MAX_PAGES,
                 'maxUrls' => UrlImport::MAX_URLS,
                 'origin' => $site->origin,
+                'githubRepo' => auth()->check() ? $site->a11y_github_repo : null,
             ],
+            // People an issue can be given to: everyone who can see this site.
+            'users' => $admin ? User::orderBy('name')->get(['id', 'name', 'role', 'all_sites'])->filter(fn ($u) => $u->canSee($site))
+                ->map(fn ($u) => ['id' => $u->id, 'name' => $u->name])->values() : [],
+            'me' => auth()->id(),
+            'manualResults' => collect(ManualChecks::RESULTS)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
             'urls' => [
                 'scan' => auth()->check() ? route('a11y.scan', $site, false) : null,
                 'import' => $admin ? route('a11y.import', $site, false) : null,
                 'clear' => $admin ? route('a11y.urls.clear', $site, false) : null,
                 'settings' => $admin ? route('a11y.settings', $site, false) : null,
                 'preview' => auth()->check() ? route('a11y.preview', $site, false) : null,
+                'status' => $admin ? route('a11y.status', $site, false) : null,
+                'manual' => $admin ? route('a11y.manual', $site, false) : null,
             ],
+            'statuses' => collect(Statuses::ALL)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
         ]);
     }
 
@@ -173,20 +210,122 @@ class AccessibilityController extends Controller
 
     public function settings(Request $request, Site $site)
     {
+        // A pasted repository address works too: https://github.com/acme/shop(.git) is acme/shop.
+        $request->merge(['github_repo' => preg_replace('#^(https?://)?(www\.)?github\.com/|\.git$|/+$#i', '', trim((string) $request->input('github_repo', ''))) ?: null]);
         $data = $request->validate([
             'target' => ['required', Rule::in(array_keys(Registry::targets()))],
             'laws' => ['array'],
             'laws.*' => [Rule::in(array_column(Registry::laws(), 'id'))],
             'sample' => ['required', 'integer', Rule::in(Scans::SAMPLE_CHOICES)],
             'weekly' => ['boolean'],
-        ]);
-        $before = ['target' => Registry::siteTarget($site), 'laws' => Registry::siteLaws($site), 'sample' => (int) $site->a11y_sample, 'weekly' => (bool) $site->a11y_weekly];
-        $after = ['target' => $data['target'], 'laws' => array_values(array_unique($data['laws'] ?? [])), 'sample' => (int) $data['sample'], 'weekly' => (bool) ($data['weekly'] ?? false)];
-        $site->forceFill(['a11y_target' => $after['target'], 'a11y_laws' => $after['laws'] ?: null, 'a11y_sample' => $after['sample'], 'a11y_weekly' => $after['weekly']])->save();
+            'shared' => ['boolean'],
+            'github_repo' => ['nullable', 'string', 'max:140', 'regex:#^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$#'],
+        ], ['github_repo.regex' => 'Give the repository as owner/name, e.g. acme/shop.']);
+        $repo = $data['github_repo'] ?? null;
+        $before = ['target' => Registry::siteTarget($site), 'laws' => Registry::siteLaws($site), 'sample' => (int) $site->a11y_sample, 'weekly' => (bool) $site->a11y_weekly, 'shared' => (bool) $site->a11y_shared, 'github_repo' => $site->a11y_github_repo];
+        $after = ['target' => $data['target'], 'laws' => array_values(array_unique($data['laws'] ?? [])), 'sample' => (int) $data['sample'], 'weekly' => (bool) ($data['weekly'] ?? false), 'shared' => (bool) ($data['shared'] ?? false), 'github_repo' => $repo];
+        $site->forceFill(['a11y_target' => $after['target'], 'a11y_laws' => $after['laws'] ?: null, 'a11y_sample' => $after['sample'], 'a11y_weekly' => $after['weekly'], 'a11y_shared' => $after['shared'], 'a11y_github_repo' => $after['github_repo']])->save();
         $changes = array_filter($after, fn ($v, $k) => $before[$k] !== $v, ARRAY_FILTER_USE_BOTH);
         $changes && Audit::record('a11y.settings', $site, $changes);
 
         return back()->with('status', 'Accessibility settings saved.');
+    }
+
+    /**
+     * Mark an issue: being fixed, not a real problem (left out of the grade
+     * and the release check), or accepted for now (graded, doesn't stop a
+     * release). An empty status clears it.
+     */
+    public function status(Request $request, Site $site)
+    {
+        $data = $request->validate([
+            'key' => ['required', 'string', 'regex:/^[a-f0-9]{16,64}$/'],
+            'status' => ['nullable', Rule::in(array_keys(Statuses::ALL))],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'rule' => ['nullable', 'string', 'max:100'],
+            'assigned_to' => ['nullable', 'integer', Rule::exists('users', 'id')],
+        ]);
+        $assignee = ! empty($data['assigned_to']) ? User::find($data['assigned_to']) : null;
+        if ($assignee && ! $assignee->canSee($site)) {
+            throw ValidationException::withMessages(['assigned_to' => "{$assignee->name} can’t see this site."]);
+        }
+        // Giving an issue to someone with no status means they're fixing it.
+        $status = ($data['status'] ?? null) ?: ($assignee ? 'in_progress' : null);
+        $existing = A11yIssueStatus::where('site_id', $site->id)->where('issue_key', $data['key'])->first();
+        if (! $status) {
+            $existing?->delete();
+        } else {
+            A11yIssueStatus::updateOrCreate(['site_id' => $site->id, 'issue_key' => $data['key']],
+                ['status' => $status, 'note' => $data['note'] ?? null, 'rule' => $data['rule'] ?? $existing?->rule, 'user_id' => $request->user()->id, 'assigned_to' => $assignee?->id]);
+        }
+        Audit::record('a11y.issue_status', $site, ['issue' => $data['key'], 'rule' => $data['rule'] ?? $existing?->rule,
+            'from' => $existing?->status, 'to' => $status, 'assigned_from' => $existing?->assigned_to, 'assigned_to' => $assignee?->id]);
+
+        return back()->with('status', ! $status ? 'Issue status cleared.' : 'Issue marked “'.Statuses::ALL[$status].'”'.($assignee ? " and given to {$assignee->name}." : '.'));
+    }
+
+    /**
+     * Record a person's result for a criterion automated checks can't decide:
+     * passes, fails (with how serious) or not on these pages. It counts for the
+     * scan being looked at and later ones, for a year. An empty result clears it.
+     */
+    public function manual(Request $request, Site $site)
+    {
+        $data = $request->validate([
+            'criterion' => ['required', 'string', Rule::in(array_keys(Registry::criteria()))],
+            'result' => ['nullable', Rule::in(array_keys(ManualChecks::RESULTS))],
+            'impact' => ['nullable', 'required_if:result,fail', Rule::in(array_keys(\App\Support\A11y\Grade::IMPACT))],
+            'note' => ['nullable', 'string', 'max:1000'],
+            'scan' => ['nullable', 'uuid'],
+        ], ['impact.required_if' => 'Say how serious the failure is.']);
+        $scan = ! empty($data['scan']) ? LabTask::where('site_id', $site->id)->where('kind', 'a11y')->whereKey($data['scan'])->first() : null;
+        $existing = A11yManualCheck::where('site_id', $site->id)->where('criterion', $data['criterion'])->first();
+        if (empty($data['result'])) {
+            $existing?->delete();
+        } else {
+            A11yManualCheck::updateOrCreate(['site_id' => $site->id, 'criterion' => $data['criterion']], [
+                'result' => $data['result'], 'impact' => $data['result'] === 'fail' ? $data['impact'] : null, 'note' => $data['note'] ?? null,
+                'user_id' => $request->user()->id, 'applies_from' => $scan?->created_at ?? now(),
+            ]);
+        }
+        Audit::record('a11y.manual_check', $site, ['criterion' => $data['criterion'], 'from' => $existing?->result, 'to' => $data['result'] ?? null]);
+        $name = Registry::criteria()[$data['criterion']]['name'];
+
+        return back()->with('status', empty($data['result']) ? "Check by hand cleared for {$data['criterion']} $name."
+            : "{$data['criterion']} $name recorded as “".ManualChecks::RESULTS[$data['result']].'” by hand. It counts for a year.');
+    }
+
+    /** A picture of one issue's failing element, outlined. */
+    public function picture(Request $request, Site $site)
+    {
+        $task = $this->task($request, $site) ?? abort(404);
+        $key = (string) $request->query('key', '');
+        abort_unless(preg_match('/^[a-f0-9]{16,64}$/', $key), 422);
+        $shot = Scans::shot($task, ClickHouse::make(), $key) ?? abort(404);
+
+        return response(base64_decode(substr($shot['image'], strlen('data:image/jpeg;base64,'))), 200, [
+            'Content-Type' => 'image/jpeg', 'Cache-Control' => 'private, max-age=86400', 'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /** What a screen reader would say on one scanned page, with a summary; or as plain text to download. */
+    public function readout(Request $request, Site $site)
+    {
+        $task = $this->task($request, $site) ?? abort(404);
+        $data = $request->validate(['url' => 'required|string|max:2000', 'device' => ['required', Rule::in(['desktop', 'mobile'])], 'format' => 'nullable|in:json,txt']);
+        $lines = Readouts::lines($task, ClickHouse::make(), $data['url'], $data['device']) ?? abort(404);
+
+        if (($data['format'] ?? 'json') === 'txt') {
+            $name = 'screen-reader-'.Str::slug(parse_url($data['url'], PHP_URL_HOST).' '.(parse_url($data['url'], PHP_URL_PATH) ?: '')).'-'.$data['device'].'.txt';
+            $head = "What a screen reader would say on {$data['url']} ({$data['device']}), scanned {$task->created_at->format('j M Y')}.\n"
+                ."From Guidepup's Virtual Screen Reader: a close guide, not a recording of VoiceOver, NVDA or JAWS.\n\n";
+
+            return response($head.implode("\n", $lines)."\n", 200, [
+                'Content-Type' => 'text/plain; charset=utf-8', 'Content-Disposition' => 'attachment; filename="'.$name.'"', 'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        return response()->json(['lines' => $lines, 'summary' => Readouts::summarise($lines)]);
     }
 
     /** Every element of one issue, for expanding a row in the list. */

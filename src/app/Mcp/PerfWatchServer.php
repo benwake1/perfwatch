@@ -4,6 +4,7 @@ namespace App\Mcp;
 
 use App\Mcp\Prompts\CheckRelease;
 use App\Mcp\Prompts\DiagnosePage;
+use App\Mcp\Tools\Accessibility;
 use App\Mcp\Tools\CruxData;
 use App\Mcp\Tools\DiagnoseMetric;
 use App\Mcp\Tools\GetTaskResult;
@@ -15,6 +16,7 @@ use App\Mcp\Tools\Releases;
 use App\Mcp\Tools\ReleaseReviewTool;
 use App\Mcp\Tools\RunLabTest;
 use App\Mcp\Tools\SiteOverview;
+use App\Mcp\Tools\StartAccessibilityScan;
 use App\Mcp\Tools\StartExperiment;
 use App\Mcp\Tools\StartStagingCheck;
 use App\Mcp\Tools\UptimeStatus;
@@ -43,9 +45,11 @@ class PerfWatchServer extends Server
         CruxData::class,
         UptimeStatus::class,
         MonthlyReport::class,
+        Accessibility::class,
         RunLabTest::class,
         StartStagingCheck::class,
         StartExperiment::class,
+        StartAccessibilityScan::class,
         GetTaskResult::class,
     ];
 
@@ -73,6 +77,7 @@ class PerfWatchServer extends Server
         return implode("\n", [
             'PerfWatch measures how fast a website is for its real visitors (Core Web Vitals) and in a lab test browser.',
             'Start with list-sites to get site ids, then site-overview. Use metric-breakdown to find where a metric is slow and diagnose-metric to find why. For a month in summary (as a client would see it), use monthly-report.',
+            'For accessibility (automated WCAG checks, graded A to F, guidance not legal advice), use accessibility.',
             '',
             'How to read the numbers:',
             '- p75 is the 75th percentile: three quarters of page views were this fast or faster. Google judges Core Web Vitals at p75.',

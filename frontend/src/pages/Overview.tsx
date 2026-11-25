@@ -36,12 +36,32 @@ type Props = ShellProps & {
   countries: Row[];
   insights: Insight[];
   notices: Notice[];
+  accessibility: { grade: string; score: number; failing: number; review: number; label: string; pages: number; ago: string; href: string } | null;
 };
 
 const PREV_KEY = "pw.showprev";
 
 export default function Overview(props: Props) {
   return props.setup ? <SetupScreen shell={props} setup={props.setup} /> : <Dashboard {...props} />;
+}
+
+/** One line on the latest accessibility scan, linked to the full page. */
+function AccessibilityStrip({ a }: { a: NonNullable<Props["accessibility"]> }) {
+  const tone = a.grade === "A" || a.grade === "B" ? "text-good" : a.grade === "C" ? "text-ni" : "text-poor";
+  return (
+    <section aria-labelledby="a11y-strip" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-4 py-3 text-sm">
+      <h2 id="a11y-strip" className="font-semibold">
+        Accessibility: <span className={tone}>grade {a.grade}</span>
+      </h2>
+      <span className="text-muted-foreground">
+        {a.score}/100 at {a.label} · {a.failing} {a.failing === 1 ? "criterion fails" : "criteria fail"}, {a.review} to check · {a.pages} pages scanned {a.ago}
+      </span>
+      <AppLink href={a.href} className="text-primary underline-offset-2 hover:underline">
+        See what to fix
+      </AppLink>
+      <InfoTip label="About this grade">Automated checks only, so guidance rather than legal advice: some criteria need a person to check.</InfoTip>
+    </section>
+  );
 }
 
 function Dashboard(props: Props) {
@@ -138,6 +158,8 @@ function Dashboard(props: Props) {
           ))}
         </div>
       </section>
+
+      {props.accessibility && <AccessibilityStrip a={props.accessibility} />}
 
       {/* 2. What to act on. */}
       <div className={cn("grid gap-4", targets.length > 0 && "lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]")}>

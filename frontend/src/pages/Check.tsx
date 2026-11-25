@@ -8,6 +8,7 @@ import { Card } from "@/components/ui/card";
 import type { ShellProps } from "@/lib/types";
 import type { TaskRow } from "@/pages/Checks";
 import { cn } from "@/lib/utils";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 type Compare = { staging: number | null; production: number | null; status: "ok" | "alert" | string | null };
 type PageResult = {
@@ -23,9 +24,42 @@ type PageResult = {
   href: string | null;
 };
 
+type GateIssue = {
+  fingerprint: string;
+  rule: string;
+  help: string;
+  help_url: string;
+  criteria: string[];
+  impact: string;
+  pages: number;
+  elements: number;
+  path: string;
+  devices: string[];
+  selector: string;
+  html: string;
+};
+
+type Gate =
+  | { running: true; scanned: number; expected: number }
+  | {
+      running: false;
+      summary: string;
+      passed: boolean;
+      compared: boolean;
+      new: GateIssue[];
+      new_count: number;
+      fixed: { rule: string; help: string; impact: string }[];
+      fixed_count: number;
+      existing_count: number;
+      errors: { path: string; device: string; side: string; error: string }[];
+      scanned: number;
+      expected: number;
+    };
+
 type Props = ShellProps & {
   check: TaskRow & { expected: number; paths: string[]; devices: string[] };
   pages: PageResult[];
+  a11y: Gate | null;
   listUrl: string;
 };
 
@@ -62,6 +96,8 @@ export default function Check(props: Props) {
           <Empty>Queued with the lab worker. The first page usually finishes within two minutes; this page updates on its own.</Empty>
         </Section>
       )}
+
+      {props.a11y && <GateCard g={props.a11y} />}
 
       {[...failed, ...pages.filter((p) => p.passed)].map((p) => (
         <PageCard key={`${p.path}|${p.device}`} p={p} />
@@ -132,6 +168,95 @@ function PageCard({ p }: { p: PageResult }) {
           <BudgetChips checks={p.budgets} />
         </div>
       )}
+    </Section>
+  );
+}
+
+function GateCard({ g }: { g: Gate }) {
+  if (g.running) {
+    return (
+      <Section title="Accessibility" description="Scanning the same pages on staging and production, after any lab tests already waiting.">
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {g.scanned} of {g.expected} page scans done.
+        </p>
+      </Section>
+    );
+  }
+  const stagingErrors = g.errors.filter((e) => e.side === "staging");
+  return (
+    <Section
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <span className={cn("text-base", g.passed ? "text-good" : "text-poor")} aria-hidden>
+            {g.passed ? "✓" : "✕"}
+          </span>
+          Accessibility
+        </span>
+      }
+      description={g.summary + "."}
+    >
+      {g.new.length > 0 && (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>New on staging</TableHead>
+                <TableHead>Impact</TableHead>
+                <TableHead>WCAG</TableHead>
+                <TableHead>Example</TableHead>
+                <TableHead className="text-right">Elements</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {g.new.map((i) => (
+                <TableRow key={i.fingerprint}>
+                  <TableCell className="max-w-80 whitespace-normal">
+                    {/^https:\/\//.test(i.help_url) ? (
+                      <a href={i.help_url} target="_blank" rel="noreferrer" className="font-medium underline-offset-2 hover:underline">
+                        {i.help}
+                      </a>
+                    ) : (
+                      <span className="font-medium">{i.help}</span>
+                    )}
+                    <div className="font-mono text-xs text-muted-foreground">{i.rule}</div>
+                  </TableCell>
+                  <TableCell>
+                    <Tag className="capitalize">{i.impact}</Tag>
+                  </TableCell>
+                  <TableCell className="text-sm text-muted-foreground">{i.criteria.join(", ")}</TableCell>
+                  <TableCell className="max-w-96 whitespace-normal">
+                    <div className="font-mono text-xs">{i.path}</div>
+                    <code className="block truncate font-mono text-xs text-muted-foreground" title={i.html}>
+                      {i.selector}
+                    </code>
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">{i.elements}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      {g.new_count > g.new.length && <Hint className="mt-2">And {g.new_count - g.new.length} more.</Hint>}
+      {stagingErrors.length > 0 && (
+        <ul className="mt-3 grid gap-1 text-sm">
+          {stagingErrors.map((e, k) => (
+            <li key={k} className="flex gap-2 text-poor">
+              <span aria-hidden>▲</span> {e.path} ({e.device}): the scan failed. {e.error}
+            </li>
+          ))}
+        </ul>
+      )}
+      {g.fixed.length > 0 && (
+        <p className="mt-3 text-sm text-muted-foreground">
+          Fixed on staging: {g.fixed.map((f) => f.help).join("; ")}
+          {g.fixed_count > g.fixed.length && ` and ${g.fixed_count - g.fixed.length} more`}.
+        </p>
+      )}
+      <Hint className="mt-3">
+        Only serious or critical failures that production doesn’t have fail the check, so problems already live don’t block a release. Automated checks find only some problems;
+        this is guidance, not legal advice.
+      </Hint>
     </Section>
   );
 }

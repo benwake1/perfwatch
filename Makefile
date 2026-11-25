@@ -36,6 +36,9 @@ flush:          ## Move buffered beacons into ClickHouse now
 backup:         ## Back up Postgres and ClickHouse (server)
 	./deploy/backup.sh
 
+a11y-self:      ## Scan PerfWatch's own pages for accessibility: make a11y-self url="http://app:8080/share/<token>?to=/sites/1/accessibility"
+	docker compose run --rm --no-deps -e LAB_ALLOW_PRIVATE_HOSTS=app lab-worker node self-scan.js $(url)
+
 test:           ## Run the feature tests (own ClickHouse database, in-memory SQLite)
 	docker compose --profile test run --rm --build test
 

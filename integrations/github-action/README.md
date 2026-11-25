@@ -28,6 +28,7 @@ The staging host must be listed under **Staging checks** in the site's settings.
     base-url: https://staging.example.com
     paths: / /checkout/cart     # optional, defaults to the site's lab pages
     devices: mobile             # optional
+    accessibility: true         # optional, also fail on new serious or critical accessibility issues
     timeout-minutes: 20         # optional
 ```
 
@@ -44,6 +45,7 @@ The job fails when any page misses a budget or gets noticeably slower than live,
 | `base-url` | | `check`: the staging address |
 | `paths` | site's lab pages | `check`: paths separated by spaces |
 | `devices` | site's lab devices | `check`: `mobile`, `desktop` or both |
+| `accessibility` | `false` | `check`: also scan the pages on staging and production, and fail on serious or critical accessibility issues production doesn't have. `warn` reports them without failing. Issues a recent production scan found on other pages, or marked accepted or not a real problem, don't count. Guidance only, not legal advice. |
 | `timeout-minutes` | `20` | `check`: how long to wait |
 
 Site settings in PerfWatch also shows a ready-made workflow with your address filled in.

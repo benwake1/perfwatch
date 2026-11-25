@@ -1,0 +1,40 @@
+// Scan pages with the same checks as a site scan and print what fails, for
+// checking PerfWatch's own pages (open them through a share link, so no
+// sign-in is needed). Exits 1 on serious or critical failures.
+//   node self-scan.js 'http://app:8080/share/<token>?to=/sites/1/accessibility' [more URLs]
+import { lookup } from 'node:dns/promises';
+import { ruleOutcomes, scanPage } from './a11y.js';
+import { createGuard } from './ipguard.js';
+
+const urls = process.argv.slice(2);
+if (!urls.length) {
+  console.error('Usage: node self-scan.js <url> [url...]');
+  process.exit(2);
+}
+let blocking = 0;
+for (const given of urls) {
+  // Chrome forces https for the bare hostname "app" (.app is on the HSTS preload list), so go by its IP address.
+  const u = new URL(given);
+  if (!/^[\d.]+$/.test(u.hostname) && !u.hostname.includes('.')) u.hostname = (await lookup(u.hostname, { family: 4 })).address;
+  const url = u.toString();
+  for (const device of ['desktop', 'mobile']) {
+    try {
+      const guard = createGuard({ allow: [u.hostname, ...(process.env.LAB_ALLOW_PRIVATE_HOSTS ?? '').split(',').filter(Boolean)] });
+      const { results } = await scanPage(url, device, { guard, log: (...a) => console.error(...a) });
+      const failing = results.violations;
+      console.log(`\n${device} ${given}: ${failing.length} failing rules, ${results.incomplete.length} to check, ${ruleOutcomes(results).filter((r) => r.outcome === 'pass').length} passed`);
+      for (const r of failing) {
+        // Blocking: serious or critical, at WCAG A or AA (PerfWatch's own target). AAA and best practice are listed, not counted.
+        const aa = (r.tags ?? []).some((t) => /^wcag2(1|2)?a{1,2}$/.test(t));
+        const serious = aa && (r.impact === 'serious' || r.impact === 'critical');
+        if (serious) blocking++;
+        console.log(`  ${serious ? '✗' : '·'} ${r.impact ?? ''} ${r.id}: ${r.help} (${r.nodes.length})`);
+        for (const n of r.nodes.slice(0, 3)) console.log(`      ${[].concat(...n.target).join(' >>> ')}`);
+      }
+    } catch (e) {
+      console.log(`\n${device} ${given}: scan failed: ${e.message}`);
+      blocking++;
+    }
+  }
+}
+process.exit(blocking ? 1 : 0);

@@ -17,6 +17,8 @@ class Registry
 
     private static ?array $laws = null;
 
+    private static ?array $fixes = null;
+
     /** @return array<string, array{id: string, name: string, level: string, since: string, removed?: string}> */
     public static function criteria(): array
     {
@@ -37,6 +39,12 @@ class Registry
         }
 
         return self::$laws;
+    }
+
+    /** Before-and-after examples by rule id (resources/a11y/fixes.json). */
+    public static function fixes(): array
+    {
+        return self::$fixes ??= json_decode((string) file_get_contents(resource_path('a11y/fixes.json')), true, flags: JSON_THROW_ON_ERROR)['rules'];
     }
 
     public static function law(string $id): ?array

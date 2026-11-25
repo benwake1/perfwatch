@@ -270,6 +270,8 @@ CREATE TABLE IF NOT EXISTS perf.a11y_instances
     page_type     LowCardinality(String),
     device        LowCardinality(String),
     fingerprint   String,
+    component     String DEFAULT '',  -- the same bug in the same component on any page type: issues group by this
+    state         LowCardinality(String) DEFAULT '',  -- '' as loaded, or 'menu open', 'cookie banner answered'
     rule          LowCardinality(String),
     kind          LowCardinality(String),
     impact        LowCardinality(String),
@@ -284,3 +286,36 @@ ENGINE = MergeTree
 PARTITION BY toYYYYMM(run_at)
 ORDER BY (site_id, task_id, fingerprint)
 TTL run_at + INTERVAL 400 DAY;
+
+-- Cropped pictures of failing elements, outlined (JPEG data URIs), a few per page.
+CREATE TABLE IF NOT EXISTS perf.a11y_shots
+(
+    site_id       UInt32,
+    task_id       String,
+    run_at        DateTime,
+    url           String,
+    device        LowCardinality(String),
+    fingerprint   String,
+    component     String,
+    image         String CODEC(ZSTD(3))
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(run_at)
+ORDER BY (site_id, task_id, component)
+TTL run_at + INTERVAL 90 DAY;
+
+-- What a screen reader would say on each page, in reading order (Guidepup's
+-- Virtual Screen Reader), one row per page and device.
+CREATE TABLE IF NOT EXISTS perf.a11y_readouts
+(
+    site_id       UInt32,
+    task_id       String,
+    run_at        DateTime,
+    url           String,
+    device        LowCardinality(String),
+    lines         Array(String) CODEC(ZSTD(3))
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(run_at)
+ORDER BY (site_id, task_id, url, device)
+TTL run_at + INTERVAL 90 DAY;

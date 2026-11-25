@@ -87,6 +87,9 @@ test('toA11yRows makes a scan row and one row per element', () => {
   assert.deepEqual(instances.map((i) => [i.rule, i.kind, i.criteria.join()]), [['button-name', 'fail', '4.1.2'], ['color-contrast', 'review', '1.4.3']]);
   assert.equal(instances[0].page_type, 'Product page');
   assert.equal(instances[0].task_id, 'task-1');
+  assert.deepEqual(toA11yRows(job, results).readouts, [], 'no screen reader view, no row');
+  const [row] = toA11yRows(job, { ...results, readout: ['document', 'end of document'] }).readouts;
+  assert.deepEqual([row.lines, row.device, row.task_id], [['document', 'end of document'], job.device, 'task-1']);
 });
 
 test('handleA11y turns a failed scan into a row with the error', async () => {
@@ -98,7 +101,7 @@ test('handleA11y turns a failed scan into a row with the error', async () => {
 // Known answers: real Chrome and axe against the fixture pages. Runs where Chrome is (the worker image).
 const chrome = process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH);
 test('the broken fixture fails exactly its seeded rules and the clean one passes', { skip: !chrome && 'no Chrome here (run in the lab-worker image)' }, async () => {
-  const pages = { '/broken': 'a11y-broken.html', '/ok': 'a11y-ok.html' };
+  const pages = { '/broken': 'a11y-broken.html', '/ok': 'a11y-ok.html', '/extras': 'a11y-extras.html' };
   const server = createServer((req, res) => {
     const file = pages[req.url];
     if (!file) { res.writeHead(404); res.end(); return; }
@@ -115,8 +118,30 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
         ['button-name', 'color-contrast', 'document-title', 'html-has-lang', 'image-alt', 'label', 'link-name'], device);
       const ok = await scanPage(`${base}/ok`, device, { guard: guard() });
       assert.deepEqual(ok.results.violations.map((v) => v.id), [], device);
+      // Our own checks: keyboard focus and text spacing on desktop, reflow on mobile, and the menu opened on both.
+      const extras = await scanPage(`${base}/extras`, device, { guard: guard(), log: (...a) => console.log(...a) });
+      const failing = Object.fromEntries(extras.results.violations.map((v) => [v.id, v]));
+      assert.deepEqual(Object.keys(failing).sort(), device === 'desktop'
+        ? ['image-alt', 'link-name', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'link-name', 'pw-reflow'], device);
+      assert.ok(['image-alt', 'link-name'].every((id) => failing[id].nodes.every((n) => n.state === 'menu open')), 'the menu link is only there with the menu open');
+      if (device === 'desktop') {
+        assert.equal(failing['pw-focus-visible'].nodes.length, 1);
+        assert.match(failing['pw-focus-visible'].nodes[0].target[0], /a\.nofocus$/);
+        assert.ok(extras.results.passes.some((p) => p.id === 'pw-keyboard-trap'));
+        assert.match(failing['image-alt'].nodes[0].shot ?? 'none', /none/, 'no pictures of elements only seen in a page state');
+        const shot = broken.results.violations.flatMap((v) => v.nodes).find((n) => n.shot);
+        assert.match(shot?.shot ?? '', /^data:image\/jpeg;base64,/, 'pictures of failing elements');
+      } else {
+        assert.match(failing['pw-reflow'].nodes[0].target[0], /div\.wide(:nth-of-type\(1\))?$/);
+      }
       const rows = toA11yRows({ ...job, url: `${base}/broken` }, broken.results);
       assert.ok(rows.instances.every((i) => i.fingerprint && i.criteria.length), 'every element has a fingerprint and a criterion');
+      // What a screen reader says: the unnamed image and button are read out with no name.
+      const said = rows.readouts[0]?.lines ?? [];
+      assert.equal(said[0], 'document', device);
+      assert.equal(said.at(-1), 'end of document', device);
+      assert.ok(said.includes('image') && said.includes('button'), `${device}: ${said.join(' | ')}`);
+      assert.equal(rows.readouts[0].device, job.device);
     }
   } finally {
     server.close();

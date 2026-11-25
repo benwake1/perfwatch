@@ -57,14 +57,17 @@ abstract class ActionTool extends PerfWatchTool
     /** A task's state, without its spec (which can hold staging sign-in details). */
     protected static function task(LabTask $task): array
     {
-        $route = $task->kind === 'check' ? 'site.check' : 'site.experiment';
 
         return [
             'task_id' => $task->id, 'kind' => $task->kind, 'name' => self::clip($task->name),
             'status' => $task->status, 'verdict' => $task->verdict,
             'summary' => LabTasks::summaryLine($task),
             'created_at' => $task->created_at?->toIso8601ZuluString(), 'finished_at' => $task->finished_at?->toIso8601ZuluString(),
-            'dashboard_url' => route($route, [$task->site_id, $task->id]),
+            'dashboard_url' => match ($task->kind) {
+                'check' => route('site.check', [$task->site_id, $task->id]),
+                'a11y' => route('site.a11y', [$task->site_id, 'scan' => $task->id]),
+                default => route('site.experiment', [$task->site_id, $task->id]),
+            },
         ];
     }
 }

@@ -2,7 +2,7 @@ import { CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis } from "recharts"
 import { AppShell } from "@/layouts/AppShell";
 import { AppLink } from "@/components/app-link";
 import { ChartFrame, TipBox, TipRow, markerLines } from "@/components/chart-kit";
-import { Code, Empty, Hint, Section, Tag } from "@/components/kit";
+import { Code, Empty, Hint, ScrollPre, Section, Tag } from "@/components/kit";
 import { LinkRow, RowLink } from "@/components/tables";
 import { ChartContainer, ChartLegend, ChartLegendContent } from "@/components/ui/chart";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -188,7 +188,7 @@ function withDim(path: string, f: Props["filters"], key: string, v: string) {
 function Setup() {
   return (
     <div className="grid gap-3">
-      <pre className="overflow-x-auto rounded-md border bg-muted/40 p-3 text-xs leading-relaxed">{SNIPPET}</pre>
+      <ScrollPre className="overflow-x-auto rounded-md border bg-muted/40 p-3 text-xs leading-relaxed">{SNIPPET}</ScrollPre>
       <Hint>
         Names are lower-cased to <Code>a-z 0-9 _ . -</Code> (dimension names without the dot) and cut at 40 characters; dimension values at 100. Don't put anything personal in a value:
         use plan names, test variants and the like, not emails or ids.

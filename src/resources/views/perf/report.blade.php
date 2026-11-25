@@ -35,7 +35,9 @@
     if ($hasRum) { $sections[] = 'trends'; $sections[] = 'pages'; }
     foreach ($labPages as $i => $_) $sections[] = 'lab'.$i;
     $sections[] = 'more';
+    if ($r['a11y'] ?? null) $sections[] = 'a11y';
     $sections[] = 'fixes';
+    $gradeTone = fn ($g) => match ($g) { 'A', 'B' => 'good', 'C', 'D' => 'ni', 'F' => 'poor', default => 'none' };
     $total = count($sections);
     $pageNo = fn ($key) => array_search($key, $sections, true) + 1;
     $font = base64_encode(file_get_contents(resource_path('fonts/inter-latin-wght.woff2')));
@@ -491,6 +493,66 @@ th.r, td.r { text-align: right; }
   </div>
   @include('perf.report-foot', ['n' => $pageNo('more')])
 </section>
+
+{{-- 6b. Accessibility: the latest automated scan --}}
+@if ($a = ($r['a11y'] ?? null))
+<section class="page">
+  @include('perf.report-head', ['title' => 'Accessibility'])
+  <div class="eyebrow">Automated accessibility checks</div>
+  <h2>How accessible the site is</h2>
+  <p class="lede">An automated scan of {{ $a['pages'] }} {{ $a['pages'] === 1 ? 'page' : 'pages' }} at desktop and mobile on {{ $a['at'] }}, graded against {{ $a['target'] }}. Automated checks find only some problems, so a good grade doesn’t mean the site conforms. This is guidance, not legal advice.</p>
+  <div class="grid g2" style="margin-bottom: 6mm">
+    <div class="card">
+      <h3>Grade at {{ $a['target'] }}</h3>
+      <div style="display:flex; align-items:baseline; gap: 4mm; margin-top: 2mm">
+        <span class="{{ $gradeTone($a['grade']) }}-t" style="font-size: 34pt; font-weight: 750; line-height: 1">{{ $a['grade'] }}</span>
+        <span class="tnum" style="font-size: 14pt; font-weight: 600">{{ rtrim(rtrim(number_format($a['score'], 1), '0'), '.') }}<span class="muted small"> / 100</span></span>
+      </div>
+      @if ($a['before'])
+        <p class="small muted" style="margin-top: 2mm">{{ $a['before']['grade'] }} ({{ rtrim(rtrim(number_format($a['before']['score'], 1), '0'), '.') }}) at the scan before, {{ $a['before']['at'] }}.</p>
+      @endif
+      <p class="small" style="margin-top: 2mm"><b>{{ $a['counts']['fail'] }}</b> criteria fail, <b>{{ $a['counts']['review'] }}</b> need a person to check. {{ $a['coverage']['auto'] }} of {{ $a['coverage']['total'] }} were tested automatically{{ $a['coverage']['byHand'] ? ', '.$a['coverage']['byHand'].' checked by hand' : '' }}.</p>
+      @if ($a['compared'])
+        <p class="small muted" style="margin-top: 1.5mm">Since the scan before: {{ $a['new'] }} new {{ $a['new'] === 1 ? 'issue' : 'issues' }}, {{ $a['fixed'] }} fixed.</p>
+      @endif
+    </div>
+    <div class="card">
+      <h3>Laws and standards</h3>
+      @forelse ($a['laws'] as $l)
+        <div style="display:flex; justify-content:space-between; align-items:center; gap: 3mm; padding: 1.4mm 0; border-top: 0.5pt solid var(--line)">
+          <div><b>{{ $l['name'] }}</b>@if ($l['standard'])<div class="small muted">{{ $l['standard'] }}{{ $l['next'] ? ' · '.$l['next'] : '' }}</div>@endif</div>
+          <span class="pill {{ $gradeTone($l['grade']) }}">{{ $l['grade'] ?? 'No standard' }}</span>
+        </div>
+      @empty
+        <p class="muted small">No laws are chosen for this site. They can be picked on the Accessibility page.</p>
+      @endforelse
+    </div>
+  </div>
+  <div class="card">
+    <h3>The issues to fix first</h3>
+    @if ($a['issues'])
+      <table class="tnum">
+        <thead><tr><th>Issue</th><th>WCAG</th><th>Impact</th><th class="r">Pages</th><th class="r">Elements</th></tr></thead>
+        <tbody>
+        @foreach ($a['issues'] as $i)
+          <tr>
+            <td style="font-weight:600">{{ \Illuminate\Support\Str::limit($i['help'], 90) }}@if ($i['new']) <span class="pill ni" style="font-size:6.5pt">New</span>@endif</td>
+            <td class="small muted">{{ implode(', ', array_slice($i['criteria'], 0, 3)) }}</td>
+            <td><span class="pill {{ in_array($i['impact'], ['critical', 'serious'], true) ? 'poor' : 'ni' }}" style="text-transform: capitalize">{{ $i['impact'] }}</span></td>
+            <td class="r">{{ $i['pages'] }}</td>
+            <td class="r">{{ $i['elements'] }}</td>
+          </tr>
+        @endforeach
+        </tbody>
+      </table>
+      @if ($a['total'] > count($a['issues']))<p class="small muted" style="margin-top:2mm">And {{ $a['total'] - count($a['issues']) }} more. The full list of elements to fix is on the Accessibility page, with a spreadsheet export.</p>@endif
+    @else
+      <p class="muted">The scan found no failures at {{ $a['target'] }}. Some criteria still need a person to check.</p>
+    @endif
+  </div>
+  @include('perf.report-foot', ['n' => $pageNo('a11y')])
+</section>
+@endif
 
 {{-- 7. What to fix --}}
 <section class="page">

@@ -317,10 +317,12 @@ async function handlePdf(redis, job) {
 
 async function handleA11yJob(job) {
   const t0 = Date.now();
-  const { scan, instances } = await handleA11y(job);
+  const { scan, instances, shots, readouts } = await handleA11y(job, undefined, { log });
   try {
     // Elements first, so a scan row never claims results that aren't there.
     await insertMany(instances, 'a11y_instances');
+    if (shots.length) await insertMany(shots, 'a11y_shots').catch((e) => log('a11y pictures not saved', job.url, e.message));
+    if (readouts.length) await insertMany(readouts, 'a11y_readouts').catch((e) => log('a11y screen reader view not saved', job.url, e.message));
     await insert(scan, 'a11y_scans');
     log('a11y', job.device, job.url, scan.error || `${scan.violations} failing, ${scan.incomplete} to review in ${Math.round((Date.now() - t0) / 1000)}s`);
   } catch (e) {
