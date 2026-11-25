@@ -8,8 +8,10 @@ use App\Models\Site;
 use App\Support\A11y\Readouts;
 use App\Support\A11y\Registry;
 use App\Models\A11yIssueStatus;
+use App\Models\A11yEvidence;
 use App\Models\A11yManualCheck;
 use App\Models\User;
+use App\Support\A11y\Conformance;
 use App\Support\A11y\ManualChecks;
 use App\Support\A11y\Scans;
 use App\Support\A11y\Statuses;
@@ -58,6 +60,7 @@ class AccessibilityController extends Controller
         $task = $this->task($request, $site);
         $target = Registry::siteTarget($site);
         $admin = (bool) auth()->user()?->isAdmin();
+        $tester = (bool) auth()->user()?->canTestA11y();
 
         $report = null;
         if ($task) {
@@ -80,7 +83,9 @@ class AccessibilityController extends Controller
                 'issues' => $issues,
                 'fixes' => (object) $fixes,
                 // Results recorded by hand; who recorded them only for people signed in.
-                'manual' => (object) array_map(fn ($m) => auth()->check() ? $m : ['by' => null] + $m, ManualChecks::forSite($site->id, $task)),
+                // Share visitors see results, not who recorded them or the evidence.
+                'manual' => (object) array_map(fn ($m) => auth()->check() ? $m : ['by' => null, 'evidence' => [], 'tools' => null] + $m, ManualChecks::forSite($site->id, $task, $ch)),
+                'absent' => (object) ManualChecks::absent($site),
                 'reportUrl' => route('site.a11y', [$site, 'scan' => $task->id]),
                 'fixed' => Scans::fixed($task, $ch),
                 'pageRows' => Scans::pageRows($task, $ch),
@@ -122,9 +127,14 @@ class AccessibilityController extends Controller
                 'githubRepo' => auth()->check() ? $site->a11y_github_repo : null,
             ],
             // People an issue can be given to: everyone who can see this site.
-            'users' => $admin ? User::orderBy('name')->get(['id', 'name', 'role', 'all_sites'])->filter(fn ($u) => $u->canSee($site))
+            'users' => $tester ? User::orderBy('name')->get(['id', 'name', 'role', 'all_sites'])->filter(fn ($u) => $u->canSee($site))
                 ->map(fn ($u) => ['id' => $u->id, 'name' => $u->name])->values() : [],
             'me' => auth()->id(),
+            // How to check each criterion by hand, and the features a site may not have.
+            'guide' => (object) ManualChecks::guide()['criteria'],
+            'features' => collect(ManualChecks::features())->map(fn ($f, $k) => ['key' => $k, 'label' => $f['label'], 'hint' => $f['hint'], 'criteria' => $f['criteria'],
+                'absent' => in_array($k, $site->a11y_absent ?? [], true)])->values(),
+            'evidenceLimits' => ['count' => ManualChecks::MAX_EVIDENCE, 'kb' => ManualChecks::MAX_EVIDENCE_KB],
             'manualResults' => collect(ManualChecks::RESULTS)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
             'urls' => [
                 'scan' => auth()->check() ? route('a11y.scan', $site, false) : null,
@@ -132,8 +142,13 @@ class AccessibilityController extends Controller
                 'clear' => $admin ? route('a11y.urls.clear', $site, false) : null,
                 'settings' => $admin ? route('a11y.settings', $site, false) : null,
                 'preview' => auth()->check() ? route('a11y.preview', $site, false) : null,
-                'status' => $admin ? route('a11y.status', $site, false) : null,
-                'manual' => $admin ? route('a11y.manual', $site, false) : null,
+                'status' => $tester ? route('a11y.status', $site, false) : null,
+                'manual' => $tester ? route('a11y.manual', $site, false) : null,
+                'features' => $tester ? route('a11y.features', $site, false) : null,
+                'evidence' => $tester ? route('a11y.evidence.store', $site, false) : null,
+                'evidenceView' => auth()->check() ? route('a11y.evidence.store', $site, false) : null,
+                'statement' => auth()->check() && $task ? route('a11y.statement', $site, false) : null,
+                'conformance' => auth()->check() && $task ? route('a11y.conformance', $site, false) : null,
             ],
             'statuses' => collect(Statuses::ALL)->map(fn ($label, $key) => ['key' => $key, 'label' => $label])->values(),
         ]);
@@ -277,7 +292,11 @@ class AccessibilityController extends Controller
             'impact' => ['nullable', 'required_if:result,fail', Rule::in(array_keys(\App\Support\A11y\Grade::IMPACT))],
             'note' => ['nullable', 'string', 'max:1000'],
             'scan' => ['nullable', 'uuid'],
-        ], ['impact.required_if' => 'Say how serious the failure is.']);
+            'pages' => ['nullable', 'array', 'max:20'],
+            'pages.*' => ['string', 'max:2000', 'url:http,https'],
+            'tools' => ['nullable', 'string', 'max:200'],
+            'mark_reviewed' => ['boolean'],
+        ], ['impact.required_if' => 'Say how serious the failure is.', 'pages.*.url' => 'Give each page as a full web address.']);
         $scan = ! empty($data['scan']) ? LabTask::where('site_id', $site->id)->where('kind', 'a11y')->whereKey($data['scan'])->first() : null;
         $existing = A11yManualCheck::where('site_id', $site->id)->where('criterion', $data['criterion'])->first();
         if (empty($data['result'])) {
@@ -285,14 +304,142 @@ class AccessibilityController extends Controller
         } else {
             A11yManualCheck::updateOrCreate(['site_id' => $site->id, 'criterion' => $data['criterion']], [
                 'result' => $data['result'], 'impact' => $data['result'] === 'fail' ? $data['impact'] : null, 'note' => $data['note'] ?? null,
-                'user_id' => $request->user()->id, 'applies_from' => $scan?->created_at ?? now(),
+                'user_id' => $request->user()->id, 'applies_from' => $scan?->created_at ?? now(), 'task_id' => $scan?->id,
+                'pages' => array_values(array_unique($data['pages'] ?? [])) ?: null, 'tools' => $data['tools'] ?? null,
             ]);
         }
-        Audit::record('a11y.manual_check', $site, ['criterion' => $data['criterion'], 'from' => $existing?->result, 'to' => $data['result'] ?? null]);
+        // A pass can also settle the elements the scan flagged to check on this criterion.
+        $reviewed = 0;
+        if (($data['result'] ?? null) === 'pass' && ! empty($data['mark_reviewed']) && $scan) {
+            $keys = Scans::reviewKeys($scan, ClickHouse::make(), $data['criterion']);
+            $taken = A11yIssueStatus::where('site_id', $site->id)->whereIn('issue_key', $keys)->pluck('issue_key')->all();
+            foreach (array_diff($keys, $taken) as $key) {
+                A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => $key, 'status' => 'checked', 'note' => "Checked by hand with {$data['criterion']}.", 'user_id' => $request->user()->id]);
+                $reviewed++;
+            }
+        }
+        Audit::record('a11y.manual_check', $site, ['criterion' => $data['criterion'], 'from' => $existing?->result, 'to' => $data['result'] ?? null,
+            'pages' => count($data['pages'] ?? []), 'reviewed' => $reviewed]);
         $name = Registry::criteria()[$data['criterion']]['name'];
 
         return back()->with('status', empty($data['result']) ? "Check by hand cleared for {$data['criterion']} $name."
-            : "{$data['criterion']} $name recorded as “".ManualChecks::RESULTS[$data['result']].'” by hand. It counts for a year.');
+            : "{$data['criterion']} $name recorded as “".ManualChecks::RESULTS[$data['result']].'” by hand. It counts for a year.'
+                .($reviewed ? ' '.($reviewed === 1 ? '1 flagged element' : "$reviewed flagged elements").' marked “Checked: passes”.' : '')
+                .($data['result'] === 'fail' ? ' It’s in the issues list to give to someone.' : ''));
+    }
+
+    /** Features the site doesn't have (video, time limits…): their criteria count as not on these pages. */
+    public function features(Request $request, Site $site)
+    {
+        $data = $request->validate(['absent' => ['array'], 'absent.*' => [Rule::in(array_keys(ManualChecks::features()))]]);
+        $before = $site->a11y_absent ?? [];
+        $after = array_values(array_unique($data['absent'] ?? []));
+        $site->forceFill(['a11y_absent' => $after ?: null])->save();
+        if ($before != $after) {
+            Audit::record('a11y.features', $site, ['added' => array_values(array_diff($after, $before)), 'removed' => array_values(array_diff($before, $after))]);
+        }
+
+        return back()->with('status', $after ? 'Saved. Criteria for what the site doesn’t have count as not on these pages.' : 'Saved.');
+    }
+
+    /** A screenshot backing up a result recorded by hand. */
+    public function storeEvidence(Request $request, Site $site)
+    {
+        $data = $request->validate([
+            'criterion' => ['required', 'string', Rule::in(array_keys(Registry::criteria()))],
+            'file' => ['required', 'file', 'max:'.ManualChecks::MAX_EVIDENCE_KB, 'mimes:png,jpg,jpeg,webp', 'mimetypes:image/png,image/jpeg,image/webp'],
+        ], ['file.max' => 'Screenshots can be up to '.(ManualChecks::MAX_EVIDENCE_KB / 1024).' MB.']);
+        $check = A11yManualCheck::where('site_id', $site->id)->where('criterion', $data['criterion'])->first();
+        if (! $check) {
+            throw ValidationException::withMessages(['file' => 'Record a result first, then add screenshots to it.']);
+        }
+        if ($check->evidence()->count() >= ManualChecks::MAX_EVIDENCE) {
+            throw ValidationException::withMessages(['file' => 'A result can have up to '.ManualChecks::MAX_EVIDENCE.' screenshots. Remove one first.']);
+        }
+        $file = $request->file('file');
+        $bytes = (string) file_get_contents($file->getRealPath());
+        // Trust the bytes, not the name: only real PNG, JPEG or WebP images.
+        $mime = match (true) {
+            str_starts_with($bytes, "\x89PNG\r\n\x1a\n") => 'image/png',
+            str_starts_with($bytes, "\xFF\xD8\xFF") => 'image/jpeg',
+            substr($bytes, 0, 4) === 'RIFF' && substr($bytes, 8, 4) === 'WEBP' => 'image/webp',
+            default => null,
+        };
+        if (! $mime) {
+            throw ValidationException::withMessages(['file' => 'That isn’t a PNG, JPEG or WebP image.']);
+        }
+        $check->evidence()->create(['name' => mb_substr($file->getClientOriginalName() ?: 'screenshot', 0, 200), 'mime' => $mime, 'bytes' => strlen($bytes),
+            'data' => base64_encode($bytes), 'user_id' => $request->user()->id]);
+        Audit::record('a11y.evidence_added', $site, ['criterion' => $data['criterion'], 'bytes' => strlen($bytes)]);
+
+        return back()->with('status', "Screenshot added to {$data['criterion']}.");
+    }
+
+    public function destroyEvidence(Site $site, int $evidence)
+    {
+        $e = $this->evidenceFor($site, $evidence);
+        $criterion = $e->check->criterion;
+        $e->delete();
+        Audit::record('a11y.evidence_removed', $site, ['criterion' => $criterion]);
+
+        return back()->with('status', "Screenshot removed from $criterion.");
+    }
+
+    /** One screenshot, for signed-in people only. */
+    public function evidence(Site $site, int $evidence)
+    {
+        $e = $this->evidenceFor($site, $evidence);
+        $e->makeVisible('data');
+
+        return response(base64_decode($e->data), 200, [
+            'Content-Type' => $e->mime, 'Cache-Control' => 'private, max-age=86400', 'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'", 'Content-Disposition' => 'inline; filename="'.(preg_replace('/[^A-Za-z0-9._ -]+/', '', $e->name) ?: 'screenshot').'"',
+        ]);
+    }
+
+    private function evidenceFor(Site $site, int $id): A11yEvidence
+    {
+        return A11yEvidence::whereKey($id)->whereHas('check', fn ($q) => $q->where('site_id', $site->id))->with('check')->firstOrFail();
+    }
+
+    /**
+     * A draft accessibility statement from the latest scan (or the one asked
+     * for) and the results checked by hand: to read, or to download as
+     * Markdown or HTML and finish off.
+     */
+    public function statement(Request $request, Site $site)
+    {
+        $task = $this->task($request, $site) ?? abort(404);
+        $d = Conformance::build($site, $task, ClickHouse::make(), (string) $request->query('target', ''));
+        $md = Conformance::statement($d);
+        $name = Str::slug($site->name).'-accessibility-statement-'.now()->format('Y-m-d');
+        Audit::record('a11y.statement', $site, ['scan' => $task->id, 'format' => $request->query('format', 'html')]);
+        if ($request->query('format') === 'md') {
+            return response($md, 200, ['Content-Type' => 'text/markdown; charset=utf-8', 'Content-Disposition' => "attachment; filename=\"$name.md\"", 'X-Content-Type-Options' => 'nosniff']);
+        }
+        $html = view('perf.a11y-doc', ['title' => "Accessibility statement for {$site->name}", 'd' => $d, 'kind' => 'statement',
+            'body' => Str::markdown($md, ['html_input' => 'escape', 'allow_unsafe_links' => false]), 'download' => $request->boolean('download')])->render();
+
+        return response($html, 200, ['Content-Type' => 'text/html; charset=utf-8', 'X-Content-Type-Options' => 'nosniff']
+            + ($request->boolean('download') ? ['Content-Disposition' => "attachment; filename=\"$name.html\""] : []));
+    }
+
+    /** A conformance report: each WCAG criterion at the target, how far the site supports it, and why. HTML or CSV. */
+    public function conformance(Request $request, Site $site)
+    {
+        $task = $this->task($request, $site) ?? abort(404);
+        $d = Conformance::build($site, $task, ClickHouse::make(), (string) $request->query('target', ''));
+        $name = Str::slug($site->name).'-conformance-report-'.now()->format('Y-m-d');
+        Audit::record('a11y.conformance', $site, ['scan' => $task->id, 'format' => $request->query('format', 'html')]);
+        if ($request->query('format') === 'csv') {
+            return ExportController::csv("$name.csv", ['Criterion', 'Name', 'Level', 'Conformance', 'Remarks'],
+                array_map(fn ($r) => [$r['id'], $r['name'], $r['level'], $r['label'], $r['remarks']], $d['rows']));
+        }
+        $html = view('perf.a11y-doc', ['title' => "Accessibility conformance report: {$site->name}", 'd' => $d, 'kind' => 'conformance', 'body' => null,
+            'download' => $request->boolean('download')])->render();
+
+        return response($html, 200, ['Content-Type' => 'text/html; charset=utf-8', 'X-Content-Type-Options' => 'nosniff']
+            + ($request->boolean('download') ? ['Content-Disposition' => "attachment; filename=\"$name.html\""] : []));
     }
 
     /** A picture of one issue's failing element, outlined. */
@@ -351,6 +498,11 @@ class AccessibilityController extends Controller
             $r['url'], $r['page_type'], $r['device'], $r['selector'], $r['html'], $r['summary'], $r['rule'], $r['help_url'],
             $issues[$r['fingerprint']]['change'] ?? '', $r['fingerprint'],
         ], Scans::elements($task, $ch, null, 50000));
+        // Failures found by hand, first: they have no element, but the pages checked.
+        $hand = array_map(fn ($i) => ['Fails (found by hand)', $i['impact'], $i['help'], implode(' ', $i['criteria']),
+            implode(', ', $lawsBy[$i['criteria'][0]] ?? []), implode(' ', $i['byHand']['pages']), '', '', '', '', $i['summary'], ManualChecks::RULE, $i['help_url'], '', $i['fingerprint']],
+            array_filter($issues->all(), fn ($i) => $i['byHand'] ?? null));
+        $lines = [...array_values($hand), ...$lines];
 
         return ExportController::csv(Str::slug($site->name).'-accessibility-'.$task->created_at->format('Y-m-d').'.csv',
             ['Result', 'Impact', 'Issue', 'WCAG criteria', 'Laws', 'URL', 'Page type', 'Viewport', 'Element (CSS selector)', 'HTML', 'What to fix', 'Rule', 'How to fix', 'Since last scan', 'Issue id'],

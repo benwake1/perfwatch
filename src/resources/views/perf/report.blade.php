@@ -540,7 +540,7 @@ th.r, td.r { text-align: right; }
             <td class="small muted">{{ implode(', ', array_slice($i['criteria'], 0, 3)) }}</td>
             <td><span class="pill {{ in_array($i['impact'], ['critical', 'serious'], true) ? 'poor' : 'ni' }}" style="text-transform: capitalize">{{ $i['impact'] }}</span></td>
             <td class="r">{{ $i['pages'] }}</td>
-            <td class="r">{{ $i['elements'] }}</td>
+            <td class="r">{{ $i['elements'] ?: 'By hand' }}</td>
           </tr>
         @endforeach
         </tbody>

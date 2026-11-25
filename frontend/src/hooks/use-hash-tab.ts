@@ -26,7 +26,7 @@ export function useHashTab(
   useEffect(
     () => {
       const path = window.location.pathname;
-      return router.on("navigate", () => {
+      const restore = () => {
         if (
           window.location.pathname === path &&
           tab !== tabs[0] &&
@@ -37,7 +37,10 @@ export function useHashTab(
           url.hash = tab;
           history.replaceState(history.state, "", url);
         }
-      });
+      };
+      // Inertia doesn't fire "navigate" when a save redirects back to the same address, so also catch the end of every visit.
+      const offs = [router.on("navigate", restore), router.on("finish", restore)];
+      return () => offs.forEach((off) => off());
     }, // eslint-disable-next-line react-hooks/exhaustive-deps
     [tab, tabs.join()],
   );

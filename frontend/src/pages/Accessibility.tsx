@@ -70,10 +70,12 @@ type Issue = {
   states: string[];
   status: IssueStatus | null;
   shot: boolean;
+  /** A failure a person recorded, rather than one the scan found. */
+  byHand: { by: string | null; at: string; pages: string[]; tools: string | null } | null;
 };
 
 type IssueStatus = {
-  status: "in_progress" | "false_positive" | "accepted";
+  status: "in_progress" | "false_positive" | "accepted" | "checked";
   label: string;
   note: string | null;
   by: string | null;
@@ -83,7 +85,26 @@ type IssueStatus = {
 
 type Fix = { why: string; before: string; after: string };
 
-type ManualCheck = { result: "pass" | "fail" | "na"; impact: Impact | null; note: string | null; by: string | null; at: string; expires: string; applies: boolean; expired: boolean };
+type ManualCheck = {
+  result: "pass" | "fail" | "na";
+  impact: Impact | null;
+  note: string | null;
+  by: string | null;
+  pages: string[];
+  tools: string | null;
+  evidence: { id: number; name: string; kb: number }[];
+  at: string;
+  expires: string;
+  applies: boolean;
+  expired: boolean;
+  expiring: boolean;
+  /** Why it may be out of date: releases, new page types or new elements since it was checked. */
+  stale: string[];
+};
+
+type Guide = { steps: string[]; pass: string };
+
+type Feature = { key: string; label: string; hint: string; criteria: string[]; absent: boolean };
 
 type Element = { url: string; path: string; page_type: string; device: string; state: string; selector: string; html: string; summary: string };
 
@@ -104,6 +125,8 @@ type Report = {
   issues: Issue[];
   fixes: Record<string, Fix>;
   manual: Record<string, ManualCheck>;
+  /** Criteria covered by something the site said it doesn't have, and which. */
+  absent: Record<string, string>;
   reportUrl: string;
   fixed: { fingerprint: string; rule: string; help: string; criteria: string[]; impact: Impact; pages: number; selector: string }[];
   pageRows: { url: string; path: string; page_type: string; device: string; violations: number; incomplete: number; error: string; at: string }[];
@@ -138,11 +161,27 @@ type Props = ShellProps & {
     origin: string;
     githubRepo: string | null;
   };
-  urls: { scan: string | null; import: string | null; clear: string | null; settings: string | null; preview: string | null; status: string | null; manual: string | null };
+  urls: {
+    scan: string | null;
+    import: string | null;
+    clear: string | null;
+    settings: string | null;
+    preview: string | null;
+    status: string | null;
+    manual: string | null;
+    features: string | null;
+    evidence: string | null;
+    evidenceView: string | null;
+    statement: string | null;
+    conformance: string | null;
+  };
   statuses: { key: IssueStatus["status"]; label: string }[];
   users: { id: number; name: string }[];
   me: number | null;
   manualResults: { key: ManualCheck["result"]; label: string }[];
+  guide: Record<string, Guide>;
+  features: Feature[];
+  evidenceLimits: { count: number; kb: number };
 };
 
 const STATUS_WORD: Record<Status, string> = {
@@ -356,6 +395,7 @@ function SummaryTab(props: Props & { report: Report; openFix: () => void } & Vie
       </Section>
 
       <Laws laws={report.laws} grades={report.grades} onPick={setView} admin={!!props.urls.settings} />
+      <Documents report={report} urls={props.urls} />
     </>
   );
 }
@@ -735,7 +775,8 @@ function FixTab(props: Props & { report: Report } & ViewProps) {
       </div>
       <PathToTarget g={g} />
       <Issues report={report} criteria={g} statusUrl={urls.status} statuses={props.statuses} users={props.users} me={props.me} githubRepo={props.setup.githubRepo} />
-      <Criteria g={g} report={report} url={urls.manual} results={props.manualResults} />
+      <Criteria g={g} report={report} urls={urls} manualResults={props.manualResults} guide={props.guide} features={props.features} evidenceLimits={props.evidenceLimits} />
+      <Features features={props.features} url={urls.features} />
       <ScreenReader report={report} />
     </>
   );
@@ -897,14 +938,17 @@ const STATE_WORD: Record<string, string> = { "menu open": "With the menu open", 
 function githubIssueUrl(repo: string, i: Issue, report: Report, fix?: Fix) {
   const body = [
     `**${i.help}**`,
-    `Impact: ${IMPACT_WORD[i.impact] ?? i.impact} · WCAG ${i.criteria.join(", ") || "best practice"} · ${i.pages} ${i.pages === 1 ? "page" : "pages"}, ${i.elements} ${i.elements === 1 ? "element" : "elements"} (${i.devices.join(" and ")})`,
+    i.byHand
+      ? `Impact: ${IMPACT_WORD[i.impact] ?? i.impact} · WCAG ${i.criteria.join(", ")}`
+      : `Impact: ${IMPACT_WORD[i.impact] ?? i.impact} · WCAG ${i.criteria.join(", ") || "best practice"} · ${i.pages} ${i.pages === 1 ? "page" : "pages"}, ${i.elements} ${i.elements === 1 ? "element" : "elements"} (${i.devices.join(" and ")})`,
     "",
-    `Example page: ${i.example_url}`,
-    `Element: \`${i.selector}\``,
+    i.byHand ? `Found by hand${i.byHand.by ? ` by ${i.byHand.by}` : ""} on ${i.byHand.at}${i.byHand.tools ? ` (${i.byHand.tools})` : ""}.` : "",
+    i.byHand ? (i.byHand.pages.length ? `Pages checked:\n${i.byHand.pages.map((u) => `- ${u}`).join("\n")}` : "") : `Example page: ${i.example_url}`,
+    i.byHand ? "" : `Element: \`${i.selector}\``,
     i.html ? "```html\n" + i.html.slice(0, 1500) + "\n```" : "",
     i.summary ? `What to fix:\n${i.summary.slice(0, 1500)}` : "",
     fix ? `Usually fixed like this:\n\`\`\`html\n${fix.after}\n\`\`\`` : "",
-    `How to fix: ${i.help_url}`,
+    `${i.byHand ? "What the criterion asks" : "How to fix"}: ${i.help_url}`,
     `Report: ${report.reportUrl}#fix`,
     "",
     `<sub>From a PerfWatch accessibility scan (rule ${i.rule}, issue ${i.fingerprint}). Guidance, not legal advice.</sub>`,
@@ -924,7 +968,7 @@ function IssueRow({ issue: i, report, statusUrl, statuses, users, githubRepo }: 
   const id = `issue-${i.fingerprint.slice(0, 12)}`;
   const toggle = async () => {
     setOpen(!open);
-    if (!open && elements === null) {
+    if (!open && elements === null && !i.byHand) {
       try {
         const res = await fetch(`${elementsUrl}&fingerprint=${i.fingerprint}`, { headers: { Accept: "application/json" }, credentials: "same-origin" });
         if (!res.ok) throw new Error(String(res.status));
@@ -937,7 +981,7 @@ function IssueRow({ issue: i, report, statusUrl, statuses, users, githubRepo }: 
 
   return (
     <Fragment>
-      <TableRow className={cn("align-top", i.status?.status === "false_positive" && "opacity-60")}>
+      <TableRow className={cn("align-top", (i.status?.status === "false_positive" || i.status?.status === "checked") && "opacity-60")}>
         <TableCell>
           <Button variant="ghost" size="icon" className="size-7" aria-expanded={open} aria-controls={id} onClick={toggle} aria-label={`${open ? "Close" : "Open"} ${i.help}`}>
             {open ? <ChevronDown className="size-4" aria-hidden /> : <ChevronRight className="size-4" aria-hidden />}
@@ -947,6 +991,7 @@ function IssueRow({ issue: i, report, statusUrl, statuses, users, githubRepo }: 
           <div className="font-medium">{i.help}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             {i.kind === "review" && <Tag className="border-ni/40 text-ni">Needs a check</Tag>}
+            {i.byHand && <Tag className="border-poor/40 text-poor">Found by hand</Tag>}
             {i.change && <Tag className={i.change === "still" ? "" : "border-poor/40 text-poor"}>{CHANGE_WORD[i.change]}</Tag>}
             {i.status && <Tag>{i.status.label}</Tag>}
             {i.status?.assignee && <Tag>Given to {i.status.assignee.name}</Tag>}
@@ -954,13 +999,13 @@ function IssueRow({ issue: i, report, statusUrl, statuses, users, githubRepo }: 
             {i.states.map((st) => (
               <Tag key={st}>{STATE_WORD[st] ?? st}</Tag>
             ))}
-            <Code className="text-xs break-all">{trimUrl(i.selector, 80)}</Code>
+            {i.selector && <Code className="text-xs break-all">{trimUrl(i.selector, 80)}</Code>}
           </div>
         </TableCell>
         <TableCell className="whitespace-nowrap">{IMPACT_WORD[i.impact] ?? i.impact}</TableCell>
         <TableCell className="text-sm whitespace-nowrap">{i.criteria.join(", ") || "Best practice"}</TableCell>
-        <TableCell className="text-right tabular-nums">{i.pages}</TableCell>
-        <TableCell className="text-right tabular-nums">{i.elements}</TableCell>
+        <TableCell className="text-right tabular-nums">{i.byHand ? i.pages || "" : i.pages}</TableCell>
+        <TableCell className="text-right tabular-nums">{i.byHand ? <span className="text-xs text-muted-foreground">By hand</span> : i.elements}</TableCell>
       </TableRow>
       {open && (
         <TableRow id={id}>
@@ -980,6 +1025,25 @@ function IssueRow({ issue: i, report, statusUrl, statuses, users, githubRepo }: 
                 </figure>
               )}
               {fix && <FixExample fix={fix} />}
+              {i.byHand && (
+                <div className="grid gap-1 text-sm">
+                  <p className="text-muted-foreground">
+                    Recorded as failing by hand{i.byHand.by ? ` by ${i.byHand.by}` : ""} on {i.byHand.at}
+                    {i.byHand.tools ? `, with ${i.byHand.tools}` : ""}. Change it in the criteria list below.
+                  </p>
+                  {i.byHand.pages.length > 0 && (
+                    <ul className="grid gap-0.5">
+                      {i.byHand.pages.map((u) => (
+                        <li key={u}>
+                          <a href={u} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">
+                            {trimUrl(u, 90)}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
               {i.status && (
                 <p className="text-sm text-muted-foreground">
                   Marked “{i.status.label}”{i.status.by ? ` by ${i.status.by}` : ""} on {i.status.at}
@@ -990,7 +1054,7 @@ function IssueRow({ issue: i, report, statusUrl, statuses, users, githubRepo }: 
               {statusUrl && <StatusForm issue={i} url={statusUrl} statuses={statuses} users={users} />}
               <div className="flex flex-wrap gap-3 text-sm">
                 <a href={i.help_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">
-                  How to fix this <span className="sr-only">(opens in a new tab)</span>
+                  {i.byHand ? "What the criterion asks" : "How to fix this"} <span className="sr-only">(opens in a new tab)</span>
                   <ExternalLink className="size-3" aria-hidden />
                 </a>
                 {githubRepo && (
@@ -999,11 +1063,13 @@ function IssueRow({ issue: i, report, statusUrl, statuses, users, githubRepo }: 
                     <ExternalLink className="size-3" aria-hidden />
                   </a>
                 )}
-                <span className="text-muted-foreground">
-                  Rule <Code>{i.rule}</Code> · {i.types.join(", ")} · {i.devices.join(" and ")}
-                </span>
+                {!i.byHand && (
+                  <span className="text-muted-foreground">
+                    Rule <Code>{i.rule}</Code> · {i.types.join(", ")} · {i.devices.join(" and ")}
+                  </span>
+                )}
               </div>
-              {failed ? (
+              {i.byHand ? null : failed ? (
                 <p className="text-sm text-poor">Couldn’t load the elements. Try again, or download the CSV.</p>
               ) : !elements ? (
                 <p className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -1053,11 +1119,13 @@ function StatusForm({ issue, url, statuses, users }: { issue: Issue; url: string
       <Field label="Status" htmlFor={`${id}-s`}>
         <NativeSelect id={`${id}-s`} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">None</option>
-          {statuses.map((s) => (
-            <option key={s.key} value={s.key}>
-              {s.label}
-            </option>
-          ))}
+          {statuses
+            .filter((s) => (s.key === "checked" ? issue.kind === "review" : s.key === "false_positive" ? !issue.byHand : true))
+            .map((s) => (
+              <option key={s.key} value={s.key}>
+                {s.label}
+              </option>
+            ))}
         </NativeSelect>
       </Field>
       <Field label="Given to" htmlFor={`${id}-w`}>
@@ -1077,8 +1145,12 @@ function StatusForm({ issue, url, statuses, users }: { issue: Issue; url: string
         Save status
       </Button>
       <Hint className="sm:col-span-4">
-        “Not a real problem” leaves it out of the grade and the release check; “Accepted for now” is still graded but doesn’t stop a release. Giving it to someone with no status marks it
-        “Being fixed”.
+        {issue.kind === "review"
+          ? "“Checked: passes” means a person looked and it’s fine. Recording the criterion as passing by hand can mark all of its flagged elements at once."
+          : issue.byHand
+            ? "“Accepted for now” is still graded but doesn’t stop a release. If it was recorded by mistake, change the result in the criteria list."
+            : "“Not a real problem” leaves it out of the grade and the release check; “Accepted for now” is still graded but doesn’t stop a release."}{" "}
+        Giving it to someone with no status marks it “Being fixed”.
       </Hint>
     </form>
   );
@@ -1113,18 +1185,41 @@ function FixExample({ fix }: { fix: Fix }) {
 
 type CriteriaFilter = "problems" | "person" | "hand" | "all";
 
-function Criteria({ g, report, url, results }: { g: Grade; report: Report; url: string | null; results: Props["manualResults"] }) {
+const LEVEL_ORDER: Record<string, number> = { A: 0, AA: 1, AAA: 2 };
+
+/** W3C's Understanding page for a criterion. */
+function understanding(c: { name: string }) {
+  return `https://www.w3.org/WAI/WCAG22/Understanding/${c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+}
+
+type CheckProps = Pick<Props, "urls" | "manualResults" | "guide" | "features" | "evidenceLimits"> & { report: Report };
+
+function Criteria({ g, report, ...rest }: { g: Grade } & CheckProps) {
+  const url = rest.urls.manual;
   const needsPerson = (c: CriterionRow) => !c.byHand && (c.status === "untested" || c.status === "review");
   const [filter, setFilter] = useState<CriteriaFilter>("problems");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; result?: string } | null>(null);
+  const [run, setRun] = useState<{ ids: string[]; at: number; saved: number } | null>(null);
   const keep: Record<CriteriaFilter, (c: CriterionRow) => boolean> = {
     problems: (c) => c.status === "fail" || c.status === "review",
     person: needsPerson,
-    hand: (c) => !!report.manual[c.id],
+    hand: (c) => !!report.manual[c.id] || !!report.absent[c.id],
     all: () => true,
   };
   const rows = g.criteria.filter(keep[filter]);
   const counts = Object.fromEntries((Object.keys(keep) as CriteriaFilter[]).map((k) => [k, g.criteria.filter(keep[k]).length])) as Record<CriteriaFilter, number>;
+  const featureLabel = (key: string) => rest.features.find((f) => f.key === key)?.label.toLowerCase() ?? key;
+  const queue = () =>
+    g.criteria
+      .filter(needsPerson)
+      .sort((a, b) => (LEVEL_ORDER[a.level] ?? 3) - (LEVEL_ORDER[b.level] ?? 3))
+      .map((c) => c.id);
+  const flaggedFor = (id: string) => report.issues.filter((i) => i.kind === "review" && i.criteria.includes(id));
+
+  if (run && url) {
+    return <RunThrough g={g} report={report} run={run} setRun={setRun} {...rest} />;
+  }
+
   return (
     <Section
       id="criteria"
@@ -1137,12 +1232,19 @@ function Criteria({ g, report, url, results }: { g: Grade; report: Report; url: 
         </>
       }
       action={
-        <NativeSelect aria-label="Which criteria to show" className="w-56" value={filter} onChange={(e) => setFilter(e.target.value as CriteriaFilter)}>
-          <option value="problems">With problems ({counts.problems})</option>
-          <option value="person">Need a person ({counts.person})</option>
-          <option value="hand">Checked by hand ({counts.hand})</option>
-          <option value="all">All {g.criteria.length}</option>
-        </NativeSelect>
+        <div className="flex flex-wrap items-center gap-2">
+          {url && counts.person > 0 && (
+            <Button size="sm" onClick={() => setRun({ ids: queue(), at: 0, saved: 0 })}>
+              Start checking ({counts.person})
+            </Button>
+          )}
+          <NativeSelect aria-label="Which criteria to show" className="w-56" value={filter} onChange={(e) => setFilter(e.target.value as CriteriaFilter)}>
+            <option value="problems">With problems ({counts.problems})</option>
+            <option value="person">Need a person ({counts.person})</option>
+            <option value="hand">Checked by hand ({counts.hand})</option>
+            <option value="all">All {g.criteria.length}</option>
+          </NativeSelect>
+        </div>
       }
     >
       {rows.length === 0 ? (
@@ -1160,11 +1262,9 @@ function Criteria({ g, report, url, results }: { g: Grade; report: Report; url: 
                 <TableHead className="text-right">Elements</TableHead>
                 <TableHead className="text-right">Page types</TableHead>
                 <TableHead className="text-right">Points lost</TableHead>
-                {url && (
-                  <TableHead>
-                    <span className="sr-only">Check by hand</span>
-                  </TableHead>
-                )}
+                <TableHead>
+                  <span className="sr-only">How to check, and check by hand</span>
+                </TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -1172,6 +1272,8 @@ function Criteria({ g, report, url, results }: { g: Grade; report: Report; url: 
                 const m = report.manual[c.id];
                 const autoFail = c.status === "fail" && !c.byHand;
                 const formId = `manual-${c.id.replace(/\./g, "-")}`;
+                const flagged = flaggedFor(c.id);
+                const allChecked = flagged.length > 0 && flagged.every((i) => i.status?.status === "checked");
                 return (
                   <Fragment key={c.id}>
                     <TableRow className="align-top">
@@ -1179,36 +1281,77 @@ function Criteria({ g, report, url, results }: { g: Grade; report: Report; url: 
                         <span className="tabular-nums">{c.id}</span> {c.name}
                       </TableCell>
                       <TableCell>{c.level}</TableCell>
-                      <TableCell className="whitespace-normal">
+                      <TableCell className="min-w-52 whitespace-normal">
                         <StatusBadge status={c.status} byHand={c.byHand} />
-                        {m && (
-                          <div className="mt-1 text-xs text-muted-foreground">
-                            {m.applies
-                              ? `${c.byHand ? "Checked" : "Also checked"} by hand${m.by ? ` by ${m.by}` : ""} on ${m.at}${autoFail ? "; the scan’s failure wins" : ""}.`
-                              : `By hand on ${m.at}: doesn’t count for this scan (${m.expired ? "over a year old: check it again" : "recorded after it"}).`}
-                            {m.note && <> “{m.note}”</>}
+                        {m ? (
+                          <div className="mt-1 grid gap-1 text-xs text-muted-foreground">
+                            <span>
+                              {m.applies
+                                ? `${c.byHand ? "Checked" : "Also checked"} by hand${m.by ? ` by ${m.by}` : ""} on ${m.at}${autoFail ? "; the scan’s failure wins" : ""}.`
+                                : `By hand on ${m.at}: doesn’t count for this scan (${m.expired ? "over a year old: check it again" : "recorded after it"}).`}
+                              {m.note && <> “{m.note}”</>}
+                            </span>
+                            {(m.tools || m.pages.length > 0) && (
+                              <span>
+                                {m.tools ? `With ${m.tools}` : ""}
+                                {m.tools && m.pages.length ? ", on " : m.pages.length ? "On " : ""}
+                                {m.pages.length ? `${m.pages.length} ${m.pages.length === 1 ? "page" : "pages"}` : ""}.
+                              </span>
+                            )}
+                            {rest.urls.evidenceView && m.evidence.length > 0 && (
+                              <span className="flex flex-wrap gap-x-2">
+                                {m.evidence.map((e, n) => (
+                                  <a key={e.id} href={`${rest.urls.evidenceView}/${e.id}`} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                                    Screenshot {n + 1}
+                                    <span className="sr-only"> for {c.id} (opens in a new tab)</span>
+                                  </a>
+                                ))}
+                              </span>
+                            )}
+                            {(m.stale.length > 0 || (m.expiring && m.applies)) && (
+                              <span className="flex flex-wrap gap-1">
+                                {m.expiring && m.applies && <Tag className="border-ni/40 text-ni">Expires {m.expires}</Tag>}
+                                {m.stale.length > 0 && <Tag className="border-ni/40 text-ni">May be out of date</Tag>}
+                              </span>
+                            )}
+                            {m.stale.length > 0 && <span>{m.stale.join(". ")}. Check it again.</span>}
                           </div>
+                        ) : report.absent[c.id] ? (
+                          <div className="mt-1 text-xs text-muted-foreground">The site has no {featureLabel(report.absent[c.id])}.</div>
+                        ) : (
+                          url &&
+                          allChecked && (
+                            <Button variant="link" className="mt-1 h-auto p-0 text-xs" onClick={() => setOpen({ id: c.id, result: "pass" })}>
+                              All {flagged.length} flagged {flagged.length === 1 ? "element" : "elements"} checked: record as passing
+                            </Button>
+                          )
                         )}
                       </TableCell>
                       <TableCell>{c.impact ? IMPACT_WORD[c.impact] : ""}</TableCell>
                       <TableCell className="text-right tabular-nums">{c.elements || ""}</TableCell>
                       <TableCell className="text-right tabular-nums">{c.byHand ? "" : c.types || ""}</TableCell>
                       <TableCell className="text-right tabular-nums">{c.penalty ? c.penalty.toFixed(1) : ""}</TableCell>
-                      {url && (
-                        <TableCell className="text-right">
-                          {!autoFail && (
-                            <Button variant="outline" size="sm" aria-expanded={open === c.id} aria-controls={formId} onClick={() => setOpen(open === c.id ? null : c.id)}>
-                              {m ? "Change" : "Record"}
-                              <span className="sr-only"> check by hand for {c.id}</span>
-                            </Button>
-                          )}
-                        </TableCell>
-                      )}
+                      <TableCell className="text-right">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-expanded={open?.id === c.id}
+                          aria-controls={formId}
+                          onClick={() => setOpen(open?.id === c.id ? null : { id: c.id })}
+                        >
+                          {!url || autoFail ? "How to check" : m ? "Change" : "Record"}
+                          <span className="sr-only"> {c.id}</span>
+                        </Button>
+                      </TableCell>
                     </TableRow>
-                    {url && open === c.id && (
+                    {open?.id === c.id && (
                       <TableRow id={formId}>
                         <TableCell colSpan={8} className="whitespace-normal">
-                          <ManualForm criterion={c} check={m} url={url} scan={report.id} results={results} onDone={() => setOpen(null)} />
+                          {url && !autoFail ? (
+                            <CheckPanel key={`${c.id}-${open.result ?? ""}`} criterion={c} report={report} initial={open.result} onDone={() => setOpen(null)} {...rest} />
+                          ) : (
+                            <HowToCheck criterion={c} guide={rest.guide[c.id]} />
+                          )}
                         </TableCell>
                       </TableRow>
                     )}
@@ -1223,54 +1366,395 @@ function Criteria({ g, report, url, results }: { g: Grade; report: Report; url: 
   );
 }
 
-/** Admins: what a person found for one criterion. */
-function ManualForm({ criterion: c, check, url, scan, results, onDone }: { criterion: CriterionRow; check?: ManualCheck; url: string; scan: string; results: Props["manualResults"]; onDone: () => void }) {
-  const [result, setResult] = useState<string>(check?.result ?? "");
+/** The steps for checking one criterion by hand, and what a pass looks like. */
+function HowToCheck({ criterion: c, guide }: { criterion: CriterionRow; guide?: Guide }) {
+  if (!guide) return null;
+  return (
+    <div className="grid gap-2 text-sm">
+      <h4 className="font-medium">How to check {c.id}</h4>
+      <ol className="ml-5 grid list-decimal gap-1">
+        {guide.steps.map((st) => (
+          <li key={st}>{st}</li>
+        ))}
+      </ol>
+      <p>
+        <span className="font-medium">It passes when: </span>
+        {guide.pass}
+      </p>
+      <a href={understanding(c)} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1 text-primary hover:underline">
+        W3C’s explanation of {c.id} <span className="sr-only">(opens in a new tab)</span>
+        <ExternalLink className="size-3" aria-hidden />
+      </a>
+    </div>
+  );
+}
+
+const TOOLS = [
+  "Keyboard only",
+  "VoiceOver on Safari (macOS)",
+  "VoiceOver on Safari (iOS)",
+  "NVDA on Firefox",
+  "NVDA on Chrome",
+  "JAWS on Chrome",
+  "TalkBack on Chrome (Android)",
+  "Browser zoom at 200% and 400%",
+  "Colour contrast checker",
+  "Greyscale filter",
+];
+
+/** Pages worth trying for a criterion: those with flagged elements on it, then one of each page type. */
+function pagesToTry(report: Report, id: string, max = 6) {
+  const out: string[] = [];
+  for (const i of report.issues) if (i.criteria.includes(id) && i.example_url && !i.byHand && !out.includes(i.example_url)) out.push(i.example_url);
+  const types = new Set<string>();
+  for (const p of report.pageRows) {
+    if (p.error || types.has(p.page_type)) continue;
+    types.add(p.page_type);
+    if (!out.includes(p.url)) out.push(p.url);
+  }
+  return out.slice(0, max);
+}
+
+/** Testers and admins: what a person found for one criterion, with the pages checked, the tools used and screenshots. */
+function CheckPanel({
+  criterion: c,
+  report,
+  urls,
+  manualResults: results,
+  guide,
+  evidenceLimits,
+  initial,
+  submitLabel = "Save",
+  onDone,
+}: { criterion: CriterionRow; initial?: string; submitLabel?: string; onDone: (saved: boolean) => void } & CheckProps) {
+  const check = report.manual[c.id];
+  const [result, setResult] = useState<string>(initial ?? check?.result ?? "");
   const [impact, setImpact] = useState<string>(check?.impact ?? "serious");
   const [note, setNote] = useState(check?.note ?? "");
+  const [tools, setTools] = useState(check?.tools ?? "");
+  const [pages, setPages] = useState<string[]>(check?.pages ?? []);
+  const [another, setAnother] = useState("");
+  const flagged = report.issues.filter((i) => i.kind === "review" && i.criteria.includes(c.id) && i.status?.status !== "checked");
+  const [markReviewed, setMarkReviewed] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const errors = usePage().props.errors as Record<string, string> | undefined;
   const id = `mf-${c.id.replace(/\./g, "-")}`;
+  const suggested = pagesToTry(report, c.id);
+  const listed = [...suggested, ...pages.filter((p) => !suggested.includes(p))];
+  const pageError = errors && Object.entries(errors).find(([k]) => k.startsWith("pages"))?.[1];
+  const addAnother = () => {
+    const u = another.trim();
+    if (u && !pages.includes(u)) setPages([...pages, u]);
+    setAnother("");
+  };
   const save = (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    router.put(url, { criterion: c.id, result: result || null, impact: result === "fail" ? impact : null, note: note || null, scan }, {
-      preserveScroll: true,
-      onSuccess: onDone,
-      onFinish: () => setSaving(false),
-    });
+    router.put(
+      urls.manual!,
+      {
+        criterion: c.id,
+        result: result || null,
+        impact: result === "fail" ? impact : null,
+        note: note || null,
+        tools: tools || null,
+        pages,
+        scan: report.id,
+        mark_reviewed: result === "pass" && flagged.length > 0 && markReviewed,
+      },
+      { preserveScroll: true, preserveState: true, onSuccess: () => onDone(true), onFinish: () => setSaving(false) },
+    );
+  };
+  const upload = (file: File | undefined) => {
+    if (!file || !urls.evidence) return;
+    setUploading(true);
+    router.post(urls.evidence, { criterion: c.id, file }, { forceFormData: true, preserveScroll: true, preserveState: true, onFinish: () => setUploading(false) });
+  };
+
+  return (
+    <div className="grid gap-4 rounded-md border border-dashed p-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+      <div className="grid content-start gap-3">
+        <HowToCheck criterion={c} guide={guide[c.id]} />
+        {suggested.length > 0 && <p className="text-xs text-muted-foreground">Pages to try are listed with the form: those the scan flagged for {c.id} first, then one of each page type.</p>}
+      </div>
+      <form onSubmit={save} className="grid content-start gap-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Result" htmlFor={`${id}-r`}>
+            <NativeSelect id={`${id}-r`} value={result} onChange={(e) => setResult(e.target.value)}>
+              <option value="">Not checked</option>
+              {results.map((r) => (
+                <option key={r.key} value={r.key}>
+                  {r.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+          <Field label="How serious" htmlFor={`${id}-i`} error={errors?.impact}>
+            <NativeSelect id={`${id}-i`} value={impact} disabled={result !== "fail"} onChange={(e) => setImpact(e.target.value)}>
+              {IMPACT_ORDER.map((i) => (
+                <option key={i} value={i}>
+                  {IMPACT_WORD[i]}
+                </option>
+              ))}
+            </NativeSelect>
+          </Field>
+        </div>
+        {result === "pass" && flagged.length > 0 && (
+          <CheckField id={`${id}-rv`} checked={markReviewed} onChange={setMarkReviewed}>
+            Also mark the {flagged.length} {flagged.length === 1 ? "element" : "elements"} the scan flagged to check on {c.id} as “Checked: passes”
+          </CheckField>
+        )}
+        <fieldset className="grid gap-1.5">
+          <legend className="mb-1 text-sm font-medium">Pages checked</legend>
+          {listed.length > 0 ? (
+            <ul className="grid gap-1">
+              {listed.map((u, n) => (
+                <li key={u} className="flex min-w-0 items-start gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    id={`${id}-p${n}`}
+                    className="mt-1 size-4 accent-primary"
+                    checked={pages.includes(u)}
+                    onChange={(e) => setPages(e.target.checked ? [...pages, u] : pages.filter((p) => p !== u))}
+                  />
+                  <label htmlFor={`${id}-p${n}`} className="min-w-0 break-all">
+                    {trimUrl(u, 80)}
+                  </label>
+                  <a href={u} target="_blank" rel="noreferrer" className="shrink-0 text-primary hover:underline" aria-label={`Open ${u} in a new tab`}>
+                    <ExternalLink className="mt-1 size-3" aria-hidden />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Hint>No scanned pages to suggest. Add the ones you checked.</Hint>
+          )}
+          <div className="flex gap-2">
+            <Input
+              aria-label="Another page you checked"
+              type="url"
+              value={another}
+              placeholder="Another page you checked (https://…)"
+              onChange={(e) => setAnother(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  addAnother();
+                }
+              }}
+            />
+            <Button type="button" variant="outline" size="sm" onClick={addAnother} disabled={!another.trim()}>
+              Add
+            </Button>
+          </div>
+          {pageError && <p className="text-sm text-poor">{pageError}</p>}
+        </fieldset>
+        <Field label="Checked with (optional)" htmlFor={`${id}-t`}>
+          <Input id={`${id}-t`} list={`${id}-tl`} value={tools} maxLength={200} placeholder="e.g. VoiceOver on Safari (iOS)" onChange={(e) => setTools(e.target.value)} />
+          <datalist id={`${id}-tl`}>
+            {TOOLS.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Note (optional)" htmlFor={`${id}-n`}>
+          <Textarea id={`${id}-n`} value={note} maxLength={1000} rows={2} placeholder="What you checked, what you found, and where" onChange={(e) => setNote(e.target.value)} />
+        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="submit" size="sm" disabled={saving}>
+            {submitLabel}
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => onDone(false)}>
+            {submitLabel === "Save" ? "Cancel" : "Skip"}
+          </Button>
+        </div>
+        <Hint>Counts for this scan and later ones, for a year. A failure found by hand counts as site-wide and goes in the issues list.</Hint>
+        {urls.evidence && (
+          <div className="grid gap-1.5 border-t pt-3">
+            <p className="text-sm font-medium">Screenshots</p>
+            {check?.evidence.length ? (
+              <ul className="grid gap-1 text-sm">
+                {check.evidence.map((e) => (
+                  <li key={e.id} className="flex flex-wrap items-center gap-2">
+                    <a href={`${urls.evidence}/${e.id}`} target="_blank" rel="noreferrer" className="break-all text-primary hover:underline">
+                      {e.name}
+                    </a>
+                    <span className="text-xs text-muted-foreground">{e.kb} KB</span>
+                    <Button
+                      type="button"
+                      variant="link"
+                      className="h-auto p-0 text-xs text-poor"
+                      onClick={() => router.delete(`${urls.evidence}/${e.id}`, { preserveScroll: true, preserveState: true })}
+                    >
+                      Remove<span className="sr-only"> {e.name}</span>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {!check ? (
+              <Hint>Save the result first, then add screenshots to back it up.</Hint>
+            ) : check.evidence.length < evidenceLimits.count ? (
+              <div className="grid gap-1">
+                <label htmlFor={`${id}-f`} className="text-xs text-muted-foreground">
+                  Add a screenshot (PNG, JPEG or WebP, up to {Math.round(evidenceLimits.kb / 1024)} MB)
+                </label>
+                <input
+                  id={`${id}-f`}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploading}
+                  className="text-sm file:mr-2 file:rounded file:border file:bg-muted file:px-2 file:py-1"
+                  onChange={(e) => (upload(e.target.files?.[0]), (e.target.value = ""))}
+                />
+              </div>
+            ) : (
+              <Hint>Up to {evidenceLimits.count} screenshots. Remove one to add another.</Hint>
+            )}
+            {errors?.file && <p className="text-sm text-poor">{errors.file}</p>}
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}
+
+/** Step through the criteria that need a person, one at a time. */
+function RunThrough({
+  g,
+  report,
+  run,
+  setRun,
+  ...rest
+}: { g: Grade; report: Report; run: { ids: string[]; at: number; saved: number }; setRun: (r: { ids: string[]; at: number; saved: number } | null) => void } & Omit<CheckProps, "report">) {
+  const done = run.at >= run.ids.length;
+  const c = g.criteria.find((x) => x.id === run.ids[run.at]);
+  const pct = run.ids.length ? Math.round((100 * run.at) / run.ids.length) : 100;
+  const next = (saved: boolean) => {
+    setRun({ ...run, at: run.at + 1, saved: run.saved + (saved ? 1 : 0) });
+    document.getElementById("criteria")?.scrollIntoView({ block: "start" });
   };
   return (
-    <form onSubmit={save} className="grid gap-2 rounded-md border border-dashed p-2 sm:grid-cols-[12rem_10rem_1fr_auto] sm:items-end">
-      <Field label={`${c.id} by hand`} htmlFor={`${id}-r`}>
-        <NativeSelect id={`${id}-r`} value={result} onChange={(e) => setResult(e.target.value)}>
-          <option value="">Not checked</option>
-          {results.map((r) => (
-            <option key={r.key} value={r.key}>
-              {r.label}
-            </option>
-          ))}
-        </NativeSelect>
-      </Field>
-      <Field label="How serious" htmlFor={`${id}-i`} error={errors?.impact}>
-        <NativeSelect id={`${id}-i`} value={impact} disabled={result !== "fail"} onChange={(e) => setImpact(e.target.value)}>
-          {IMPACT_ORDER.map((i) => (
-            <option key={i} value={i}>
-              {IMPACT_WORD[i]}
-            </option>
-          ))}
-        </NativeSelect>
-      </Field>
-      <Field label="Note (optional)" htmlFor={`${id}-n`}>
-        <Input id={`${id}-n`} value={note} maxLength={1000} placeholder="What you checked, and where" onChange={(e) => setNote(e.target.value)} />
-      </Field>
-      <Button type="submit" size="sm" variant="outline" disabled={saving}>
-        Save
-      </Button>
-      <Hint className="sm:col-span-4">
-        Counts for this scan and later ones, for a year. A failure found by hand counts as site-wide.
-      </Hint>
-    </form>
+    <Section
+      id="criteria"
+      title="Checking by hand"
+      description={`The ${g.label} criteria automated checks can’t decide, A first. Save what you find, or skip one to come back to it later.`}
+      action={
+        <Button variant="outline" size="sm" onClick={() => setRun(null)}>
+          {done ? "Back to the list" : "Stop"}
+        </Button>
+      }
+    >
+      <div className="grid gap-4">
+        <div className="grid gap-1.5">
+          <p className="text-sm" aria-live="polite">
+            {done ? `Done: ${run.saved} of ${run.ids.length} recorded.` : `${run.at + 1} of ${run.ids.length}`}
+            {!done && run.saved > 0 && <span className="text-muted-foreground"> · {run.saved} recorded so far</span>}
+          </p>
+          <div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Criteria checked" aria-valuemin={0} aria-valuemax={run.ids.length} aria-valuenow={run.at}>
+            <div className="h-full bg-primary transition-[width]" style={{ width: `${pct}%` }} />
+          </div>
+        </div>
+        {done || !c ? (
+          <Empty>
+            {run.saved === run.ids.length
+              ? "Everything that needed a person has a result. The grade and coverage now include them."
+              : `${run.ids.length - run.saved} skipped. They’re still under “Need a person” in the list.`}
+          </Empty>
+        ) : (
+          <>
+            <h3 className="text-base font-semibold">
+              {c.id} {c.name} <span className="text-sm font-normal text-muted-foreground">(Level {c.level})</span>
+            </h3>
+            <CheckPanel key={c.id} criterion={c} report={report} submitLabel={run.at + 1 < run.ids.length ? "Save and next" : "Save and finish"} onDone={next} {...rest} />
+          </>
+        )}
+      </div>
+    </Section>
+  );
+}
+
+/** Things the site may not have at all: saying so once marks their criteria as not on these pages. */
+function Features({ features, url }: { features: Feature[]; url: string | null }) {
+  const [absent, setAbsent] = useState<string[]>(features.filter((f) => f.absent).map((f) => f.key));
+  const [saving, setSaving] = useState(false);
+  const changed = absent.slice().sort().join() !== features.filter((f) => f.absent).map((f) => f.key).sort().join();
+  if (!url && !features.some((f) => f.absent)) return null;
+  return (
+    <Section
+      id="features"
+      title="What this site doesn’t have"
+      description="Tick what the site has none of, and their criteria count as not on these pages, so nobody has to check each one. A failure the scan finds, or a result recorded by hand, still wins."
+    >
+      {url ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSaving(true);
+            router.put(url, { absent }, { preserveScroll: true, preserveState: true, onFinish: () => setSaving(false) });
+          }}
+          className="grid gap-3"
+        >
+          <div className="grid gap-2 sm:grid-cols-2">
+            {features.map((f) => (
+              <CheckField
+                key={f.key}
+                id={`feat-${f.key}`}
+                checked={absent.includes(f.key)}
+                onChange={(v) => setAbsent(v ? [...absent, f.key] : absent.filter((k) => k !== f.key))}
+                hint={`${f.hint}. Covers ${f.criteria.join(", ")}.`}
+              >
+                No {f.label.toLowerCase()}
+              </CheckField>
+            ))}
+          </div>
+          <Button type="submit" size="sm" variant="outline" className="w-fit" disabled={saving || !changed}>
+            Save
+          </Button>
+        </form>
+      ) : (
+        <ul className="ml-5 list-disc text-sm">
+          {features
+            .filter((f) => f.absent)
+            .map((f) => (
+              <li key={f.key}>
+                No {f.label.toLowerCase()} ({f.criteria.join(", ")})
+              </li>
+            ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+/** A draft accessibility statement and a conformance report, from this scan and the checks by hand. */
+function Documents({ report, urls }: { report: Report; urls: Props["urls"] }) {
+  if (!urls.statement || !urls.conformance) return null;
+  const q = `?scan=${report.id}`;
+  const link = (href: string, label: string, note: string) => (
+    <li className="grid gap-0.5">
+      <a href={href} target="_blank" rel="noreferrer" className="inline-flex w-fit items-center gap-1 font-medium text-primary hover:underline">
+        {label} <span className="sr-only">(opens in a new tab)</span>
+        <ExternalLink className="size-3" aria-hidden />
+      </a>
+      <span className="text-sm text-muted-foreground">{note}</span>
+    </li>
+  );
+  return (
+    <Section
+      title="Statement and conformance report"
+      description="Drafts made from this scan and the results checked by hand, at your target. Check them and fill in the gaps before you publish or send them. Not legal advice."
+    >
+      <ul className="grid gap-3 sm:grid-cols-2">
+        {link(`${urls.statement}${q}`, "Accessibility statement", "In the sections UK public sector sites publish. Download as Markdown or HTML to edit.")}
+        {link(
+          `${urls.conformance}${q}`,
+          "Conformance report",
+          "Each criterion as Supports, Partially Supports, Does Not Support, Not Applicable or Not Evaluated, as in the WCAG table of a VPAT®. HTML or CSV.",
+        )}
+      </ul>
+    </Section>
   );
 }
 

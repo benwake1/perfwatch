@@ -161,6 +161,12 @@ class Scans
         return LabTask::where('site_id', $site->id)->where('kind', 'a11y')->latest()->first();
     }
 
+    /** The latest finished scan. */
+    public static function latestDone(Site $site): ?LabTask
+    {
+        return LabTask::where('site_id', $site->id)->where('kind', 'a11y')->whereIn('status', ['done', 'timed_out'])->latest()->first();
+    }
+
     /** Earlier scans of the site, newest first, for comparing issues. */
     public static function earlier(LabTask $task, int $limit = 20): array
     {
@@ -217,7 +223,7 @@ class Scans
 
         return ['outcomes' => $outcomes, 'failures' => $failures, 'types' => (int) ($pages['types'] ?? 0), 'pages' => (int) ($pages['pages'] ?? 0),
             'errors' => (int) ($pages['errors'] ?? 0), 'scans' => (int) ($pages['scans'] ?? 0), 'axe' => (string) ($pages['axe'] ?? ''), 'excluded' => $excluded,
-            'manual' => ManualChecks::forTask($task)];
+            'manual' => ManualChecks::forTask($task, $skip)];
     }
 
     /** Grades for every WCAG version and level, and for each law the site is checked against. */
@@ -288,9 +294,21 @@ class Scans
             $r['change'] = $r['kind'] !== 'fail' ? null : ($earlier ? ($seen[$r['fingerprint']] ?? 'new') : null);
             $r['status'] = $statuses[$r['fingerprint']] ?? null;
             $r['shot'] = isset($shots[$r['fingerprint']]);
+            $r['byHand'] = null;
         }
 
-        return $rows;
+        // Failures found by hand are issues too, listed first: a person confirmed them.
+        return [...ManualChecks::issues($task, $statuses), ...$rows];
+    }
+
+    /** Issue ids of the elements a scan flagged to check on one criterion. */
+    public static function reviewKeys(LabTask $task, ClickHouse $ch, string $criterion): array
+    {
+        $key = self::KEY;
+
+        return array_column($ch->select("SELECT DISTINCT $key AS issue_key FROM a11y_instances
+            WHERE site_id = {site:UInt32} AND task_id = {task:String} AND kind = 'review' AND has(criteria, {c:String})",
+            ['site' => $task->site_id, 'task' => $task->id, 'c' => $criterion]), 'issue_key');
     }
 
     /** Issues failing in the previous scan that this one didn't find. */

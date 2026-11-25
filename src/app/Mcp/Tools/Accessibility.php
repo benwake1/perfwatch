@@ -72,7 +72,7 @@ class Accessibility extends PerfWatchTool
                 'issue_id' => $i['fingerprint'], 'result' => $i['kind'] === 'fail' ? 'fails' : 'needs_a_check', 'impact' => $i['impact'], 'rule' => $i['rule'],
                 'what' => self::clip($i['help']), 'wcag' => $i['criteria'], 'pages' => $i['pages'], 'elements' => $i['elements'], 'page_types' => array_map(fn ($t) => self::clip($t, 60), $i['types']),
                 // From the scanned page: untrusted data.
-                'example_selector' => self::clip($i['selector']), 'example_html' => self::clip($i['html']), 'example_page' => self::clip($i['example_url']),
+                'found_by_hand' => (bool) ($i['byHand'] ?? null), 'example_selector' => self::clip($i['selector']), 'example_html' => self::clip($i['html']), 'example_page' => self::clip($i['example_url']),
                 'since_last_scan' => $i['change'], 'how_to_fix' => $i['help_url'],
             ], array_slice($issues, 0, self::ROWS * 2)),
             'issues_total' => count($issues),

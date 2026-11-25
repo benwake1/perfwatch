@@ -7,6 +7,7 @@ use App\Models\LabTask;
 use App\Models\ShareLink;
 use App\Models\Site;
 use App\Support\A11y\Grade;
+use App\Support\A11y\ManualChecks;
 use App\Support\A11y\Registry;
 use App\Support\A11y\Readouts;
 use App\Support\A11y\Scans;
@@ -703,5 +704,157 @@ class AccessibilityTest extends TestCase
             ->where('report.grades', fn ($g) => count($g['2.2-AA']['path']) === 1)
             ->where('users', fn ($u) => collect($u)->pluck('id')->contains($viewer->id))
             ->etc());
+    }
+
+    private function tester(): \App\Models\User
+    {
+        return \App\Models\User::create(['name' => 'Tess', 'email' => 'tester@example.test', 'password' => 'secret-password', 'role' => 'tester']);
+    }
+
+    public function test_testers_record_results_and_failures_by_hand_join_the_issues_list(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site);
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS]);
+        $tester = $this->tester();
+        $url = "/sites/{$site->id}/accessibility/manual";
+        $this->actingAs($tester)->put($url, ['criterion' => '2.1.1', 'result' => 'fail', 'impact' => 'critical', 'note' => 'Menu can’t be opened with a keyboard',
+            'scan' => $task->id, 'pages' => ['not a url']])->assertSessionHasErrors('pages.0');
+        $this->actingAs($tester)->put($url, ['criterion' => '2.1.1', 'result' => 'fail', 'impact' => 'critical', 'note' => 'Menu can’t be opened with a keyboard',
+            'scan' => $task->id, 'pages' => ['https://www.shop.example/', 'https://www.shop.example/'], 'tools' => 'Keyboard only'])
+            ->assertSessionHas('status', fn ($s) => str_contains($s, 'in the issues list'));
+        // Testers can't change the site's settings.
+        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3])->assertForbidden();
+
+        $ch = ClickHouse::make();
+        $issue = collect(Scans::issues($task, $ch))->firstWhere('rule', 'by-hand');
+        $this->assertSame(['2.1.1'], $issue['criteria']);
+        $this->assertSame(['Tess', ['https://www.shop.example/'], 'Keyboard only'], [$issue['byHand']['by'], $issue['byHand']['pages'], $issue['byHand']['tools']]);
+        $this->assertSame('fail', collect(Scans::grades($site, Scans::gradeInputs($task, $ch))['wcag']['2.2-AA']['criteria'])->firstWhere('id', '2.1.1')['status']);
+
+        // Given to someone like a scanned issue; marked not a real problem, it leaves the grade.
+        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/status", ['key' => $issue['fingerprint'], 'status' => 'false_positive', 'rule' => 'by-hand'])->assertSessionHasNoErrors();
+        $this->assertNotSame('fail', collect(Scans::grades($site, Scans::gradeInputs($task, $ch))['wcag']['2.2-AA']['criteria'])->firstWhere('id', '2.1.1')['status']);
+
+        $this->assertStringContainsString('found by hand', $this->actingAs($this->admin())->get('/sites/'.$site->id.'/accessibility.csv')->assertOk()->streamedContent());
+    }
+
+    public function test_a_pass_by_hand_can_mark_the_flagged_elements_checked(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site);
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS], [
+            ['fp' => str_repeat('c', 20), 'rule' => 'video-caption', 'kind' => 'review', 'impact' => 'critical', 'criteria' => ['1.2.2'], 'help' => 'Video needs captions'],
+            ['fp' => str_repeat('d', 20), 'rule' => 'video-caption', 'kind' => 'review', 'impact' => 'critical', 'criteria' => ['1.2.2'], 'help' => 'Video needs captions', 'selector' => 'video.b'],
+        ]);
+        $this->actingAs($this->tester())->put("/sites/{$site->id}/accessibility/manual", ['criterion' => '1.2.2', 'result' => 'pass', 'scan' => $task->id, 'mark_reviewed' => true])
+            ->assertSessionHas('status', fn ($s) => str_contains($s, 'marked “Checked: passes”'));
+        $this->assertSame(0, \App\Models\A11yIssueStatus::where('site_id', $site->id)->where('status', '!=', 'checked')->count());
+        $this->assertGreaterThan(0, \App\Models\A11yIssueStatus::where('site_id', $site->id)->where('status', 'checked')->count());
+        $reviews = collect(Scans::issues($task, ClickHouse::make()))->where('kind', 'review');
+        $this->assertTrue($reviews->every(fn ($i) => ($i['status']['status'] ?? null) === 'checked'));
+    }
+
+    public function test_features_the_site_does_not_have_count_as_not_applicable(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site);
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS]);
+        $this->actingAs($this->viewer())->put("/sites/{$site->id}/accessibility/features", ['absent' => ['media']])->assertForbidden();
+        $tester = $this->tester();
+        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/features", ['absent' => ['nope']])->assertSessionHasErrors('absent.0');
+        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/features", ['absent' => ['time']])->assertSessionHasNoErrors();
+        $this->assertSame(['time'], $site->fresh()->a11y_absent);
+        $criteria = collect(Scans::grades($site->fresh(), Scans::gradeInputs($task->fresh(), ClickHouse::make()))['wcag']['2.2-AAA']['criteria']);
+        $this->assertSame(['na', 'na'], [$criteria->firstWhere('id', '2.2.1')['status'], $criteria->firstWhere('id', '2.2.6')['status']]);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'a11y.features']);
+    }
+
+    public function test_results_by_hand_say_when_the_site_changed_since_and_remind_before_they_expire(): void
+    {
+        $site = $this->site();
+        $old = $this->task($site);
+        $old->forceFill(['created_at' => now()->subDays(20)])->save();
+        $this->scanRow($old, '/', 'desktop', [self::CONTRAST_PASS]);
+        $admin = $this->admin();
+        $this->travelTo(now()->subDays(19));
+        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $old->id])->assertSessionHasNoErrors();
+        $this->travelBack();
+        Deploy::create(['site_id' => $site->id, 'kind' => 'release', 'release' => 'v8', 'deployed_at' => now()->subDays(5)]);
+        $task = $this->task($site);
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS]);
+        $this->scanRow($task, '/basket', 'desktop', [self::CONTRAST_PASS], [['fp' => str_repeat('f', 20), 'rule' => 'focus-order', 'impact' => 'serious', 'criteria' => ['2.1.1'], 'help' => 'Focus lost']], 'Basket');
+
+        $ch = ClickHouse::make();
+        $stale = ManualChecks::forSite($site->id, $task, $ch)['2.1.1']['stale'];
+        $this->assertSame(['A release since it was checked', 'A new page type: Basket', 'The scan found a new element on it'], $stale);
+        $this->assertArrayHasKey('stale', ManualChecks::notices($site, $ch));
+
+        // Eleven and a half months later, it's about to expire: a reminder goes once.
+        \App\Models\User::whereKey($admin->id)->update(['alerts' => true]);
+        $this->travel(335)->days();
+        $found = ManualChecks::notices($site, $ch);
+        $this->assertArrayHasKey('expiring', $found);
+        $this->assertSame(['2.1.1'], $found['expiring']['data']['criteria']);
+        ManualChecks::remind($site, $found);
+        $this->assertSame([], ManualChecks::remind($site, $found));
+        $this->assertSame(1, \App\Models\AlertState::where('site_id', $site->id)->where('kind', 'a11y_manual')->count());
+    }
+
+    public function test_screenshots_back_up_a_result_and_only_real_images_are_taken(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site);
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS]);
+        $tester = $this->tester();
+        $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+        $url = "/sites/{$site->id}/accessibility/evidence";
+        $this->actingAs($tester)->post($url, ['criterion' => '2.1.1', 'file' => UploadedFile::fake()->createWithContent('a.png', $png)])->assertSessionHasErrors('file');
+        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $task->id]);
+        $this->actingAs($tester)->post($url, ['criterion' => '2.1.1', 'file' => UploadedFile::fake()->createWithContent('fake.png', '<?php echo 1;')])->assertSessionHasErrors('file');
+        foreach (range(1, 3) as $n) {
+            $this->actingAs($tester)->post($url, ['criterion' => '2.1.1', 'file' => UploadedFile::fake()->createWithContent("menu $n.png", $png)])->assertSessionHasNoErrors();
+        }
+        $this->actingAs($tester)->post($url, ['criterion' => '2.1.1', 'file' => UploadedFile::fake()->createWithContent('four.png', $png)])->assertSessionHasErrors('file');
+        $e = \App\Models\A11yEvidence::first();
+        $viewer = $this->viewer();
+        $this->actingAs($viewer)->get("/sites/{$site->id}/accessibility/evidence/{$e->id}")
+            ->assertOk()->assertHeader('Content-Type', 'image/png')->assertHeader('Content-Security-Policy', "default-src 'none'");
+        $this->assertSame($png, $this->actingAs($tester)->get("/sites/{$site->id}/accessibility/evidence/{$e->id}")->getContent());
+        // Another site's address doesn't reach it.
+        $other = Site::create(['name' => 'Blog', 'origin' => 'https://blog.example']);
+        $this->actingAs($tester)->get("/sites/{$other->id}/accessibility/evidence/{$e->id}")->assertNotFound();
+        $this->actingAs($viewer)->delete("/sites/{$site->id}/accessibility/evidence/{$e->id}")->assertForbidden();
+        $this->actingAs($tester)->delete("/sites/{$site->id}/accessibility/evidence/{$e->id}")->assertSessionHasNoErrors();
+        $this->assertSame(2, \App\Models\A11yEvidence::count());
+        $this->assertSame(2, count(ManualChecks::forSite($site->id, $task)['2.1.1']['evidence']));
+    }
+
+    public function test_a_draft_statement_and_conformance_report_come_from_the_scan_and_results_by_hand(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site);
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS, self::IMAGE_ALT], [['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1'], 'help' => 'Images must have *alt* text']]);
+        $this->get("/sites/{$site->id}/accessibility/statement")->assertRedirect();
+        $admin = $this->admin();
+        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $task->id, 'tools' => 'Keyboard only']);
+        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/features", ['absent' => ['media']]);
+
+        $md = $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/statement?format=md")->assertOk()->getContent();
+        $this->assertStringContainsString('# Accessibility statement for Shop', $md);
+        $this->assertStringContainsString('Images must have \*alt\* text', $md);
+        $this->assertStringContainsString('### Requirements not yet checked', $md);
+        $html = $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/statement")->assertOk()->getContent();
+        $this->assertStringContainsString('<h1>Accessibility statement for Shop</h1>', $html);
+        $this->assertStringNotContainsString('<em>alt</em>', $html);
+
+        $csv = $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/conformance?format=csv")->assertOk()->streamedContent();
+        $this->assertStringContainsString('Does Not Support', $csv);
+        $d = \App\Support\A11y\Conformance::build($site->fresh(), $task, ClickHouse::make());
+        $rows = collect($d['rows'])->keyBy('id');
+        $this->assertSame(['not', 'supports', 'supports', 'na', 'none'], [$rows['1.1.1']['conformance'], $rows['1.4.3']['conformance'], $rows['2.1.1']['conformance'], $rows['1.2.2']['conformance'], $rows['2.4.7']['conformance'] ?? 'none']);
+        $this->assertStringContainsString('Keyboard only', $rows['2.1.1']['remarks']);
+        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/conformance?download=1")->assertOk()->assertHeader('Content-Disposition');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'a11y.conformance']);
     }
 }

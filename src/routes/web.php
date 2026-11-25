@@ -77,8 +77,6 @@ Route::middleware('auth')->group(function () {
         Route::post('/sites/{site}/accessibility/urls', [AccessibilityController::class, 'import'])->middleware('throttle:20,1')->name('a11y.import');
         Route::delete('/sites/{site}/accessibility/urls', [AccessibilityController::class, 'clearUrls'])->name('a11y.urls.clear');
         Route::put('/sites/{site}/accessibility/settings', [AccessibilityController::class, 'settings'])->name('a11y.settings');
-        Route::put('/sites/{site}/accessibility/status', [AccessibilityController::class, 'status'])->middleware('throttle:120,1')->name('a11y.status');
-        Route::put('/sites/{site}/accessibility/manual', [AccessibilityController::class, 'manual'])->middleware('throttle:120,1')->name('a11y.manual');
         Route::delete('/sites/{site}/targets/{index}', [SiteController::class, 'destroyTarget'])->whereNumber('index')->name('target.destroy');
         Route::post('/sites/{site}/budgets', [SiteController::class, 'storeBudget'])->name('budget.store');
         Route::delete('/sites/{site}/budgets/{index}', [SiteController::class, 'destroyBudget'])->whereNumber('index')->name('budget.destroy');
@@ -120,7 +118,19 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/crux/pull', [SettingsController::class, 'pullCrux'])->name('settings.crux.pull');
     });
 
+    // Admins and accessibility testers: results by hand, issue statuses and the evidence behind them.
+    Route::middleware('can:a11y-test')->group(function () {
+        Route::put('/sites/{site}/accessibility/status', [AccessibilityController::class, 'status'])->middleware('throttle:120,1')->name('a11y.status');
+        Route::put('/sites/{site}/accessibility/manual', [AccessibilityController::class, 'manual'])->middleware('throttle:120,1')->name('a11y.manual');
+        Route::put('/sites/{site}/accessibility/features', [AccessibilityController::class, 'features'])->middleware('throttle:30,1')->name('a11y.features');
+        Route::post('/sites/{site}/accessibility/evidence', [AccessibilityController::class, 'storeEvidence'])->middleware('throttle:30,1')->name('a11y.evidence.store');
+        Route::delete('/sites/{site}/accessibility/evidence/{evidence}', [AccessibilityController::class, 'destroyEvidence'])->whereNumber('evidence')->name('a11y.evidence.destroy');
+    });
+
     // Everyone signed in.
+    Route::get('/sites/{site}/accessibility/evidence/{evidence}', [AccessibilityController::class, 'evidence'])->whereNumber('evidence')->middleware('throttle:120,1')->name('a11y.evidence');
+    Route::get('/sites/{site}/accessibility/statement', [AccessibilityController::class, 'statement'])->middleware('throttle:30,1')->name('a11y.statement');
+    Route::get('/sites/{site}/accessibility/conformance', [AccessibilityController::class, 'conformance'])->middleware('throttle:30,1')->name('a11y.conformance');
     Route::get('/', [DashboardController::class, 'index'])->name('sites');
     Route::put('/account/digest', [UserController::class, 'updateDigest'])->name('account.digest');
     Route::get('/account/digest', [UserController::class, 'previewDigest'])->name('account.digest.preview');

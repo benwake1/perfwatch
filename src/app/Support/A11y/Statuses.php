@@ -6,8 +6,9 @@ use App\Models\A11yIssueStatus;
 
 /**
  * Issue statuses: someone is fixing it, it isn't a real problem (a false
- * positive: left out of the grade and the release check), or it's accepted
- * for now (graded, but doesn't stop a release). Keyed by the issue id the
+ * positive: left out of the grade and the release check), it's accepted
+ * for now (graded, but doesn't stop a release), or, for an element flagged
+ * to check, a person checked it and it passes. Keyed by the issue id the
  * list shows, so a status follows the issue from scan to scan.
  */
 class Statuses
@@ -16,13 +17,15 @@ class Statuses
         'in_progress' => 'Being fixed',
         'false_positive' => 'Not a real problem',
         'accepted' => 'Accepted for now',
+        // For an element the scan flagged to check: a person looked and it's fine.
+        'checked' => 'Checked: passes',
     ];
 
     /** Issues the grade leaves out. */
-    public const NOT_GRADED = ['false_positive'];
+    public const NOT_GRADED = ['false_positive', 'checked'];
 
     /** Issues that don't stop a release. */
-    public const NOT_BLOCKING = ['false_positive', 'accepted'];
+    public const NOT_BLOCKING = ['false_positive', 'accepted', 'checked'];
 
     /** @return array<string, array{status: string, label: string, note: ?string, by: ?string, at: string, assignee: ?array{id: int, name: string}}> */
     public static function forSite(int $siteId): array

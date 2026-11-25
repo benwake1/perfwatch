@@ -12,7 +12,7 @@ class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, Notifiable;
 
-    public const ROLES = ['admin' => 'Admin', 'viewer' => 'Viewer'];
+    public const ROLES = ['admin' => 'Admin', 'tester' => 'Accessibility tester', 'viewer' => 'Viewer'];
 
     protected $fillable = ['name', 'email', 'password', 'role', 'digest', 'alerts', 'alert_sites', 'all_sites'];
 
@@ -57,10 +57,16 @@ class User extends Authenticatable
         return $this->role === 'admin';
     }
 
+    /** Accessibility testers record results by hand and mark issues, without managing the site. */
+    public function canTestA11y(): bool
+    {
+        return in_array($this->role, ['admin', 'tester'], true);
+    }
+
     /** Lab tests, checks, experiments and flows: every role may start them today. */
     public function canRunLab(): bool
     {
-        return in_array($this->role, ['admin', 'viewer'], true);
+        return in_array($this->role, ['admin', 'tester', 'viewer'], true);
     }
 
     /** The sites picked for this person (only used when all_sites is off). */
