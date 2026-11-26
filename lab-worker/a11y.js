@@ -10,6 +10,9 @@ import { blockedMessage, createGuard } from './ipguard.js';
 import { intercept, withPage } from './tasks.js';
 import { keyboardWalk, pageStates, reflow, screenshots, textSpacing } from './a11y-checks.js';
 import { auth, hoverContent, media, onInput, orientation, reducedMotion, startRecorder, statusAtLoad, statusCollect, targetSizeEnhanced } from './a11y-behaviour.js';
+import { formErrors, gestures, keyShortcuts, nonText, pointerAndMotion } from './a11y-input.js';
+import { pageSummary, textChecks } from './a11y-text.js';
+import { flashes } from './a11y-flashes.js';
 import { screenReader } from './screen-reader.js';
 
 const require = createRequire(import.meta.url);
@@ -135,6 +138,16 @@ export function selectorOf(node) {
   return t.map((p) => (Array.isArray(p) ? p.join(' >>> ') : String(p))).join(' >>> ');
 }
 
+/** What the page scan noted for the app (cross-page summary, step times), as JSON; the longest lists go first when it's too big. */
+export const MAX_SIGNALS = 60000;
+export function signalsJson(signals) {
+  if (!signals) return '';
+  let json = JSON.stringify(signals);
+  if (json.length > MAX_SIGNALS && signals.page) json = JSON.stringify({ ...signals, page: { ...signals.page, names: signals.page.names.slice(0, 40) } });
+  if (json.length > MAX_SIGNALS) json = JSON.stringify({ ...signals, page: null });
+  return json;
+}
+
 const now = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
 
 /** ClickHouse rows for one page scan. `results` is axe's output with a `structure` added to each node. */
@@ -145,7 +158,7 @@ export function toA11yRows(job, results, { error = '', ms = 0, finalUrl = null }
   try { path = new URL(url).pathname || '/'; } catch {}
   const base = { site_id: job.site_id, task_id: job.task_id, run_at: runAt, url, path, page_type: job.page_type ?? '', device: job.device };
   if (!results) {
-    return { scan: { ...base, axe_version: AXE_VERSION, rules: '[]', violations: 0, incomplete: 0, error: String(error).slice(0, 1000), ms }, instances: [], shots: [], readouts: [] };
+    return { scan: { ...base, axe_version: AXE_VERSION, rules: '[]', violations: 0, incomplete: 0, error: String(error).slice(0, 1000), ms, signals: '' }, instances: [], shots: [], readouts: [] };
   }
 
   const instances = [];
@@ -186,6 +199,7 @@ export function toA11yRows(job, results, { error = '', ms = 0, finalUrl = null }
       incomplete: instances.filter((i) => i.kind === 'review').length,
       error: String(error).slice(0, 1000),
       ms,
+      signals: signalsJson(results.signals),
     },
     instances,
     shots,
@@ -238,7 +252,7 @@ async function inPage({ tags, maxNodes }) {
 /* c8 ignore stop */
 
 /** Scan one page at one viewport. Returns axe's (trimmed) results and the address the page ended on. */
-export async function scanPage(url, device, { auth = null, guard = createGuard(), userAgentMarker = 'PerfWatch-Lab', extras = true, interact = true, log = () => {} } = {}) {
+export async function scanPage(url, device, { auth = null, guard = createGuard(), userAgentMarker = 'PerfWatch-Lab', extras = true, interact = true, flashes: recordFlashes = false, log = () => {} } = {}) {
   return withPage(async (page) => {
     await intercept(page, { auth, url, guard });
     await page.setViewport(VIEWPORTS[device] ?? VIEWPORTS.desktop);
@@ -259,7 +273,7 @@ export async function scanPage(url, device, { auth = null, guard = createGuard()
     const runAxe = () => page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE });
     const results = await runAxe();
     const finalUrl = page.url();
-    if (extras) await runExtras(page, device, results, runAxe, log, { interact, url: finalUrl });
+    if (extras) await runExtras(page, device, results, runAxe, log, { interact, flashes: recordFlashes, url: finalUrl });
     return { results, finalUrl };
   }, { guard });
 }
@@ -271,14 +285,21 @@ export const STEP_MS = 20000;
  * The checks axe can't do, each on its own so one going wrong only loses
  * that check (its rule then has no outcome: "not tested", not a pass).
  * Both: what a screen reader would say (first, while the page is as it
- * loaded), status messages, video and audio, large targets, then page states
- * (menu open, cookie banner answered) while noting text that appears.
+ * loaded), status messages, video and audio, large targets, a summary of the
+ * page for the checks the app makes across pages (navigation, names, help),
+ * then page states (menu open, cookie banner answered) while noting text
+ * that appears.
  * Desktop: sign-in fields, a keyboard walk (focus, on-focus), content on
- * hover, text spacing, pictures of failing elements, changing controls (when
+ * hover, the text checks (headings, abbreviations, reading level, layout),
+ * text spacing, pictures of failing elements, changing controls (when
  * the site allows it: `interact`), then reduced motion, which reloads the page.
+ * Then (desktop) form errors when interaction is allowed, a reload if forms
+ * were submitted, single-key shortcuts, pointer and motion listeners,
+ * gestures (both devices) and non-text contrast. Last, flashes, when the
+ * site has asked for them and something moved or there's media.
  * Mobile: orientation, then reflow at 320px.
  */
-export async function runExtras(page, device, results, runAxe, log = () => {}, { interact = true, url = page.url(), stepMs = STEP_MS } = {}) {
+export async function runExtras(page, device, results, runAxe, log = () => {}, { interact = true, flashes: recordFlashes = false, url = page.url(), stepMs = STEP_MS } = {}) {
   const ctx = { url };
   results.looked ??= [];
   const first = [
@@ -286,15 +307,27 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
     ['status messages', () => statusAtLoad(page, ctx)],
     ['media', () => media(page, results)],
     ['target size (enhanced)', () => targetSizeEnhanced(page, results)],
+    ['page summary', () => pageSummary(page, results)],
   ];
   const states = ['page states', async () => { await startRecorder(page); return pageStates(page, results, runAxe); }];
   const collect = ['status messages (what appeared)', () => statusCollect(page, results, ctx)];
+  // After forms were submitted (empty, nothing sent), start again from the page as it loads.
+  const reload = ['reload', async () => { if (ctx.reload) await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 }); }];
+  const swipes = ['gestures', () => gestures(page, results)];
   const steps = device === 'mobile'
-    ? [...first, states, collect, ['orientation', () => orientation(page, results, VIEWPORTS.mobile)], ['reflow', () => reflow(page, results)]]
-    : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results)], ['hover', () => hoverContent(page, results)],
-      ['text spacing', () => textSpacing(page, results)], ['screenshots', () => screenshots(page, results)], states,
-      ...(interact ? [['changing controls', () => onInput(page, results, ctx)]] : []), collect, ['reduced motion', () => reducedMotion(page, results, ctx)]];
-  results.signals = { ...results.signals, interact, steps: {} };
+    ? [...first, states, collect, swipes, ['orientation', () => orientation(page, results, VIEWPORTS.mobile)], ['reflow', () => reflow(page, results)]]
+    : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results, ctx)], ['hover', () => hoverContent(page, results)],
+      ['text', () => textChecks(page, results)], ['text spacing', () => textSpacing(page, results)], ['screenshots', () => screenshots(page, results)], states,
+      ...(interact ? [['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]] : []), collect, reload,
+      ['key shortcuts', () => keyShortcuts(page, results)], ['pointer and motion', () => pointerAndMotion(page, results)], swipes,
+      ['non-text contrast', () => nonText(page, results, ctx)], ['reduced motion', () => reducedMotion(page, results, ctx)],
+      ...(recordFlashes ? [['flashes', async () => {
+        // Only where something moved or there's video or audio: it's the slowest check.
+        const media = (results.incomplete ?? []).some((r) => r.id === 'pw-media');
+        if (results.signals.motion || media) await flashes(page, results, ctx);
+        else results.signals.flashes = 'nothing moved and no media: not recorded';
+      }]] : [])];
+  results.signals = { ...results.signals, interact, flashes: recordFlashes, steps: {} };
   for (const [name, fn] of steps) {
     const t0 = Date.now();
     let timer;
@@ -313,7 +346,7 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
 export async function handleA11y(job, scan = scanPage, { log = () => {} } = {}) {
   const t0 = Date.now();
   try {
-    const { results, finalUrl } = await scan(job.url, job.device, { auth: job.auth ?? null, interact: job.interact !== false, log });
+    const { results, finalUrl } = await scan(job.url, job.device, { auth: job.auth ?? null, interact: job.interact !== false, flashes: job.flashes === true, log });
     return toA11yRows(job, results, { ms: Date.now() - t0, finalUrl });
   } catch (e) {
     return toA11yRows(job, null, { error: e.message || 'Scan failed', ms: Date.now() - t0 });

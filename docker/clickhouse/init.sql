@@ -251,7 +251,8 @@ CREATE TABLE IF NOT EXISTS perf.a11y_scans
     violations    UInt32,
     incomplete    UInt32,
     error         String DEFAULT '',
-    ms            UInt32 DEFAULT 0
+    ms            UInt32 DEFAULT 0,
+    signals       String DEFAULT ''  -- JSON: what the page scan noted for the cross-page checks (navigation, names, help, search, breadcrumbs) and each step's time
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMM(run_at)

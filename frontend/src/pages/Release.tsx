@@ -16,6 +16,21 @@ type Props = ShellProps & {
   types: { type: string; before: Row; after: Row; verdicts: Record<string, MetricReview>; href: string }[];
   spanUrl: string;
   minSamples: number;
+  a11y: A11yChange | null;
+};
+
+type A11yIssue = { fingerprint: string; help: string; criteria: string[]; impact: string; pages: number };
+type A11yChange = {
+  href: string;
+  auto: boolean;
+  before: string | null;
+  after: string | null;
+  alsoAfter: string | null;
+  state: "none" | "first" | "running" | "done";
+  newCount?: number;
+  fixedCount?: number;
+  new?: A11yIssue[];
+  fixed?: A11yIssue[];
 };
 
 const SUMMARY: Record<string, string> = {
@@ -26,7 +41,7 @@ const SUMMARY: Record<string, string> = {
 };
 
 export default function Release(props: Props) {
-  const { deploy, review, types, routes, spanUrl, minSamples } = props;
+  const { deploy, review, types, routes, spanUrl, minSamples, a11y } = props;
   const link = "text-primary underline-offset-4 hover:underline";
   return (
     <AppShell
@@ -89,6 +104,8 @@ export default function Release(props: Props) {
       </div>
 
       {review.errors && <ReleaseErrors errors={review.errors} href={routes.errors + spanUrl.slice(Math.max(0, spanUrl.indexOf("?")))} />}
+
+      {a11y && <ReleaseA11y a={a11y} />}
 
       <Section title="By page type" description="Where the change landed. Click a row to see that page type across these days.">
         {types.length === 0 ? (
@@ -176,6 +193,67 @@ function ReleaseErrors({ errors: e, href }: { errors: NonNullable<Review["errors
           </ul>
         )}
       </div>
+    </Section>
+  );
+}
+
+function ReleaseA11y({ a }: { a: A11yChange }) {
+  const off = a.auto ? null : " Turn on “Scan after each release” in the accessibility settings to scan after every release.";
+  const said: Record<Exclude<A11yChange["state"], "done">, string> = {
+    none: `No accessibility scan since this release. The last one was on ${a.before}.${off ?? ""}`,
+    first: `The scan on ${a.after} is the site’s first, so there’s nothing to compare it with.`,
+    running: "An accessibility scan is running. Its changes show here when it finishes.",
+  };
+  const list = (rows: A11yIssue[], more: number) => (
+    <ul className="grid gap-1.5 text-sm">
+      {rows.map((i) => (
+        <li key={i.fingerprint} className="flex flex-wrap items-baseline gap-x-2">
+          <span className="font-medium">{i.help}</span>
+          <span className="text-xs text-muted-foreground">
+            {i.impact}
+            {i.criteria.length ? ` · WCAG ${i.criteria.join(", ")}` : ""} · {i.pages} page{i.pages === 1 ? "" : "s"}
+          </span>
+        </li>
+      ))}
+      {more > 0 && <li className="text-xs text-muted-foreground">and {more} more</li>}
+    </ul>
+  );
+  return (
+    <Section
+      title="Accessibility"
+      description={
+        a.state === "done"
+          ? `Problems in the scan on ${a.after} that weren’t in the one on ${a.before}, and the other way round. Automated checks only.`
+          : said[a.state]
+      }
+      action={
+        <AppLink href={a.href} className="text-sm text-primary underline-offset-4 hover:underline">
+          Accessibility
+        </AppLink>
+      }
+    >
+      {a.state === "done" && (
+        <div className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid content-start gap-2">
+              <h3 className={`text-sm font-semibold ${a.newCount ? "text-poor" : ""}`}>
+                {a.newCount ? <span aria-hidden>▲ </span> : null}
+                {a.newCount} new {a.newCount === 1 ? "problem" : "problems"}
+              </h3>
+              {a.newCount ? list(a.new ?? [], (a.newCount ?? 0) - (a.new?.length ?? 0)) : <Hint>Nothing new.</Hint>}
+            </div>
+            <div className="grid content-start gap-2">
+              <h3 className={`text-sm font-semibold ${a.fixedCount ? "text-good" : ""}`}>
+                {a.fixedCount ? <span aria-hidden>▼ </span> : null}
+                {a.fixedCount} fixed
+              </h3>
+              {a.fixedCount ? list(a.fixed ?? [], (a.fixedCount ?? 0) - (a.fixed?.length ?? 0)) : <Hint>Nothing fixed.</Hint>}
+            </div>
+          </div>
+          {a.alsoAfter && <Hint>Release {a.alsoAfter} also went out before that scan, so some of these may be down to it.</Hint>}
+          {off && <Hint>{off.trim()}</Hint>}
+        </div>
+      )}
     </Section>
   );
 }

@@ -132,3 +132,19 @@ Still for a person, with no plan to automate: 1.3.6, 2.2.3, 2.2.5, 2.2.6, 2.5.6,
 - **Flashes (`pw-flashes`): opt-in per site, and only on pages where `pw-reduced-motion` saw motion or `pw-media` found media.** It's the costliest check, and real failures are rare. Revisit making it the default once it has run on real sites.
 - **No OCR for images of text.** Use the alt-text and banner hint. Add OCR later under the same rule name only if the hint proves noisy or misses things.
 - **Text checks (`pw-sensory`, the reading-level part of `pw-reading`) run only where the page's `lang` is English.** Elsewhere they record no outcome, logged as "not checked: page isn't in English", never a pass. Headings, abbreviations and images of text run in any language.
+
+## Follow-ups after batch 3 (2026-11-26)
+
+- **Element paths** go as deep as they need to name one element, so two identical widgets don't share an issue.
+- **Settling:** visual checks finish running CSS transitions first, so fading rings and sliding menus are measured at their end state.
+- **Hover check** tries at most two look-alike triggers of each kind.
+- **Self-scan in CI:** `make a11y-self-all` scans PerfWatch's main pages through a temporary share link, and fails on serious problems at A or AA.
+- **Releases:** "Scan after each release" (off by default) starts a scan when the deploy API marks a release. The release page lists the problems that are new and fixed since the scan before it, and names any later release that also went out before the scan.
+- **Journeys, as far as they go without sending anything:** the page-state pass now opens a header basket, search or pop-up panel, as well as menus and the cookie banner. It never presses add, buy, checkout or remove. A full basket-to-checkout journey would have to add to a real basket, which breaks "nothing is sent", so it stays out. Sites can still list basket and checkout URLs to scan, but they're seen empty.
+- **Noise:** `php artisan a11y:noisy` lists rules by how often people mark their issues "not a real problem", across every site.
+- **Calibration on 11 public home pages** (GOV.UK, BBC, Allbirds, Gymshark, John Lewis, Wikipedia, MDN, WooCommerce, Patagonia, Screwfix, IKEA; Etsy refused the scanner). Our checks were noisy in four ways, now fixed:
+  - Field edge contrast: a field whose white fill sits on white, with its border on a wrapper (GOV.UK search). It counted as a 1:1 edge. Fills and edges the same as their surroundings no longer count, and a wrapper hugging the field can carry the outline.
+  - Focus hidden: buttons inside web components (MDN), because the page only sees the component's host. And elements inside the sticky box that "covers" them.
+  - Text spacing: a logo drawn as a picture with its text pushed out of sight (Wikipedia).
+  - Focus hidden now names what covers the element, so many links behind one cookie pop-up (Screwfix, Patagonia) read as one cause.
+  - Left as they are: AAA target size and line spacing fail almost everywhere, as expected for AAA. Wikipedia's 2.37:1 search border is a real 1.4.11 failure. Whether Allbirds' carousel buttons are really hidden is unconfirmed (a probe didn't reproduce it).

@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\SiteShell;
+use App\Support\A11y\Scans;
 use App\Support\Audit;
+use App\Support\ClickHouse;
 use App\Models\Deploy;
 use App\Models\Site;
 use App\Support\Filters;
@@ -56,6 +58,7 @@ class ReleaseController extends Controller
             'types' => $types,
             'spanUrl' => route('site', $site, false).'?'.http_build_query($span),
             'minSamples' => ReleaseReview::MIN_SAMPLES,
+            'a11y' => rescue(fn () => Scans::forRelease($site, $deploy, ClickHouse::make()), null),
         ]);
     }
 

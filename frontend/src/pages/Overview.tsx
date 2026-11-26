@@ -461,7 +461,7 @@ function Heatmap({ rows, metricHref, r }: { rows: Row[]; metricHref: (m: string,
           </InfoTip>
         </CardTitle>
         <CardAction>
-          <Tabs value={m} onValueChange={(v) => setM(v as Metric)}>
+          <Tabs switcher value={m} onValueChange={(v) => setM(v as Metric)}>
             <TabsList>
               {CORE.map((x) => (
                 <TabsTrigger key={x} value={x}>

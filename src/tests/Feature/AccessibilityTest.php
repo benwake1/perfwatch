@@ -6,6 +6,7 @@ use App\Models\Deploy;
 use App\Models\LabTask;
 use App\Models\ShareLink;
 use App\Models\Site;
+use App\Support\A11y\CrossPage;
 use App\Support\A11y\Grade;
 use App\Support\A11y\ManualChecks;
 use App\Support\A11y\Registry;
@@ -50,11 +51,11 @@ class AccessibilityTest extends TestCase
     }
 
     /** One page scan as the worker writes it, and its failing elements. */
-    private function scanRow(LabTask $task, string $path, string $device, array $rules, array $instances = [], string $type = 'Home', string $error = '', string $host = 'https://www.shop.example'): void
+    private function scanRow(LabTask $task, string $path, string $device, array $rules, array $instances = [], string $type = 'Home', string $error = '', string $host = 'https://www.shop.example', ?array $signals = null): void
     {
         self::clickhouse(sprintf(
-            "INSERT INTO a11y_scans (site_id, task_id, run_at, url, path, page_type, device, axe_version, rules, violations, incomplete, error, ms) VALUES (%d, '%s', now(), '%s%s', '%s', '%s', '%s', '4.14.0', '%s', %d, 0, '%s', 1000)",
-            $task->site_id, $task->id, $host, $path, $path, $type, $device, addslashes(json_encode($rules)), count($instances), addslashes($error)));
+            "INSERT INTO a11y_scans (site_id, task_id, run_at, url, path, page_type, device, axe_version, rules, violations, incomplete, error, ms, signals) VALUES (%d, '%s', now(), '%s%s', '%s', '%s', '%s', '4.14.0', '%s', %d, 0, '%s', 1000, '%s')",
+            $task->site_id, $task->id, $host, $path, $path, $type, $device, addslashes(json_encode($rules)), count($instances), addslashes($error), $signals === null ? '' : addslashes(json_encode($signals, JSON_UNESCAPED_UNICODE))));
         foreach ($instances as $i) {
             self::clickhouse(sprintf(
                 "INSERT INTO a11y_instances (site_id, task_id, run_at, url, path, page_type, device, fingerprint, component, state, rule, kind, impact, criteria, selector, html, summary, help, help_url) VALUES (%d, '%s', now(), '%s%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', [%s], '%s', '%s', 'Fix it', '%s', 'https://dequeuniversity.com/rules/axe/4.14/%s')",
@@ -903,5 +904,247 @@ class AccessibilityTest extends TestCase
         Scans::queue($site->fresh());
         $this->assertFalse($this->queued[0]['interact']);
         $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'interact' => 'yes'])->assertSessionHasErrors('interact');
+    }
+
+    public function test_every_perfwatch_check_has_a_fix_example_and_its_criteria_say_what_the_scan_flags(): void
+    {
+        $rules = ['pw-focus-visible', 'pw-focus-obscured', 'pw-keyboard-trap', 'pw-reflow', 'pw-text-spacing', 'pw-status-messages', 'pw-hover-content', 'pw-on-focus',
+            'pw-on-input', 'pw-orientation', 'pw-target-size-enhanced', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media',
+            'pw-form-errors', 'pw-error-suggestion', 'pw-gestures', 'pw-pointer-down', 'pw-motion', 'pw-key-shortcuts', 'pw-focus-order', 'pw-non-text-contrast',
+            'pw-sensory', 'pw-headings', 'pw-section-headings', 'pw-abbreviations', 'pw-reading', 'pw-images-of-text', 'pw-visual-presentation', 'pw-flashes',
+            ...array_keys(CrossPage::RULES)];
+        $fixes = Registry::fixes();
+        foreach ($rules as $id) {
+            $this->assertNotEmpty($fixes[$id]['why'] ?? null, $id);
+            $this->assertNotEmpty($fixes[$id]['before'] ?? null, $id);
+            $this->assertNotEmpty($fixes[$id]['after'] ?? null, $id);
+        }
+        $criteria = ManualChecks::guide()['criteria'];
+        foreach (['3.3.1', '3.3.3', '2.5.1', '2.5.2', '2.5.4', '2.5.7', '2.1.4', '2.4.3', '1.4.11', '4.1.3', '1.4.13', '3.2.2',
+            '3.2.3', '3.2.4', '3.2.6', '2.4.5', '2.4.8', '1.3.3', '2.4.6', '2.4.10', '3.1.4', '3.1.5', '1.4.5', '1.4.9', '1.4.8', '2.3.1', '2.3.2'] as $c) {
+            $this->assertStringStartsWith('The scan', $criteria[$c]['steps'][0], $c);
+        }
+    }
+
+    public function test_batch_two_checks_grade_by_their_strength(): void
+    {
+        $criteria = ['3.3.1', '3.3.3', '2.1.4', '1.4.11', '2.5.4'];
+        $g = Grade::compute($criteria, [
+            '3.3.1' => ['pass'],               // pw-form-errors: errors tied to their field
+            '3.3.3' => ['looked'],             // pw-error-suggestion found nothing general: still a person's call
+            '2.1.4' => ['review'],             // pw-key-shortcuts: a key did something
+            '1.4.11' => ['fail', 'review'],    // pw-non-text-contrast: a faint field edge, and an icon to check
+            '2.5.4' => ['looked'],             // pw-motion: no motion listeners
+        ], ['1.4.11' => ['impact' => 'serious', 'types' => ['Home'], 'elements' => 1]], 1);
+        $rows = collect($g['criteria'])->keyBy('id');
+        $this->assertSame(['pass', 'untested', 'review', 'fail', 'untested'], $rows->pluck('status')->all());
+        $this->assertSame([false, true, false, false, true], $rows->pluck('looked')->all());
+        $this->assertSame(3, $g['coverage']['auto'], 'looking and finding nothing isn’t automated coverage');
+    }
+
+    /** A desktop page summary, as the worker saves it. */
+    private static function summary(array $nav, array $help = [], array $names = [], bool $search = true, bool $breadcrumb = false, bool $current = false, string $lang = 'en'): array
+    {
+        return ['steps' => [], 'page' => ['lang' => $lang, 'nav' => array_map(fn ($k) => [$k, ucfirst(trim($k, '/')) ?: 'Home'], $nav), 'navSel' => 'nav.main', 'navHtml' => '<nav class="main">',
+            'names' => $names, 'help' => $help, 'search' => $search, 'sitemap' => false, 'breadcrumb' => $breadcrumb, 'current' => $current]];
+    }
+
+    public function test_checks_across_pages_grade_from_the_page_summaries_and_show_as_issues(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site, 'done', 6);
+        $help = fn (string $r) => [['k' => '/help', 'n' => 'Help', 'r' => $r, 's' => "$r a.help", 'h' => '<a href="/help">Help</a>']];
+        $basket = fn (string $n) => [['k' => '/basket', 'n' => $n, 's' => 'header a.basket', 'h' => "<a href=\"/basket\">$n</a>"]];
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS], signals: self::summary(['/', '/shoes', '/bags', '/sale'], $help('header'), $basket('Basket 2')));
+        $this->scanRow($task, '/shoes', 'desktop', [self::CONTRAST_PASS], type: 'Category', signals: self::summary(['/', '/shoes', '/bags', '/sale', '/new'], $help('header'), $basket('Basket 3'), current: true));
+        // Sale first, help in the footer, the basket called Cart, no breadcrumbs and no search.
+        $this->scanRow($task, '/sale', 'desktop', [self::CONTRAST_PASS], type: 'Category', signals: self::summary(['/sale', '/', '/shoes', '/bags'], $help('footer'), $basket('Cart'), search: false));
+        foreach (['/', '/shoes', '/sale'] as $path) {
+            $this->scanRow($task, $path, 'mobile', [self::CONTRAST_PASS]); // mobile pages aren't compared
+        }
+
+        $in = Scans::gradeInputs($task, ClickHouse::make());
+        $this->assertSame(['fail'], $in['outcomes']['3.2.3']);
+        $this->assertSame(['review'], $in['outcomes']['3.2.4']);
+        $this->assertSame(['fail'], $in['outcomes']['3.2.6']);
+        $this->assertSame(['review'], $in['outcomes']['2.4.5']);
+        $this->assertSame(['review'], $in['outcomes']['2.4.8']);
+        $this->assertSame(1, $in['failures']['3.2.3']['elements']);
+        $this->assertSame(['fail'], array_keys(array_filter(['fail' => isset($in['failures']['3.2.6'])])));
+
+        $issues = collect(Scans::issues($task, ClickHouse::make()));
+        $nav = $issues->firstWhere('rule', 'pw-consistent-nav');
+        $this->assertSame('fail', $nav['kind']);
+        $this->assertSame(['3.2.3'], $nav['criteria']);
+        $this->assertStringContainsString('“Sale” comes before “Home”', $nav['summary']);
+        $this->assertStringContainsString('on / it’s the other way round', $nav['summary']);
+        $names = $issues->where('rule', 'pw-consistent-names');
+        $this->assertSame(1, $names->count(), 'Basket 2 and Basket 3 are the same name; Cart isn’t');
+        $this->assertSame(3, $names->first()['pages'], 'both sides are flagged: a person decides which name is right');
+        $this->assertStringContainsString('in the footer here, but in the header on most pages', $issues->firstWhere('rule', 'pw-consistent-help')['summary']);
+        $this->assertSame(1, $issues->firstWhere('rule', 'pw-multiple-ways')['pages'], 'only /sale has no search');
+        $this->assertSame(1, $issues->firstWhere('rule', 'pw-location')['pages'], '/shoes marks the current page; the home page is exempt');
+
+        // Saved once: grading again doesn't add the elements twice.
+        $count = fn () => (int) self::clickhouse("SELECT count() FROM a11y_instances WHERE task_id = '{$task->id}' AND state = 'across pages'");
+        $before = $count();
+        Scans::gradeInputs($task->fresh(), ClickHouse::make());
+        $this->assertSame($before, $count());
+        $this->assertSame('fail', $task->fresh()->result['cross']['3.2.3']);
+
+        $g = Scans::grades($site->fresh(), $in)['wcag']['2.2-AA'];
+        $rows = collect($g['criteria'])->keyBy('id');
+        $this->assertSame('fail', $rows['3.2.3']['status']);
+        $this->assertSame('review', $rows['3.2.4']['status']);
+    }
+
+    public function test_consistent_pages_pass_and_a_hint_that_finds_nothing_leaves_the_criterion_to_a_person(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site, 'done', 4);
+        $help = [['k' => 'tel:+441234567890', 'n' => '01234 567890', 'r' => 'header', 's' => 'header a.tel', 'h' => '<a>']];
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS], signals: self::summary(['/', '/shoes', '/bags'], $help, [['k' => '/basket', 'n' => 'Basket', 's' => 'a', 'h' => '<a>']]));
+        $this->scanRow($task, '/shoes', 'desktop', [self::CONTRAST_PASS], type: 'Category', signals: self::summary(['/', '/new', '/shoes', '/bags'], $help, [['k' => '/basket', 'n' => 'Basket', 's' => 'a', 'h' => '<a>']], breadcrumb: true));
+        $in = Scans::gradeInputs($task, ClickHouse::make());
+        foreach (['3.2.3' => 'pass', '3.2.4' => 'looked', '3.2.6' => 'pass', '2.4.5' => 'pass', '2.4.8' => 'pass'] as $c => $o) {
+            $this->assertSame([$o], $in['outcomes'][$c], $c);
+        }
+        $rows = collect(Scans::grades($site->fresh(), $in)['wcag']['2.2-AAA']['criteria'])->keyBy('id');
+        $this->assertSame('pass', $rows['3.2.3']['status'], 'an extra link on one page is fine');
+        $this->assertSame('untested', $rows['3.2.4']['status']);
+        $this->assertTrue($rows['3.2.4']['looked']);
+        $report = collect(\App\Support\A11y\Conformance::build($site->fresh(), $task->fresh(), ClickHouse::make(), '2.2-AAA')['rows'])->keyBy('id');
+        $this->assertSame('Automated checks compared the 2 pages scanned and found no failures.', $report['3.2.3']['remarks']);
+        $this->assertSame('The scan looks for flashing only when “Look for flashing content” is on in the settings; not yet checked by hand.', $report['2.3.1']['remarks']);
+    }
+
+    public function test_cross_page_edge_cases(): void
+    {
+        $page = fn (string $path, array $s) => ['url' => "https://x.example$path", 'path' => $path, 'page_type' => 'Home', 'page' => $s['page']];
+        // One page: nothing to compare for navigation, names or help; ways and location still read the page.
+        $one = CrossPage::evaluate([$page('/', self::summary(['/', '/a']))]);
+        $this->assertSame(['2.4.5' => 'pass', '2.4.8' => 'looked'], $one['outcomes']);
+        // No help on any page: 3.2.6 doesn't apply.
+        $two = CrossPage::evaluate([$page('/', self::summary(['/', '/a'])), $page('/a', self::summary(['/', '/a'], current: true))]);
+        $this->assertSame('na', $two['outcomes']['3.2.6']);
+        $this->assertSame('pass', $two['outcomes']['3.2.3']);
+        // While the scan is still running, outcomes are worked out but nothing is saved.
+        $site = $this->site();
+        $task = $this->task($site, 'running', 4);
+        $this->scanRow($task, '/', 'desktop', [], signals: self::summary(['/', '/a', '/b']));
+        $this->scanRow($task, '/a', 'desktop', [], signals: self::summary(['/b', '/', '/a']));
+        $this->assertSame('fail', CrossPage::outcomes($task, ClickHouse::make())['3.2.3']);
+        $this->assertSame('0', trim(self::clickhouse("SELECT count() FROM a11y_instances WHERE task_id = '{$task->id}'")));
+        $this->assertArrayNotHasKey('cross', $task->fresh()->result ?? []);
+        // A release check compares two sites, not pages of one: no cross-page checks.
+        $gate = LabTask::create(['site_id' => $site->id, 'kind' => \App\Support\A11y\Gate::KIND, 'name' => 'x', 'status' => 'done', 'spec' => [], 'expected' => 2]);
+        $this->assertSame([], CrossPage::outcomes($gate, ClickHouse::make()));
+    }
+
+    public function test_pages_not_in_english_say_the_text_checks_did_not_run(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site, 'done', 2);
+        $fr = self::summary(['/', '/a'], lang: 'fr') + ['notChecked' => ['pw-sensory' => 'page isn’t in English', 'pw-reading' => 'page isn’t in English']];
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS], signals: $fr);
+        $in = Scans::gradeInputs($task, ClickHouse::make());
+        $this->assertSame(1, $in['notEnglish']);
+        $report = collect(\App\Support\A11y\Conformance::build($site->fresh(), $task->fresh(), ClickHouse::make(), '2.2-AAA')['rows'])->keyBy('id');
+        $this->assertStringContainsString('only checks this on English pages', $report['1.3.3']['remarks']);
+        $this->assertStringContainsString('only checks this on English pages', $report['3.1.5']['remarks']);
+    }
+
+    public function test_looking_for_flashes_is_off_by_default_and_can_be_turned_on(): void
+    {
+        $site = $this->site();
+        $this->assertFalse($site->fresh()->a11y_flashes);
+        Scans::queue($site->fresh());
+        $this->assertFalse($this->queued[0]['flashes']);
+        $admin = $this->admin();
+        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'flashes' => true])->assertSessionHasNoErrors();
+        $this->assertTrue($site->fresh()->a11y_flashes);
+        $this->assertTrue($site->fresh()->a11y_interact, 'trying forms stays on');
+        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility")->assertInertia(fn ($p) => $p->where('setup.flashes', true)->etc());
+        $this->queued = [];
+        LabTask::query()->delete();
+        Scans::queue($site->fresh());
+        $this->assertTrue($this->queued[0]['flashes']);
+    }
+
+    public function test_batch_three_text_checks_grade_by_their_strength(): void
+    {
+        $g = Grade::compute(['1.3.3', '1.4.8', '2.3.1', '3.1.5'], [
+            '1.3.3' => ['looked'],          // pw-sensory found no colour or position instructions
+            '1.4.8' => ['looked'],          // pw-visual-presentation never passes: it can't check everything 1.4.8 asks
+            '2.3.1' => ['fail'],            // pw-flashes: five flashes a second
+            '3.1.5' => ['review'],          // pw-reading: a hard read
+        ], ['2.3.1' => ['impact' => 'critical', 'types' => ['Home'], 'elements' => 1]], 1);
+        $rows = collect($g['criteria'])->keyBy('id');
+        $this->assertSame(['untested', 'untested', 'fail', 'review'], $rows->pluck('status')->all());
+        $this->assertSame(2, $g['coverage']['auto']);
+    }
+
+    public function test_a_release_can_start_a_scan_and_its_page_says_what_it_changed(): void
+    {
+        $site = $this->site();
+        $headers = ['Authorization' => 'Bearer '.$site->deploy_token];
+        $this->postJson('/api/deploys', ['release' => 'v1'], $headers)->assertCreated()->assertJsonMissingPath('a11y_scan');
+        $this->assertSame(0, LabTask::where('kind', 'a11y')->count(), 'off by default');
+
+        $this->actingAs($this->admin())->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'on_release' => true])->assertSessionHasNoErrors();
+        $this->assertTrue($site->fresh()->a11y_on_release);
+        $res = $this->postJson('/api/deploys', ['release' => 'v2'], $headers)->assertCreated();
+        $scan = LabTask::where('kind', 'a11y')->sole();
+        $this->assertSame($scan->id, $res->json('a11y_scan'));
+        $this->assertSame('release', $scan->spec['trigger']);
+        $this->postJson('/api/deploys', ['release' => 'v2.1'], $headers)->assertCreated()->assertJsonMissingPath('a11y_scan');
+        $this->assertSame(1, LabTask::where('kind', 'a11y')->count(), 'not while one is running');
+
+        // The scans either side of v3: image-alt stays, link-name is new, label is fixed.
+        $deploy = $site->deploys()->create(['kind' => 'release', 'release' => 'v3', 'deployed_at' => now()->subHour()]);
+        LabTask::query()->delete();
+        $before = $this->task($site);
+        $before->forceFill(['created_at' => now()->subHours(2)])->save();
+        $this->scanRow($before, '/', 'desktop', [self::IMAGE_ALT], [
+            ['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1']],
+            ['fp' => str_repeat('c', 20), 'rule' => 'label', 'impact' => 'critical', 'criteria' => ['4.1.2'], 'help' => 'Form elements must have labels'],
+        ]);
+        $viewer = $this->viewer();
+        $page = fn () => $this->actingAs($viewer)->get("/sites/{$site->id}/releases/{$deploy->id}");
+        $page()->assertInertia(fn (Assert $p) => $p->where('a11y.state', 'none')->etc());
+
+        $after = $this->task($site);
+        $after->forceFill(['created_at' => now()->subMinutes(30)])->save();
+        $this->scanRow($after, '/', 'desktop', [self::IMAGE_ALT], [
+            ['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1']],
+            ['fp' => str_repeat('b', 20), 'rule' => 'link-name', 'impact' => 'serious', 'criteria' => ['2.4.4', '4.1.2'], 'help' => 'Links must have discernible text'],
+        ]);
+        $page()->assertInertia(fn (Assert $p) => $p->where('a11y.state', 'done')->where('a11y.newCount', 1)->where('a11y.fixedCount', 1)
+            ->where('a11y.new.0.help', 'Links must have discernible text')->where('a11y.fixed.0.help', 'Form elements must have labels')
+            ->where('a11y.alsoAfter', null)->where('a11y.auto', true)->etc());
+
+        // A later release before the after-scan is pointed out.
+        $site->deploys()->create(['kind' => 'release', 'release' => 'v4', 'deployed_at' => now()->subMinutes(45)]);
+        $page()->assertInertia(fn (Assert $p) => $p->where('a11y.alsoAfter', 'v4')->etc());
+
+        // Share links see it only when the site shares accessibility.
+        $site->forceFill(['a11y_shared' => false])->save();
+        auth()->logout();
+        $this->assertNull(Scans::forRelease($site->fresh(), $deploy, \App\Support\ClickHouse::make()));
+    }
+
+    public function test_rules_people_mark_not_a_problem_are_listed_by_how_often(): void
+    {
+        $this->artisan('a11y:noisy')->expectsOutputToContain('No issues have been marked')->assertSuccessful();
+        $site = $this->site();
+        $task = $this->task($site);
+        $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT], [
+            ['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1']],
+            ['fp' => str_repeat('b', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10']],
+            ['fp' => str_repeat('c', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'selector' => 'div.b'],
+        ]);
+        \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('b', 20), 'status' => 'false_positive']);
+        \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('a', 20), 'status' => 'accepted']);
+        $this->artisan('a11y:noisy')->expectsTable(['Rule', 'Marked not a real problem', 'Failing issues in the latest scans'], [['pw-reflow', 1, 2]])->assertSuccessful();
     }
 }

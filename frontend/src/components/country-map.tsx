@@ -105,7 +105,7 @@ export function CountryMap({
   const focusRow = focus ? byCode.get(focus) : undefined;
 
   const tabs = (
-    <Tabs value={metric} onValueChange={(v) => setMetric(v as Metric)}>
+    <Tabs switcher value={metric} onValueChange={(v) => setMetric(v as Metric)}>
               <TabsList className="h-8">
                 {ALL.map((m) => (
                   <TabsTrigger key={m} value={m} className="px-2 text-xs" title={PLAIN[m]}>

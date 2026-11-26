@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { createGuard } from '../ipguard.js';
-import { CUSTOM_RULES, guarded, listeners, place } from '../a11y-checks.js';
+import { CUSTOM_RULES, guarded, installHelpers, listeners, place } from '../a11y-checks.js';
 import { criteriaOf, ruleOutcomes, scanPage } from '../a11y.js';
 import { withPage } from '../tasks.js';
 
@@ -90,6 +90,21 @@ test('guarded() blocks a form POST, a fetch POST, a navigation and a new window'
   }
 });
 
+test('element paths name one element, even for two identical deep widgets', { skip }, async () => {
+  await withPage(async (page) => {
+    const deep = '<div class="w"><div class="a"><div class="b"><div class="c"><div class="d"><div class="e"><button class="go">Go</button></div></div></div></div></div></div>';
+    await page.setContent(`<main><section>${deep}</section><section>${deep}</section></main><nav><a class="x">One</a></nav>`);
+    await page.evaluate(installHelpers);
+    const out = await page.evaluate(() => [...document.querySelectorAll('button.go, a.x')].map((el) => {
+      const p = window.__pw.cssPath(el);
+      return { p, n: document.querySelectorAll(p).length, same: document.querySelector(p) === el };
+    }));
+    for (const o of out) assert.ok(o.n === 1 && o.same, `${o.p} matches ${o.n}`);
+    assert.notEqual(out[0].p, out[1].p);
+    assert.ok(out[2].p.split(' > ').length <= 5, 'a path that is already unique stays short (and so does its fingerprint)');
+  });
+});
+
 test('listeners() finds hover and scroll handlers over DevTools', { skip }, async () => {
   const { server, base } = await serve();
   try {
@@ -109,7 +124,9 @@ test('the shop fixture trips every behaviour check and the fixed one trips none'
   const { server, seen, base } = await serve();
   const guard = () => createGuard({ allow: ['127.0.0.1'] });
   const ours = ['pw-status-messages', 'pw-hover-content', 'pw-on-focus', 'pw-on-input', 'pw-orientation', 'pw-target-size-enhanced',
-    'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media', 'css-orientation-lock'];
+    'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media', 'css-orientation-lock',
+    'pw-form-errors', 'pw-error-suggestion', 'pw-gestures', 'pw-pointer-down', 'pw-motion', 'pw-key-shortcuts', 'pw-focus-order', 'pw-non-text-contrast',
+    'pw-sensory', 'pw-headings', 'pw-section-headings', 'pw-abbreviations', 'pw-reading', 'pw-images-of-text', 'pw-visual-presentation', 'pw-flashes'];
   const log = (...a) => console.log(...a);
   try {
     for (const device of ['desktop', 'mobile']) {
@@ -127,6 +144,8 @@ test('the shop fixture trips every behaviour check and the fixed one trips none'
       const media = check('pw-media');
       assert.ok(has(media, /video/) && has(media, /iframe/), `${device} media: ${media}`);
       assert.ok(has(fail('pw-target-size-enhanced'), /\.icon/), `${device} target size`);
+      const swipe = check('pw-gestures');
+      assert.ok(has(swipe, /#looks/) && has(swipe, /#gallery/) && has(swipe, /#price/) && has(swipe, /#wishlist/), `${device} gestures: ${swipe}`);
       if (device === 'desktop') {
         assert.ok(has(status, /toast/), `desktop toast: ${status}`);
         const hover = fail('pw-hover-content');
@@ -140,10 +159,42 @@ test('the shop fixture trips every behaviour check and the fixed one trips none'
         assert.ok(has(check('pw-on-input'), /#red/), 'the filter that fetches is a hint');
         assert.ok(has(fail('pw-focus-obscured-enhanced'), /\.under/), `partly obscured: ${fail('pw-focus-obscured-enhanced')}`);
         assert.deepEqual(fail('pw-focus-obscured'), [], 'only partly covered');
+        const under = r.violations.find((x) => x.id === 'pw-focus-obscured-enhanced').nodes.find((n) => /\.under/.test(n.target[0]));
+        assert.match(under.failureSummary ?? under.why ?? '', /\(div\.top\)/, 'names what covers it');
         assert.ok(has(fail('pw-reduced-motion'), /#hero/), 'parallax with reduced motion on');
         const authFail = r.violations.find((x) => x.id === 'pw-auth')?.nodes ?? [];
         assert.ok(authFail.some((n) => /#password/.test(n.target[0]) && /Pasting/.test(n.failureSummary) && /new-password/.test(n.failureSummary)), 'paste blocked and new-password');
         assert.ok(has(check('pw-auth'), /recaptcha/), 'CAPTCHA');
+        assert.ok(has(fail('pw-form-errors'), /error/), `form errors: ${fail('pw-form-errors')}`);
+        assert.ok(has(check('pw-error-suggestion'), /error/), 'a general error');
+        assert.ok(has(status, /error/), `the error appeared outside a live region: ${status}`);
+        assert.ok(has(check('pw-pointer-down'), /#buyNow/), `pointer down: ${check('pw-pointer-down')}`);
+        assert.equal(check('pw-motion').length, 1, 'shake to undo');
+        const keys = r.incomplete.find((x) => x.id === 'pw-key-shortcuts')?.nodes ?? [];
+        assert.ok(keys.some((n) => /#q/.test(n.target[0]) && /"\/"/.test(n.failureSummary)), `"/" to search: ${JSON.stringify(keys.map((n) => n.failureSummary))}`);
+        const order = check('pw-focus-order');
+        assert.ok(has(order, /footer|help/i) && has(order, /\.ghost/), `focus order: ${order}`);
+        assert.ok(has(fail('pw-non-text-contrast'), /#promo/), `field edge: ${fail('pw-non-text-contrast')}`);
+        const faint = check('pw-non-text-contrast');
+        assert.ok(has(faint, /\.close/) && has(faint, /pale-focus/), `icon and focus outline: ${faint}`);
+        // Batch 3: the text checks and the summary for the checks across pages.
+        assert.ok(has(check('pw-sensory'), /\.sensory/), `sensory: ${check('pw-sensory')}`);
+        const heads = r.incomplete.find((x) => x.id === 'pw-headings')?.nodes ?? [];
+        assert.ok(heads.some((n) => /doesn’t say what the section/.test(n.failureSummary)), 'a generic heading');
+        assert.ok(heads.some((n) => /#last/.test(n.target[0]) && /same label/.test(n.failureSummary)), `two fields called Name: ${JSON.stringify(heads.map((n) => n.target))}`);
+        assert.ok(has(check('pw-section-headings'), /terms/), `400 words with no heading: ${check('pw-section-headings')}`);
+        const abbr = r.incomplete.find((x) => x.id === 'pw-abbreviations')?.nodes ?? [];
+        assert.deepEqual(abbr.map((n) => /“(\w+)”/.exec(n.failureSummary)[1]), ['VAT'], 'VAT, and nothing else');
+        assert.equal(check('pw-reading').length, 1, 'a hard read');
+        assert.ok(r.signals.reading.grade > 9, `grade ${r.signals.reading.grade}`);
+        assert.ok(has(check('pw-images-of-text'), /\.banner/), 'a banner that is a picture of text');
+        assert.ok(has(fail('pw-visual-presentation'), /terms/), `justified: ${fail('pw-visual-presentation')}`);
+        const pageSig = r.signals.page;
+        assert.equal(pageSig.lang, 'en');
+        assert.deepEqual(pageSig.nav.map((x) => x[0]), ['/', '/cart']);
+        assert.deepEqual(pageSig.help.map((h) => [h.k, h.r]), [['/help', 'footer']]);
+        assert.equal(pageSig.search, true);
+        assert.equal(pageSig.breadcrumb || pageSig.current, false, 'nothing says where you are');
       } else {
         assert.ok(has(fail('pw-orientation'), /\.page|rotate-msg/), `orientation: ${fail('pw-orientation')}`);
         assert.ok(r.violations.some((x) => x.id === 'css-orientation-lock'), 'axe\u2019s experimental css-orientation-lock is switched on');
@@ -157,7 +208,12 @@ test('the shop fixture trips every behaviour check and the fixed one trips none'
       assert.equal(out['pw-media'], 'na', 'no media: not applicable');
       assert.equal(out['pw-target-size-enhanced'], 'pass');
       if (device === 'desktop') {
-        for (const id of ['pw-hover-content', 'pw-on-focus', 'pw-on-input', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth']) assert.equal(out[id], 'pass', id);
+        for (const id of ['pw-hover-content', 'pw-on-focus', 'pw-on-input', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-form-errors', 'pw-non-text-contrast']) assert.equal(out[id], 'pass', id);
+        for (const id of ['pw-error-suggestion', 'pw-pointer-down', 'pw-motion', 'pw-key-shortcuts', 'pw-focus-order', 'pw-gestures',
+          'pw-sensory', 'pw-headings', 'pw-section-headings', 'pw-abbreviations', 'pw-reading', 'pw-images-of-text', 'pw-visual-presentation']) assert.equal(out[id], 'looked', id);
+        assert.ok(ok.signals.reading.grade < 6, `an easy read: ${ok.signals.reading.grade}`);
+        assert.equal(ok.signals.page.current, true, 'the current page is marked');
+        assert.equal(out['pw-flashes'], undefined, 'flashes are off unless the site asks');
       } else {
         assert.equal(out['pw-orientation'], 'pass');
       }
@@ -175,6 +231,7 @@ test('with interaction off, controls are left alone and pw-on-input has no outco
   try {
     const { results } = await scanPage(`${base}/shop`, 'desktop', { guard: createGuard({ allow: ['127.0.0.1'] }), interact: false });
     assert.equal(ruleOutcomes(results).find((x) => x.id === 'pw-on-input'), undefined);
+    assert.equal(ruleOutcomes(results).find((x) => x.id === 'pw-form-errors'), undefined, 'no forms submitted');
     assert.equal(results.signals.interact, false);
   } finally {
     server.close();

@@ -122,6 +122,8 @@ class AccessibilityController extends Controller
                 'weekly' => (bool) $site->a11y_weekly,
                 'shared' => (bool) $site->a11y_shared,
                 'interact' => $site->a11y_interact !== false,
+                'flashes' => (bool) $site->a11y_flashes,
+                'onRelease' => (bool) $site->a11y_on_release,
                 'maxPages' => Scans::MAX_PAGES,
                 'maxUrls' => UrlImport::MAX_URLS,
                 'origin' => $site->origin,
@@ -236,12 +238,14 @@ class AccessibilityController extends Controller
             'weekly' => ['boolean'],
             'shared' => ['boolean'],
             'interact' => ['boolean'],
+            'flashes' => ['boolean'],
+            'on_release' => ['boolean'],
             'github_repo' => ['nullable', 'string', 'max:140', 'regex:#^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$#'],
         ], ['github_repo.regex' => 'Give the repository as owner/name, e.g. acme/shop.']);
         $repo = $data['github_repo'] ?? null;
-        $before = ['target' => Registry::siteTarget($site), 'laws' => Registry::siteLaws($site), 'sample' => (int) $site->a11y_sample, 'weekly' => (bool) $site->a11y_weekly, 'shared' => (bool) $site->a11y_shared, 'interact' => $site->a11y_interact !== false, 'github_repo' => $site->a11y_github_repo];
-        $after = ['target' => $data['target'], 'laws' => array_values(array_unique($data['laws'] ?? [])), 'sample' => (int) $data['sample'], 'weekly' => (bool) ($data['weekly'] ?? false), 'shared' => (bool) ($data['shared'] ?? false), 'interact' => (bool) ($data['interact'] ?? true), 'github_repo' => $repo];
-        $site->forceFill(['a11y_target' => $after['target'], 'a11y_laws' => $after['laws'] ?: null, 'a11y_sample' => $after['sample'], 'a11y_weekly' => $after['weekly'], 'a11y_shared' => $after['shared'], 'a11y_interact' => $after['interact'], 'a11y_github_repo' => $after['github_repo']])->save();
+        $before = ['target' => Registry::siteTarget($site), 'laws' => Registry::siteLaws($site), 'sample' => (int) $site->a11y_sample, 'weekly' => (bool) $site->a11y_weekly, 'shared' => (bool) $site->a11y_shared, 'interact' => $site->a11y_interact !== false, 'flashes' => (bool) $site->a11y_flashes, 'on_release' => (bool) $site->a11y_on_release, 'github_repo' => $site->a11y_github_repo];
+        $after = ['target' => $data['target'], 'laws' => array_values(array_unique($data['laws'] ?? [])), 'sample' => (int) $data['sample'], 'weekly' => (bool) ($data['weekly'] ?? false), 'shared' => (bool) ($data['shared'] ?? false), 'interact' => (bool) ($data['interact'] ?? true), 'flashes' => (bool) ($data['flashes'] ?? false), 'on_release' => (bool) ($data['on_release'] ?? false), 'github_repo' => $repo];
+        $site->forceFill(['a11y_target' => $after['target'], 'a11y_laws' => $after['laws'] ?: null, 'a11y_sample' => $after['sample'], 'a11y_weekly' => $after['weekly'], 'a11y_shared' => $after['shared'], 'a11y_interact' => $after['interact'], 'a11y_flashes' => $after['flashes'], 'a11y_on_release' => $after['on_release'], 'a11y_github_repo' => $after['github_repo']])->save();
         $changes = array_filter($after, fn ($v, $k) => $before[$k] !== $v, ARRAY_FILTER_USE_BOTH);
         $changes && Audit::record('a11y.settings', $site, $changes);
 

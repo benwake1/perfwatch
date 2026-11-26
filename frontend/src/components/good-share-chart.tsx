@@ -106,7 +106,8 @@ export function GoodShareChart({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-1">
+      {/* Wraps on a narrow phone, rather than pushing the CSV button off the screen (WCAG 1.4.10). */}
+      <div className="flex flex-wrap items-center gap-1">
         <Button variant="outline" size="sm" className="h-7 text-xs" onClick={toggleExtra} aria-pressed={extra}>
           {extra ? "Hide FCP & TTFB" : "Also show FCP & TTFB"}
         </Button>

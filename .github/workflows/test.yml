@@ -47,19 +47,37 @@ jobs:
   lab-worker:
     name: Lab worker tests
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: lab-worker
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: lab-worker/package-lock.json
-      # The tests only import the calibration helpers, so skip Chrome's download.
-      - run: npm ci
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: "1"
-      - run: npm test
+      # In the worker's own image, so the accessibility checks run in the same Chromium as real scans
+      # (outside it they skip). The tests are mounted, not baked in.
+      - name: Build the worker image
+        run: docker build -q -t perfwatch-lab-worker:ci lab-worker
+      - name: Run the worker tests
+        run: docker run --rm --shm-size=1g --entrypoint sh -v "$PWD/lab-worker/test:/worker/test:ro" perfwatch-lab-worker:ci -c 'cd /worker && node --test test/*.test.js'
+
+  a11y-self:
+    name: Accessibility of PerfWatch's own pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # A throwaway stack: example settings, a random key and ClickHouse password, the demo shop's data.
+      - name: Prepare .env
+        run: |
+          cp .env.example .env
+          sed -i 's/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=ci-only-password/' .env
+          sed -i "s#^APP_KEY=.*#APP_KEY=base64:$(openssl rand -base64 32)#" .env
+      - name: Start the app
+        run: docker compose up -d --build --wait app
+      - name: Fill the demo shop
+        run: docker compose exec -T app php artisan perf:demo --views=3000 --seed=1
+      - name: Build the scanner
+        run: docker compose build -q lab-worker
+      # Fails on serious or critical problems at WCAG A or AA; AAA and best practice are listed only.
+      - name: Scan the pages
+        run: make a11y-self-all
+      - name: Show app logs on failure
+        if: failure()
+        run: docker compose logs app --tail 100

@@ -1,0 +1,152 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { createGuard } from '../ipguard.js';
+import { countFlashes, decodePng, flashes, luminance } from '../a11y-flashes.js';
+import { isEnglish, pageSummary, textChecks } from '../a11y-text.js';
+import { ruleOutcomes, scanPage, signalsJson, MAX_SIGNALS, toA11yRows } from '../a11y.js';
+import { withPage } from '../tasks.js';
+
+const empty = () => ({ violations: [], incomplete: [], passes: [], inapplicable: [], looked: [] });
+
+function png(width, height, rows, filters) {
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    return Buffer.concat([len, Buffer.from(type, 'ascii'), data, Buffer.alloc(4)]); // CRC isn't checked
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2; // RGB
+  const raw = Buffer.concat(rows.map((r, i) => Buffer.from([filters[i], ...r])));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+test('decodePng() reads Chrome-style PNGs, filters and all', () => {
+  // Row 2 uses the "up" filter: each byte is added to the one above.
+  const img = decodePng(png(2, 2, [[255, 0, 0, 0, 255, 0], [0, 0, 255, 0, 0, 0]], [0, 2]));
+  assert.deepEqual([img.width, img.height, img.channels], [2, 2, 3]);
+  assert.deepEqual([...img.data], [255, 0, 0, 0, 255, 0, 255, 0, 255, 0, 255, 0]);
+  const lum = luminance(img);
+  assert.ok(Math.abs(lum[0] - 0.2126) < 1e-3 && Math.abs(lum[1] - 0.7152) < 1e-3);
+});
+
+test('countFlashes(): a big area flipping five times a second is five flashes; slow changes aren’t', () => {
+  const frame = (t, v) => ({ t, width: 100, height: 60, lum: new Float32Array(6000).fill(v) });
+  const fast = Array.from({ length: 21 }, (_, i) => frame(i * 100, i % 2));
+  assert.equal(countFlashes(fast, 4)[0].flashes, 5);
+  const slow = Array.from({ length: 6 }, (_, i) => frame(i * 900, i % 2));
+  assert.equal(countFlashes(slow, 4)[0].flashes, 1, 'two changes within a second: one flash');
+  const still = Array.from({ length: 6 }, (_, i) => frame(i * 100, 0.5));
+  assert.deepEqual(countFlashes(still, 4), []);
+  // Light grey to white is under the threshold: the darker state is above 0.8.
+  const pale = Array.from({ length: 21 }, (_, i) => frame(i * 100, i % 2 ? 1 : 0.85));
+  assert.deepEqual(countFlashes(pale, 4), []);
+  // A small area (a tenth of the rectangle) doesn't count.
+  const small = Array.from({ length: 21 }, (_, i) => {
+    const f = frame(i * 100, 0);
+    if (i % 2) for (let y = 0; y < 10; y++) for (let x = 0; x < 20; x++) f.lum[y * 100 + x] = 1;
+    return f;
+  });
+  assert.deepEqual(countFlashes(small, 4), []);
+});
+
+test('English by the page’s lang only', () => {
+  assert.ok(isEnglish('en') && isEnglish('en-GB') && isEnglish('EN-us'));
+  assert.ok(!isEnglish('') && !isEnglish('fr') && !isEnglish('eng') && !isEnglish(null));
+});
+
+test('signals go in the row as JSON, cut down when they’re huge', () => {
+  const r = empty();
+  r.signals = { steps: { keyboard: 10 }, page: { nav: [['/', 'Home']], names: [], help: [] } };
+  const { scan } = toA11yRows({ site_id: 1, task_id: 't', url: 'https://x.example/', device: 'desktop' }, r);
+  assert.deepEqual(JSON.parse(scan.signals).page.nav, [['/', 'Home']]);
+  const big = { page: { nav: [], help: [], names: Array.from({ length: 2000 }, (_, i) => ({ k: `/p${i}`, n: 'x'.repeat(60), s: 'a', h: '<a>' })) } };
+  const json = signalsJson(big);
+  assert.ok(json.length <= MAX_SIGNALS && JSON.parse(json).page.names.length === 40);
+  assert.equal(toA11yRows({ site_id: 1, task_id: 't', url: 'https://x.example/', device: 'desktop' }, null, { error: 'x' }).scan.signals, '');
+});
+
+const chrome = process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH);
+const skip = !chrome && 'no Chrome here (run in the lab-worker image)';
+
+function serve() {
+  const pages = {
+    '/flash': () => readFileSync(new URL('./fixtures/a11y-flash.html', import.meta.url)),
+    '/flash-ok': () => readFileSync(new URL('./fixtures/a11y-flash-ok.html', import.meta.url)),
+    '/shop-fr': () => String(readFileSync(new URL('./fixtures/a11y-shop.html', import.meta.url))).replace('<html lang="en">', '<html lang="fr">'),
+    '/still': () => '<!doctype html><html lang="en"><title>Still</title><main><h1>Nothing moves here</h1><p>Just text.</p></main>',
+  };
+  const server = createServer((req, res) => {
+    const page = pages[req.url];
+    if (!page) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(page());
+  });
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ server, base: `http://127.0.0.1:${server.address().port}` })));
+}
+
+test('flashes: the fast box fails, the slow one doesn’t, and the time it takes', { skip, timeout: 60000 }, async () => {
+  const { server, base } = await serve();
+  try {
+    for (const [path, expect] of [['/flash', 'fail'], ['/flash-ok', 'looked']]) {
+      await withPage(async (page) => {
+        await page.setViewport({ width: 1366, height: 768 });
+        await page.goto(`${base}${path}`, { waitUntil: 'load' });
+        const r = empty();
+        const t0 = Date.now();
+        await flashes(page, r, { url: `${base}${path}` });
+        console.log(`flashes ${path}: ${Date.now() - t0} ms, ${r.signals.flashFrames} frames`);
+        const out = ruleOutcomes(r).find((x) => x.id === 'pw-flashes');
+        assert.equal(out.outcome, expect, `${path}: ${JSON.stringify(r.violations.concat(r.incomplete).map((x) => x.nodes.map((n) => n.failureSummary)))}`);
+        if (expect === 'fail') assert.ok(r.violations[0].nodes.some((n) => /#box/.test(n.target[0])), 'points at the box');
+        assert.ok(r.signals.flashFrames >= 10, `enough frames: ${r.signals.flashFrames}`);
+      }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test('flashes only run when the site asks and something moved or there’s media', { skip, timeout: 120000 }, async () => {
+  const { server, base } = await serve();
+  const guard = () => createGuard({ allow: ['127.0.0.1'] });
+  try {
+    const still = await scanPage(`${base}/still`, 'desktop', { guard: guard(), flashes: true });
+    assert.match(still.results.signals.flashes, /not recorded/);
+    assert.equal(ruleOutcomes(still.results).find((x) => x.id === 'pw-flashes'), undefined);
+    const moving = await scanPage(`${base}/flash`, 'desktop', { guard: guard(), flashes: true });
+    console.log('flash page steps', JSON.stringify(moving.results.signals.steps));
+    assert.equal(ruleOutcomes(moving.results).find((x) => x.id === 'pw-flashes')?.outcome, 'fail');
+  } finally {
+    server.close();
+  }
+});
+
+test('on a page that isn’t in English, the English-only checks record nothing', { skip, timeout: 60000 }, async () => {
+  const { server, base } = await serve();
+  try {
+    await withPage(async (page) => {
+      await page.setViewport({ width: 1366, height: 768 }); // narrower and landscape, the shop turns itself sideways
+      await page.goto(`${base}/shop-fr`, { waitUntil: 'load' });
+      const r = empty();
+      await pageSummary(page, r);
+      await textChecks(page, r);
+      const out = Object.fromEntries(ruleOutcomes(r).map((x) => [x.id, x.outcome]));
+      assert.equal(out['pw-sensory'], undefined);
+      assert.equal(out['pw-reading'], undefined);
+      assert.equal(r.signals.notChecked['pw-sensory'], 'page isn’t in English');
+      // The rest run in any language.
+      assert.equal(out['pw-abbreviations'], 'review');
+      assert.equal(out['pw-headings'], 'review');
+      assert.equal(out['pw-images-of-text'], 'review');
+      assert.equal(out['pw-visual-presentation'], 'fail');
+    }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
+  } finally {
+    server.close();
+  }
+});

@@ -33,6 +33,22 @@ export const CUSTOM_RULES = {
   'pw-focus-obscured-enhanced': { kind: 'judge', tags: ['wcag22aaa', 'wcag2412'], impact: 'minor', help: 'Focused elements should not be even partly hidden behind sticky headers, footers or banners (PerfWatch check)', url: 'focus-not-obscured-enhanced' },
   'pw-reduced-motion': { kind: 'judge', tags: ['wcag21aaa', 'wcag233'], impact: 'moderate', help: 'Motion started by scrolling must stop when people ask for reduced motion (PerfWatch check: the page scrolled with and without the setting)', url: 'animation-from-interactions' },
   'pw-auth': { kind: 'judge', tags: ['wcag22aa', 'wcag338', 'wcag22aaa', 'wcag339'], impact: 'serious', help: 'Signing in must not depend on remembering or retyping: allow pasting and password managers, and offer a way past puzzles (PerfWatch check)', url: 'accessible-authentication-minimum' },
+  'pw-form-errors': { kind: 'judge', tags: ['wcag2a', 'wcag331'], impact: 'serious', help: 'Form errors must be tied to their field (PerfWatch check: the form was submitted empty with nothing sent; an error needs aria-invalid on the field, aria-describedby or aria-errormessage, or a live region)', url: 'error-identification' },
+  'pw-error-suggestion': { kind: 'hint', tags: ['wcag2aa', 'wcag333'], impact: 'moderate', help: 'Error messages should say how to put the problem right (PerfWatch check: short or general errors after submitting a form empty)', url: 'error-suggestion' },
+  'pw-gestures': { kind: 'hint', tags: ['wcag21a', 'wcag251', 'wcag22aa', 'wcag257'], impact: 'moderate', help: 'Carousels, sliders and drag and drop need a way to use them with single clicks or taps, such as buttons (PerfWatch check)', url: 'pointer-gestures' },
+  'pw-pointer-down': { kind: 'hint', tags: ['wcag21a', 'wcag252'], impact: 'moderate', help: 'Controls should act when the pointer is released, not when it\u2019s pressed, so people can slide off to cancel (PerfWatch check: press listeners with no click listener)', url: 'pointer-cancellation' },
+  'pw-motion': { kind: 'hint', tags: ['wcag21a', 'wcag254'], impact: 'moderate', help: 'Anything done by shaking or tilting the device needs a button too, and a way to turn the motion off (PerfWatch check: motion listeners on the page)', url: 'motion-actuation' },
+  'pw-key-shortcuts': { kind: 'hint', tags: ['wcag21a', 'wcag214'], impact: 'moderate', help: 'Single-key shortcuts must be possible to turn off or change, or only work when their control has focus (PerfWatch check: letters, numbers and punctuation pressed on the page)', url: 'character-key-shortcuts' },
+  'pw-focus-order': { kind: 'hint', tags: ['wcag2a', 'wcag243'], impact: 'moderate', help: 'Keyboard focus should move in an order that makes sense (PerfWatch check: jumps back up the page, positive tabindex, focus on hidden elements)', url: 'focus-order' },
+  'pw-non-text-contrast': { kind: 'judge', tags: ['wcag21aa', 'wcag1411'], impact: 'serious', help: 'Form field edges, icons and focus indicators need a contrast of at least 3:1 with what\u2019s next to them (PerfWatch check)', url: 'non-text-contrast' },
+  'pw-sensory': { kind: 'hint', tags: ['wcag2a', 'wcag133'], impact: 'moderate', help: 'Instructions must not rely only on shape, colour, size, position or sound (PerfWatch check: phrases like \u201cthe green button\u201d or \u201con the right\u201d; English pages only)', url: 'sensory-characteristics' },
+  'pw-headings': { kind: 'hint', tags: ['wcag2aa', 'wcag246'], impact: 'moderate', help: 'Headings and labels should say what their section or field is about (PerfWatch check: empty, generic or repeated headings, and fields in one form with the same label)', url: 'headings-and-labels' },
+  'pw-section-headings': { kind: 'hint', tags: ['wcag2aaa', 'wcag2410'], impact: 'minor', help: 'Long stretches of text should be broken up with headings (PerfWatch check: more than 400 words with no heading)', url: 'section-headings' },
+  'pw-abbreviations': { kind: 'hint', tags: ['wcag2aaa', 'wcag314'], impact: 'minor', help: 'Abbreviations should be spelled out the first time or marked with <abbr title> (PerfWatch check: capitalised short words with no expansion)', url: 'abbreviations' },
+  'pw-reading': { kind: 'hint', tags: ['wcag2aaa', 'wcag315'], impact: 'minor', help: 'Text that needs more than lower secondary reading ability should have a simpler version or a summary (PerfWatch check: Flesch\u2013Kincaid grade of the main text; English pages only)', url: 'reading-level' },
+  'pw-images-of-text': { kind: 'hint', tags: ['wcag2aa', 'wcag145', 'wcag2aaa', 'wcag149'], impact: 'moderate', help: 'Use real text rather than pictures of text (PerfWatch check: large images and banners whose text alternative reads like copy)', url: 'images-of-text' },
+  'pw-visual-presentation': { kind: 'judge', tags: ['wcag2aaa', 'wcag148'], impact: 'minor', help: 'Paragraphs should not be justified, should have line spacing of at least 1.5, and lines of no more than 80 characters (PerfWatch check)', url: 'visual-presentation' },
+  'pw-flashes': { kind: 'judge', tags: ['wcag2a', 'wcag231', 'wcag2aaa', 'wcag232'], impact: 'critical', help: 'Nothing should flash more than three times a second (PerfWatch check: five seconds of the page recorded and compared frame by frame)', url: 'three-flashes-or-below-threshold' },
   'pw-media': { kind: 'presence', tags: ['wcag2a', 'wcag121', 'wcag122', 'wcag123', 'wcag2aa', 'wcag124', 'wcag125', 'wcag2aaa', 'wcag126', 'wcag127', 'wcag128', 'wcag129', 'wcag142', 'wcag147'], impact: 'moderate', help: 'Video and audio need captions, transcripts or audio description, and sound that plays by itself needs a way to stop it (PerfWatch check: lists each player for a person to check)', url: 'captions-prerecorded' },
 };
 
@@ -101,8 +117,12 @@ export function installHelpers() {
   const cssPath = (el) => {
     if (!(el instanceof Element)) return '';
     if (el.id && !/\d/.test(el.id) && document.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) return `#${CSS.escape(el.id)}`;
+    // Five steps up is usually enough and keeps paths (and so fingerprints) stable; when two
+    // identical widgets would share the path, keep going up until it names only this element.
+    const root = el.getRootNode();
     const parts = [];
-    for (let e = el; e && e.nodeType === 1 && e !== document.documentElement && parts.length < 5; e = e.parentElement) {
+    let unique = false;
+    for (let e = el; e && e.nodeType === 1 && e !== document.documentElement && parts.length < 16; e = e.parentElement) {
       let p = e.tagName.toLowerCase();
       if (e.id && !/\d/.test(e.id)) { parts.unshift(`#${CSS.escape(e.id)}`); break; }
       const cls = [...e.classList].filter((c) => !/\d{3,}|__|^css-|^sc-/.test(c)).slice(0, 2);
@@ -110,6 +130,10 @@ export function installHelpers() {
       const sib = e.parentElement ? [...e.parentElement.children].filter((s) => s.tagName === e.tagName) : [];
       if (sib.length > 1) p += `:nth-of-type(${sib.indexOf(e) + 1})`;
       parts.unshift(p);
+      if (parts.length >= 5) {
+        try { unique = root.querySelectorAll(parts.join(' > ')).length === 1; } catch { unique = true; }
+        if (unique) break;
+      }
     }
     return parts.join(' > ');
   };
@@ -134,7 +158,69 @@ export function installHelpers() {
     while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
     return a;
   };
-  window.__pw = { cssPath, structure, describe, lookAll, deepActive, before: new WeakMap() };
+  // Colours: any CSS colour to [r, g, b, a] through a 1-pixel canvas, and the WCAG contrast ratio (axe uses the same formula).
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 1;
+  const cx = canvas.getContext('2d', { willReadFrequently: true });
+  const seenColours = new Map();
+  const rgba = (c) => {
+    if (!c || c === 'transparent' || c === 'none') return [0, 0, 0, 0];
+    if (seenColours.has(c)) return seenColours.get(c);
+    cx.clearRect(0, 0, 1, 1);
+    cx.fillStyle = '#000';
+    cx.fillStyle = c;
+    cx.fillRect(0, 0, 1, 1);
+    const d = cx.getImageData(0, 0, 1, 1).data;
+    const v = [d[0], d[1], d[2], d[3] / 255];
+    seenColours.set(c, v);
+    return v;
+  };
+  const blend = (top, under) => {
+    const a = top[3];
+    return [top[0] * a + under[0] * (1 - a), top[1] * a + under[1] * (1 - a), top[2] * a + under[2] * (1 - a), 1];
+  };
+  // The colour behind an element: its own and its ancestors' backgrounds. null over a background image (can't tell).
+  const bgOf = (el) => {
+    const layers = [];
+    for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.backgroundImage !== 'none') return null;
+      const c = rgba(s.backgroundColor);
+      if (c[3] > 0) {
+        layers.push(c);
+        if (c[3] >= 1) break;
+      }
+    }
+    let out = [255, 255, 255, 1];
+    for (let i = layers.length - 1; i >= 0; i--) out = blend(layers[i], out);
+    return out;
+  };
+  const lum = ([r, g, b]) => {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const contrast = (fg, bg) => {
+    if (!fg || !bg) return null;
+    const a = fg[3] < 1 ? blend(fg, bg) : fg;
+    const [x, y] = [lum(a), lum(bg)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+  // The colours of a box-shadow's visible layers (Tailwind lists transparent and zero-size layers first).
+  const shadowColours = (shadow) => {
+    if (!shadow || shadow === 'none') return [];
+    const layers = shadow.split(/,(?![^(]*\))/);
+    const out = [];
+    for (const l of layers) {
+      const c = /(rgba?\([^)]+\)|#[0-9a-f]{3,8}|color\([^)]+\)|oklch\([^)]+\)|oklab\([^)]+\))/i.exec(l);
+      if (!c) continue;
+      const sizes = l.replace(c[1], '').match(/-?[\d.]+px/g) ?? [];
+      if (!sizes.some((v) => parseFloat(v) !== 0)) continue; // all zero: nothing shows
+      const v = rgba(c[1]);
+      if (v[3] > 0) out.push(v);
+    }
+    return out;
+  };
+  window.__pw = { cssPath, structure, describe, lookAll, deepActive, before: new WeakMap(), rgba, blend, bgOf, contrast, shadowColours, beforeStyle: new WeakMap() };
 }
 
 /** The styles of every focusable element before anything is focused. */
@@ -144,6 +230,8 @@ function snapshotFocusables() {
   let n = 0;
   for (const el of document.querySelectorAll(sel)) {
     window.__pw.before.set(el, window.__pw.lookAll(el));
+    const st = getComputedStyle(el);
+    window.__pw.beforeStyle.set(el, { bg: window.__pw.bgOf(el), border: st.borderTopColor, borderWidth: st.borderTopWidth });
     n++;
   }
   window.scrollTo(0, 0);
@@ -155,6 +243,8 @@ function focusState() {
   const pw = window.__pw;
   const el = pw.deepActive();
   if (!el || el === document.body || el === document.documentElement) return { end: true };
+  // Focus styles often fade in (transition-all): jump to where they end, or the ring is measured half drawn.
+  for (const e of [el, el.parentElement, el.firstElementChild]) for (const t of e?.getAnimations?.() ?? []) if (t instanceof CSSTransition) t.finish();
   const r = el.getBoundingClientRect();
   const visible = r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
   const before = pw.before.get(el);
@@ -163,22 +253,31 @@ function focusState() {
   // Partly covered (2.4.12): any sample point does.
   let covered = false;
   let partly = false;
+  let by = null;
   if (visible) {
     const pts = [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85], [0.5, 0.1], [0.5, 0.9], [0.1, 0.5], [0.9, 0.5]].map(([x, y]) => [r.left + r.width * x, r.top + r.height * y]);
+    // Inside a web component, the page sees only its host: ask the element's own shadow root, and follow hosts going up.
+    const root = el.getRootNode();
+    const inside = (outer, inner) => { for (let n = inner; n; n = n.parentNode ?? n.host) if (n === outer) return true; return false; };
     const hits = pts.map(([x, y]) => {
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
-      const hit = document.elementFromPoint(x, y);
-      if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return false;
-      for (let p = hit; p; p = p.parentElement) {
+      const hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
+      if (!hit || inside(el, hit) || inside(hit, el)) return false;
+      for (let p = hit; p; p = p.parentElement ?? p.getRootNode().host) {
+        // A sticky or fixed box the element is inside (a sticky header's own links) doesn't hide it.
+        if (inside(p, el)) return false;
         const pos = getComputedStyle(p).position;
-        if (pos === 'fixed' || pos === 'sticky') return true;
+        if (pos === 'fixed' || pos === 'sticky') return p;
       }
       return false;
     });
     covered = hits.slice(0, 5).every(Boolean);
     partly = hits.some(Boolean);
+    // What covers it, so 25 links behind one cookie pop-up read as one cause.
+    const p = hits.find(Boolean);
+    if (p) by = `${p.tagName.toLowerCase()}${p.id ? `#${p.id}` : [...p.classList].slice(0, 2).map((c) => `.${c}`).join('')}`;
   }
-  return { end: false, opened: window.__pwOpened?.length ?? 0, key: pw.cssPath(el) + '|' + el.outerHTML.length, iframe: el.tagName === 'IFRAME', node: pw.describe(el), changed, visible, covered, partly };
+  return { end: false, opened: window.__pwOpened?.length ?? 0, key: pw.cssPath(el) + '|' + el.outerHTML.length, iframe: el.tagName === 'IFRAME', node: pw.describe(el), changed, visible, covered, partly, by };
 }
 
 /** Records focus moving in the page, so a Tab press that ends up somewhere else (or nowhere) shows. */
@@ -186,7 +285,8 @@ function focusLog(on) {
   const pw = window.__pw;
   if (!on) { pw.focusOff?.(); return null; }
   pw.focusEvents = [];
-  const rec = (type) => (e) => pw.focusEvents.push({ type, path: e.target instanceof Element ? pw.cssPath(e.target) : '', to: e.relatedTarget instanceof Element ? pw.cssPath(e.relatedTarget) : '' });
+  // The elements themselves are kept: two identical widgets can share a CSS path, which would make one look like the other.
+  const rec = (type) => (e) => pw.focusEvents.push({ type, el: e.target instanceof Element ? e.target : null, path: e.target instanceof Element ? pw.cssPath(e.target) : '', to: e.relatedTarget instanceof Element ? pw.cssPath(e.relatedTarget) : '' });
   const fin = rec('in');
   const fout = rec('out');
   document.addEventListener('focusin', fin, true);
@@ -195,7 +295,7 @@ function focusLog(on) {
   return null;
 }
 
-/** The focus events since the last call, and whether `a` contains `b` (both CSS paths). */
+/** The focus events since the last call: whether focus moved by itself, or an element blurred itself. The elements are kept for describeFocus. */
 function takeFocusEvents() {
   const pw = window.__pw;
   const ev = pw.focusEvents ?? [];
@@ -204,19 +304,71 @@ function takeFocusEvents() {
   // Focus moved by itself: a second element got focus after the one Tab moved to, and isn't inside it (a widget passing focus to its active child is fine).
   let moved = null;
   if (ins.length >= 2) {
-    const first = document.querySelector(ins[0].path);
-    const last = document.querySelector(ins.at(-1).path);
+    const first = ins[0].el;
+    const last = ins.at(-1).el;
     if (first && last && first !== last && !first.contains(last)) moved = { from: ins[0].path, to: ins.at(-1).path };
+    pw.focusMoved = moved ? first : null;
   }
   // Blurred itself: focus went in, then out to nothing, with no Tab in between.
   const lastIn = ins.at(-1);
-  const blurred = lastIn && ev.at(-1)?.type === 'out' && ev.at(-1).path === lastIn.path && !ev.at(-1).to ? lastIn.path : null;
+  const blurred = lastIn && ev.at(-1)?.type === 'out' && ev.at(-1).el === lastIn.el && !ev.at(-1).to ? lastIn.path : null;
+  pw.focusBlurred = blurred ? lastIn.el : null;
   return { moved, blurred };
 }
 
-function describePath(path, why) {
-  const el = path ? document.querySelector(path) : null;
-  return el ? window.__pw.describe(el, why) : null;
+/** The element takeFocusEvents found ('moved' or 'blurred'), described with why. */
+function describeFocus(kind, why) {
+  const el = kind === 'moved' ? window.__pw.focusMoved : window.__pw.focusBlurred;
+  return el?.isConnected ? window.__pw.describe(el, why) : null;
+}
+
+/**
+ * More about the focused element, for focus order (2.4.3) and the focus
+ * indicator's contrast (1.4.11): where it is on the page, whether it's
+ * fixed, whether it's hidden, and how its focus indicator compares.
+ */
+function focusExtra() {
+  const pw = window.__pw;
+  const el = pw.deepActive();
+  if (!el || el === document.body || el === document.documentElement) return null;
+  const r = el.getBoundingClientRect();
+  let fixed = false;
+  for (let p = el; p && p.nodeType === 1; p = p.parentElement) {
+    const pos = getComputedStyle(p).position;
+    if (pos === 'fixed' || pos === 'sticky') { fixed = true; break; }
+  }
+  // Hidden: skip links (to #something) are allowed to be off screen; so are styled checkboxes and radios whose label shows.
+  let hidden = null;
+  const skip = el.matches('a[href^="#"]');
+  const labelled = el.matches('input[type=checkbox], input[type=radio], input[type=file]') && el.labels?.[0]?.getBoundingClientRect().width > 0;
+  if (el.closest('[aria-hidden="true"]')) hidden = 'it is inside aria-hidden, so screen readers are told it isn\u2019t there';
+  else if (!skip && !labelled) {
+    if (r.width <= 1 || r.height <= 1) hidden = 'it has no size, so there\u2019s nothing to see';
+    else if (!el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true })) hidden = 'it is transparent or hidden, so there\u2019s nothing to see';
+    else if (r.right + scrollX <= 0 || r.bottom + scrollY <= 0) hidden = 'it is off the edge of the page';
+  }
+  // The focus indicator: an outline (the browser's own counts as fine), a shadow, or a change of background or border.
+  const s = getComputedStyle(el);
+  const around = pw.bgOf(el.parentElement ?? el);
+  const was = pw.beforeStyle.get(el);
+  let indicator = null;
+  const shadows = pw.shadowColours(s.boxShadow);
+  if (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 1) {
+    indicator = s.outlineStyle === 'auto' ? null : { how: 'outline', ratio: pw.contrast(pw.rgba(s.outlineColor), around) };
+  } else if (shadows.length) {
+    indicator = { how: 'shadow', ratio: Math.max(...shadows.map((c) => pw.contrast(c, around) ?? 0)) };
+  } else if (was) {
+    const bg = pw.bgOf(el);
+    if (was.bg && bg && was.bg.join() !== bg.join()) indicator = { how: 'background', ratio: pw.contrast(bg, was.bg) };
+    else if (was.border !== s.borderTopColor && parseFloat(s.borderTopWidth) >= 1) indicator = { how: 'border', ratio: pw.contrast(pw.rgba(s.borderTopColor), pw.rgba(was.border)) };
+  }
+  return { y: r.top + scrollY, h: r.height, vh: innerHeight, fixed, hidden, indicator: indicator && indicator.ratio !== null ? { how: indicator.how, ratio: Math.round(indicator.ratio * 100) / 100 } : null };
+}
+
+/** Elements with a positive tabindex: they come first in the Tab order, whatever their place on the page. */
+function positiveTabindex() {
+  return [...document.querySelectorAll('[tabindex]')].filter((el) => parseInt(el.getAttribute('tabindex'), 10) > 0).slice(0, 10)
+    .map((el) => window.__pw.describe(el, `tabindex="${el.getAttribute('tabindex')}" puts this first in the Tab order, ahead of everything before it on the page. Use tabindex="0" and move it in the page instead.`));
 }
 
 /** Text that is cut off now but wasn't when `mark` was true: an overflow:hidden box too small for its text. */
@@ -238,6 +390,9 @@ function clippedText(mark) {
     const r = b.getBoundingClientRect();
     if (r.width === 0 || r.height === 0 || r.height > innerHeight * 3) continue;
     const s = getComputedStyle(b);
+    // Text hidden on purpose: a logo drawn as a picture with its text pushed out of sight, or text for screen readers only.
+    if (r.width <= 2 || r.height <= 2 || Math.abs(parseFloat(s.textIndent)) >= r.width || parseFloat(s.fontSize) === 0
+      || window.__pw.rgba(s.color)[3] === 0) continue;
     const cut = ((s.overflowY === 'hidden' || s.overflowY === 'clip') && b.scrollHeight > b.clientHeight + 2)
       || ((s.overflowX === 'hidden' || s.overflowX === 'clip') && b.scrollWidth > b.clientWidth + 2 && s.whiteSpace !== 'normal');
     if (mark) { if (cut) b.dataset.pwClipped = '1'; continue; }
@@ -276,6 +431,8 @@ function reflowState() {
       const ps = getComputedStyle(p);
       if (ps.overflowX === 'auto' || ps.overflowX === 'scroll') { inScroller = true; break; }
       if (p.getBoundingClientRect().right > vw + 2) { parentOut = true; break; }
+      // Cut off by something that fits (overflow hidden or clip, or the edge of an SVG): it can't make the page scroll.
+      if (ps.overflowX === 'hidden' || ps.overflowX === 'clip' || p instanceof SVGSVGElement && !(p.parentElement instanceof SVGElement)) { inScroller = true; break; }
     }
     if (parentOut || inScroller) continue;
     // Tables, maps, diagrams, code and media may need two-dimensional scrolling: a person decides.
@@ -296,6 +453,45 @@ function menuToggles() {
     if (found.length >= 2) break;
   }
   return found;
+}
+
+/**
+ * Buttons that open a basket, search or other pop-up panel (the steps of a
+ * shopping journey that don't send anything), as { path, kind }: at most one
+ * of each kind, not menu toggles (those are opened already), never links that
+ * go to another page, and never anything that adds, buys or removes.
+ */
+function panelToggles(skip) {
+  const pw = window.__pw;
+  const out = [];
+  const kinds = new Set();
+  const name = (el) => (el.getAttribute('aria-label') || el.textContent || el.getAttribute('title') || '').replace(/\s+/g, ' ').trim();
+  const sel = 'header button, header [role=button], header a[href^="#"], header a[href^="javascript:" i], [role=banner] button, [role=banner] a[href^="#"], button[aria-haspopup=dialog], button[aria-haspopup=true]';
+  for (const el of document.querySelectorAll(sel)) {
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0 || el.disabled || el.closest('form') || el.getAttribute('aria-expanded') === 'true') continue;
+    const path = pw.cssPath(el);
+    if (skip.includes(path)) continue;
+    const n = name(el);
+    if (/\b(add|buy|checkout|check out|pay|remove|delete|empty|clear|update|proceed|subscribe|sign ?out|log ?out)\b/i.test(n)) continue;
+    const id = `${el.id} ${el.className} ${el.getAttribute('aria-controls') ?? ''}`;
+    const kind = /\b(basket|cart|bag|trolley)\b/i.test(n) || /mini-?cart|basket|cart\b/i.test(id) ? 'basket open'
+      : /\bsearch\b/i.test(n) || /search/i.test(id) ? 'search open'
+        : el.matches('[aria-haspopup=dialog], [aria-haspopup=true]') ? 'pop-up open' : null;
+    if (!kind || kinds.has(kind)) continue;
+    kinds.add(kind);
+    out.push({ path, kind });
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+/** What's shown on the page now (visible dialogs and elements a toggle controls), to tell whether a click opened anything. */
+function shownPanels() {
+  const seen = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden'; };
+  const ids = [...document.querySelectorAll('[aria-controls]')].flatMap((b) => b.getAttribute('aria-controls').split(/\s+/)).filter(Boolean);
+  const els = [...document.querySelectorAll('dialog[open], [role=dialog], [aria-modal=true]'), ...ids.map((i) => document.getElementById(i)).filter(Boolean)];
+  return [...new Set(els)].filter(seen).length + document.querySelectorAll('[aria-expanded=true]').length;
 }
 
 /** Click a toggle by path; whether it opened. */
@@ -344,9 +540,21 @@ function framed(target, on) {
 }
 /* c8 ignore stop */
 
+/** Jump every running CSS transition to its end, so what's measured is what people see once it has finished moving. Loops are left alone. */
+export function finishTransitions() {
+  for (const t of document.getAnimations?.() ?? []) if (t instanceof CSSTransition) t.finish();
+  return null;
+}
+
 // ---- From Node, driving the page ----
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Wait, then finish any transitions still running: menus that slide, rings that fade, banners that ease away. */
+export async function settle(page, ms) {
+  await pause(ms);
+  await page.evaluate(finishTransitions).catch(() => {});
+}
 
 /**
  * Tab through the page: focus visible (2.4.7), not hidden (2.4.11) or partly
@@ -354,14 +562,17 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
  * (3.2.1). Runs inside guarded(), so a focus that would load a page is
  * stopped and noted instead.
  */
-export async function keyboardWalk(page, results) {
+export async function keyboardWalk(page, results, ctx = {}) {
   await page.evaluate(installHelpers);
   const count = await page.evaluate(snapshotFocusables);
-  const ids = ['pw-focus-visible', 'pw-focus-obscured', 'pw-focus-obscured-enhanced', 'pw-keyboard-trap', 'pw-on-focus'];
+  const ids = ['pw-focus-visible', 'pw-focus-obscured', 'pw-focus-obscured-enhanced', 'pw-keyboard-trap', 'pw-on-focus', 'pw-focus-order'];
+  ctx.weakFocus = [];
   if (!count) {
     for (const id of ids) place(results, id, { tested: false });
     return;
   }
+  const order = [];
+  let prev = null;
   const invisible = [];
   const covered = [];
   const partly = [];
@@ -387,12 +598,12 @@ export async function keyboardWalk(page, results) {
       windows = s.opened ?? windows;
       if (!s.end && (nav || win)) onFocus.push({ ...s.node, why: nav ? `Focusing this element tried to load ${nav.url.slice(0, 120)} (stopped by the scan).` : 'Focusing this element opened a new window or tab.' });
       if (f.moved && !s.end) {
-        const n = await page.evaluate(describePath, f.moved.from, 'When this element got focus, focus moved somewhere else by itself.');
+        const n = await page.evaluate(describeFocus, 'moved', 'When this element got focus, focus moved somewhere else by itself.');
         if (n) onFocus.push(n);
       }
       if (s.end) {
         if (f.blurred) {
-          const n = await page.evaluate(describePath, f.blurred, 'This element took focus away from itself as soon as it got it, so keyboard users can\u2019t reach it.');
+          const n = await page.evaluate(describeFocus, 'blurred', 'This element took focus away from itself as soon as it got it, so keyboard users can\u2019t reach it.');
           if (n) onFocus.push(n);
         }
         break;
@@ -405,10 +616,20 @@ export async function keyboardWalk(page, results) {
       last = s.key;
       if (seen.has(s.key)) break; // back to the start: walked the whole page
       seen.add(s.key);
+      const x = await page.evaluate(focusExtra);
+      if (x?.hidden) order.push({ ...s.node, why: `Keyboard focus lands here, but ${x.hidden}.` });
+      if (x && !x.fixed && !x.hidden) {
+        // Back up the page by more than a screen: the order may not follow the reading order.
+        if (prev && prev.y - x.y > x.vh) order.push({ ...prev.node, why: `After this element, Tab jumps back up the page by about ${Math.round((prev.y - x.y) / x.vh)} screens. Check the focus order follows the reading order.` });
+        prev = { y: x.y, node: s.node };
+      }
+      if (x?.indicator && x.indicator.ratio < 3 && s.visible && s.changed) {
+        ctx.weakFocus.push({ ...s.node, why: `The focus indicator (${x.indicator.how}) has a contrast of ${x.indicator.ratio}:1 with what\u2019s around it; 1.4.11 asks for 3:1.` });
+      }
       if (!s.visible) continue; // skip links and the like are off screen until focused; covered elsewhere
       if (!s.changed) invisible.push({ ...s.node, why: 'Nothing about this element (or its parent) looked different with keyboard focus on it.' });
-      if (s.covered) covered.push({ ...s.node, why: 'With focus on it, this element was completely behind a fixed or sticky element.' });
-      else if (s.partly) partly.push({ ...s.node, why: 'With focus on it, part of this element was behind a fixed or sticky element.' });
+      if (s.covered) covered.push({ ...s.node, why: `With focus on it, this element was completely behind a fixed or sticky element${s.by ? ` (${s.by})` : ''}.` });
+      else if (s.partly) partly.push({ ...s.node, why: `With focus on it, part of this element was behind a fixed or sticky element${s.by ? ` (${s.by})` : ''}.` });
     }
     await page.evaluate(focusLog, false);
   });
@@ -419,6 +640,7 @@ export async function keyboardWalk(page, results) {
   place(results, 'pw-focus-obscured-enhanced', { fail: [...covered, ...partly], tested });
   place(results, 'pw-keyboard-trap', { fail: trapped, tested });
   place(results, 'pw-on-focus', { fail: dedupe(onFocus), tested: tested || onFocus.length > 0 });
+  place(results, 'pw-focus-order', { review: dedupe([...await page.evaluate(positiveTabindex), ...order]), tested });
   results.signals = { ...results.signals, focusBlocked: watch.tried.length };
   await page.evaluate(() => document.activeElement?.blur?.());
 }
@@ -552,7 +774,7 @@ export async function textSpacing(page, results) {
   await page.evaluate(installHelpers);
   await page.evaluate(clippedText, true);
   await page.evaluate(spacingOn, true);
-  await pause(300);
+  await settle(page, 300);
   const cut = await page.evaluate(clippedText, false);
   await page.evaluate(spacingOn, false);
   place(results, 'pw-text-spacing', { fail: cut });
@@ -561,33 +783,49 @@ export async function textSpacing(page, results) {
 /** Reflow (1.4.10) at 320 CSS pixels wide. Changes the viewport, so it runs last. */
 export async function reflow(page, results) {
   await page.setViewport({ width: 320, height: 640, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
-  await pause(600);
+  await settle(page, 600);
   await page.evaluate(installHelpers);
   const r = await page.evaluate(reflowState);
   place(results, 'pw-reflow', { fail: r.fail, review: r.review });
 }
 
 /**
- * Page states: each closed menu toggle in the header opened, then the cookie
- * banner answered (rejecting, the private choice), with axe run again in each.
- * Stops if a click navigates away.
+ * Page states: each closed menu toggle in the header opened, then the basket,
+ * search or pop-up panel opened (the parts of a shopping journey that need no
+ * request: adding to the basket would), then the cookie banner answered
+ * (rejecting, the private choice), with axe run again in each. Stops if a click
+ * navigates away.
  */
 export async function pageStates(page, results, runAxe) {
   await page.evaluate(installHelpers);
   const url = page.url();
   const states = [];
-  for (const path of await page.evaluate(menuToggles)) {
+  const menus = await page.evaluate(menuToggles);
+  for (const path of menus) {
     if (!(await page.evaluate(clickToggle, path))) continue;
-    await pause(700);
+    await settle(page, 700);
     if (page.url() !== url) return states;
     const n = mergeState(results, await runAxe(), 'menu open');
     states.push({ state: 'menu open', added: n });
     await page.evaluate(clickToggle, path).catch(() => {});
     await pause(300);
   }
+  for (const { path, kind } of await page.evaluate(panelToggles, menus)) {
+    const shown = await page.evaluate(shownPanels);
+    if (!(await page.evaluate(clickToggle, path))) continue;
+    await settle(page, 700);
+    if (page.url() !== url) return states;
+    // Only when something opened: a button that did nothing adds no state.
+    if ((await page.evaluate(shownPanels)) > shown) states.push({ state: kind, added: mergeState(results, await runAxe(), kind) });
+    // Close it: Escape, then the toggle again if it's still open.
+    await page.keyboard.press('Escape').catch(() => {});
+    await pause(300);
+    if ((await page.evaluate(shownPanels)) > shown) await page.evaluate(clickToggle, path).catch(() => {});
+    await pause(300);
+  }
   const banner = await page.evaluate(answerCookieBanner);
   if (banner) {
-    await pause(900);
+    await settle(page, 900);
     if (page.url() !== url) return states;
     states.push({ state: 'cookie banner answered', added: mergeState(results, await runAxe(), 'cookie banner answered') });
   }

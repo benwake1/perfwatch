@@ -23,7 +23,8 @@ for (const given of urls) {
       const started = Date.now();
       const { results } = await scanPage(url, device, { guard, log: (...a) => console.error(...a) });
       const failing = results.violations;
-      console.log(`\n${device} ${given}: ${failing.length} failing rules, ${results.incomplete.length} to check, ${ruleOutcomes(results).filter((r) => r.outcome === 'pass').length} passed`);
+      // Share tokens are masked, so the output can go in CI logs.
+      console.log(`\n${device} ${given.replace(/\/share\/[A-Za-z0-9]{20,}/, '/share/TOKEN')}: ${failing.length} failing rules, ${results.incomplete.length} to check, ${ruleOutcomes(results).filter((r) => r.outcome === 'pass').length} passed`);
       const steps = Object.entries(results.signals?.steps ?? {}).map(([k, ms]) => `${k} ${ms}`).join(', ');
       console.log(`  ${Date.now() - started} ms${steps ? ` (steps, ms: ${steps})` : ''}`);
       for (const r of failing) {
@@ -35,7 +36,7 @@ for (const given of urls) {
         for (const n of r.nodes.slice(0, 3)) console.log(`      ${[].concat(...n.target).join(' >>> ')}`);
       }
     } catch (e) {
-      console.log(`\n${device} ${given}: scan failed: ${e.message}`);
+      console.log(`\n${device} ${given.replace(/\/share\/[A-Za-z0-9]{20,}/, '/share/TOKEN')}: scan failed: ${e.message.replace(/\/share\/[A-Za-z0-9]{20,}/g, '/share/TOKEN')}`);
       blocking++;
     }
   }

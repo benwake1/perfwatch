@@ -111,7 +111,7 @@ function FlowCard({ f, origin, thresholds }: { f: Flow; origin: string; threshol
       }
     >
       {f.devices.length > 1 && (
-        <Tabs value={device} onValueChange={setDevice} className="mb-3">
+        <Tabs switcher value={device} onValueChange={setDevice} className="mb-3">
           <TabsList>
             {f.devices.map((d) => (
               <TabsTrigger key={d} value={d} className="capitalize">

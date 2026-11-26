@@ -113,7 +113,9 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
   const guard = () => createGuard({ allow: ['127.0.0.1'] });
   // The behaviour checks (a11y-behaviour.test.js has their own fixtures) are left out of these exact lists.
   const behaviour = new Set(['pw-status-messages', 'pw-hover-content', 'pw-on-focus', 'pw-on-input', 'pw-orientation', 'css-orientation-lock',
-    'pw-target-size-enhanced', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media']);
+    'pw-target-size-enhanced', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media',
+    'pw-form-errors', 'pw-error-suggestion', 'pw-gestures', 'pw-pointer-down', 'pw-motion', 'pw-key-shortcuts', 'pw-focus-order', 'pw-non-text-contrast',
+    'pw-sensory', 'pw-headings', 'pw-section-headings', 'pw-abbreviations', 'pw-reading', 'pw-images-of-text', 'pw-visual-presentation', 'pw-flashes']);
   const ids = (list) => list.map((v) => v.id).filter((id) => !behaviour.has(id));
   try {
     for (const device of ['desktop', 'mobile']) {
@@ -126,17 +128,21 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
       const extras = await scanPage(`${base}/extras`, device, { guard: guard(), log: (...a) => console.log(...a) });
       const failing = Object.fromEntries(extras.results.violations.map((v) => [v.id, v]));
       assert.deepEqual(Object.keys(failing).filter((id) => !behaviour.has(id)).sort(), device === 'desktop'
-        ? ['image-alt', 'link-name', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'link-name', 'pw-reflow'], device);
+        ? ['image-alt', 'label', 'link-name', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'label', 'link-name', 'pw-reflow'], device);
       assert.ok(['image-alt', 'link-name'].every((id) => failing[id].nodes.every((n) => n.state === 'menu open')), 'the menu link is only there with the menu open');
+      assert.ok(failing.label.nodes.every((n) => n.state === 'basket open'), 'the basket drawer is opened as a page state');
+      assert.ok(!failing['select-name'], 'add to basket is never pressed');
       if (device === 'desktop') {
         assert.equal(failing['pw-focus-visible'].nodes.length, 1);
         assert.match(failing['pw-focus-visible'].nodes[0].target[0], /a\.nofocus$/);
+        assert.equal(failing['pw-text-spacing'].nodes.length, 1, `only the tight box, not the logo: ${failing['pw-text-spacing'].nodes.map((n) => n.target[0]).join(', ')}`);
         assert.ok(extras.results.passes.some((p) => p.id === 'pw-keyboard-trap'));
         assert.match(failing['image-alt'].nodes[0].shot ?? 'none', /none/, 'no pictures of elements only seen in a page state');
         const shot = broken.results.violations.flatMap((v) => v.nodes).find((n) => n.shot);
         assert.match(shot?.shot ?? '', /^data:image\/jpeg;base64,/, 'pictures of failing elements');
       } else {
         assert.match(failing['pw-reflow'].nodes[0].target[0], /div\.wide(:nth-of-type\(1\))?$/);
+        assert.equal(failing['pw-reflow'].nodes.length, 1, `only the wide box, not what's clipped: ${failing['pw-reflow'].nodes.map((n) => n.target[0]).join(', ')}`);
       }
       const rows = toA11yRows({ ...job, url: `${base}/broken` }, broken.results);
       assert.ok(rows.instances.every((i) => i.fingerprint && i.criteria.length), 'every element has a fingerprint and a criterion');

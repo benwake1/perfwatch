@@ -118,7 +118,7 @@ class Scans
         foreach ($pages as $p) {
             foreach (self::DEVICES as $device) {
                 $jobs[] = json_encode(['task_id' => $task->id, 'site_id' => $site->id, 'url' => $p['url'], 'device' => $device,
-                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'interact' => $site->a11y_interact !== false, 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
+                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'interact' => $site->a11y_interact !== false, 'flashes' => (bool) $site->a11y_flashes, 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
             }
         }
         foreach (array_chunk($jobs, 200) as $chunk) {
@@ -185,6 +185,8 @@ class Scans
         $skip = Statuses::keys($task->site_id, Statuses::NOT_GRADED);
         $p = ['site' => $task->site_id, 'task' => $task->id, 'skip' => $skip];
         $key = self::KEY;
+        // The checks made across pages first: once the scan has finished, they save their elements, which the failures below count.
+        $cross = CrossPage::outcomes($task, $ch);
         $outcomes = [];
         foreach ($ch->select("
             SELECT c, groupUniqArray(o) AS outcomes FROM (
@@ -193,6 +195,9 @@ class Scans
                 WHERE site_id = {site:UInt32} AND task_id = {task:String} AND error = ''
             ) ARRAY JOIN cs AS c GROUP BY c", $p) as $r) {
             $outcomes[$r['c']] = $r['outcomes'];
+        }
+        foreach ($cross as $c => $o) {
+            $outcomes[$c] = array_values(array_unique([...($outcomes[$c] ?? []), $o]));
         }
         $failures = [];
         foreach ($ch->select("
@@ -218,11 +223,11 @@ class Scans
         }
         $pages = $ch->select("
             SELECT uniqExactIf(page_type, error = '') AS types, uniqExactIf(url, error = '') AS pages, countIf(error != '') AS errors, count() AS scans,
-                any(axe_version) AS axe
+                any(axe_version) AS axe, uniqExactIf(url, device = 'desktop' AND error = '' AND JSONHas(signals, 'notChecked', 'pw-sensory')) AS not_english
             FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {task:String}", $p)[0] ?? [];
 
         return ['outcomes' => $outcomes, 'failures' => $failures, 'types' => (int) ($pages['types'] ?? 0), 'pages' => (int) ($pages['pages'] ?? 0),
-            'errors' => (int) ($pages['errors'] ?? 0), 'scans' => (int) ($pages['scans'] ?? 0), 'axe' => (string) ($pages['axe'] ?? ''), 'excluded' => $excluded,
+            'errors' => (int) ($pages['errors'] ?? 0), 'scans' => (int) ($pages['scans'] ?? 0), 'axe' => (string) ($pages['axe'] ?? ''), 'excluded' => $excluded, 'notEnglish' => (int) ($pages['not_english'] ?? 0),
             'manual' => ManualChecks::forTask($task, $skip)];
     }
 
@@ -365,6 +370,51 @@ class Scans
         return \App\Models\Deploy::where('site_id', $task->site_id)->where('kind', 'release')
             ->whereBetween('deployed_at', [$prev->created_at, $task->created_at])->latest('deployed_at')->limit($limit)->get()
             ->map(fn ($d) => ['release' => $d->release, 'at' => $d->deployed_at->format('j M, H:i'), 'href' => route('site.release', [$task->site_id, $d], false)])->all();
+    }
+
+    /**
+     * What a release changed for accessibility: the first scan after it against
+     * the last finished one before it. New failures and fixed ones, leaving out
+     * issues people marked as not a problem. Null when there's nothing to say
+     * (no scans, or a share link that keeps accessibility off).
+     */
+    public static function forRelease(Site $site, \App\Models\Deploy $deploy, ClickHouse $ch): ?array
+    {
+        if (! auth()->check() && ! $site->a11y_shared) {
+            return null;
+        }
+        $scans = LabTask::where('site_id', $site->id)->where('kind', 'a11y');
+        $after = (clone $scans)->where('created_at', '>=', $deploy->deployed_at)->oldest()->first();
+        $before = (clone $scans)->whereIn('status', ['done', 'timed_out'])->where('created_at', '<', $deploy->deployed_at)->latest()->first();
+        if (! $after && ! $before) {
+            return null;
+        }
+        $out = ['href' => route('site.a11y', $site, false), 'auto' => (bool) $site->a11y_on_release,
+            'before' => $before?->created_at->format('j M, H:i'), 'after' => $after?->created_at->format('j M, H:i')];
+        // A later release before the "after" scan means the changes can't all be put down to this one.
+        $out['alsoAfter'] = $after ? $site->deploys()->where(fn ($q) => $q->whereNull('kind')->orWhere('kind', '!=', 'note'))->where('id', '!=', $deploy->id)
+            ->where('deployed_at', '>', $deploy->deployed_at)->where('deployed_at', '<=', $after->created_at)->oldest('deployed_at')->value('release') : null;
+        if (! $after || ! $before) {
+            return $out + ['state' => $after ? ($after->status === 'running' ? 'running' : 'first') : 'none'];
+        }
+        if (self::refresh($after, $ch)->status === 'running') {
+            return $out + ['state' => 'running'];
+        }
+        $key = self::KEY;
+        $skip = Statuses::keys($site->id, Statuses::NOT_GRADED);
+        $diff = fn (string $in, string $notIn) => array_values(array_filter($ch->select("
+            SELECT $key AS issue_key, any(help) AS help_text, any(criteria) AS wcag, uniqExact(url) AS pages,
+                ['minor', 'moderate', 'serious', 'critical'][max(multiIf(impact = 'critical', 4, impact = 'serious', 3, impact = 'moderate', 2, 1))] AS worst
+            FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {in:String} AND kind = 'fail'
+                AND $key NOT IN (SELECT $key FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {not:String})
+            GROUP BY issue_key ORDER BY max(multiIf(impact = 'critical', 4, impact = 'serious', 3, impact = 'moderate', 2, 1)) DESC, pages DESC LIMIT 200",
+            ['site' => $site->id, 'in' => $in, 'not' => $notIn]), fn ($r) => ! in_array($r['issue_key'], $skip, true)));
+        $new = $diff($after->id, $before->id);
+        $fixed = $diff($before->id, $after->id);
+        $row = fn ($r) => ['fingerprint' => $r['issue_key'], 'help' => $r['help_text'], 'criteria' => $r['wcag'], 'impact' => $r['worst'], 'pages' => (int) $r['pages']];
+
+        return $out + ['state' => 'done', 'newCount' => count($new), 'fixedCount' => count($fixed),
+            'new' => array_map($row, array_slice($new, 0, 5)), 'fixed' => array_map($row, array_slice($fixed, 0, 3))];
     }
 
     /** The latest scan's grade at the site's target, for the Overview card. Null before the first scan, or on a share link the site keeps it off. */

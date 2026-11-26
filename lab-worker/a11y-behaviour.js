@@ -7,7 +7,7 @@
 // Anything that changes a control runs inside guarded(): every request it
 // starts is blocked, so nothing is sent to the site. Controls in checkout,
 // basket, payment and account forms are never touched, and nothing is typed.
-import { dedupe, guarded, installHelpers, listeners, place } from './a11y-checks.js';
+import { dedupe, guarded, installHelpers, listeners, place, settle } from './a11y-checks.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -79,6 +79,7 @@ function recorder(action) {
   if (pw.rec) return [];
   const LIVE = '[aria-live]:not([aria-live="off"]), [role=status], [role=alert], [role=log], [role=progressbar], [role=marquee], [role=timer], output';
   const away = 'nav, [role=navigation], [role=dialog], [aria-modal="true"], [role=menu], [role=listbox], [role=tooltip], [hidden], [aria-hidden="true"], script, style, template, svg, #__pw_spacing';
+  const MESSAGE = /\b(added to|removed from|\d+ (results?|items?|products?)|results?|in stock|out of stock|saved|updated|has been|error|success|failed|invalid|required|loading|no matches)\b/i;
   const rec = { found: [], keys: new Set() };
   const check = (el, together) => {
     if (!el.isConnected || rec.found.length >= 15 || el.closest(away)) return;
@@ -89,6 +90,13 @@ function recorder(action) {
     if (el.querySelectorAll('a[href], input, select, textarea').length > 1) return; // a menu or content, not a message
     const a = document.activeElement;
     if (a && a !== document.body && (el.contains(a) || a.contains(el))) return; // focus went to it
+    // A control just changed and this is the region it sits in (or says it controls) re-rendering: the result
+    // in place, where people already are, not a message. Text that reads like a message is still noted.
+    const cause = pw.cause;
+    if (cause && performance.now() - cause.at < 2500 && !MESSAGE.test(text)) {
+      const box = cause.box?.isConnected ? cause.box : (cause.boxPath ? document.querySelector(cause.boxPath) : null);
+      if ((box && box.contains(el)) || cause.controls.some((c) => c.isConnected && c.contains(el)) || (cause.el.isConnected && el.contains(cause.el))) return;
+    }
     const region = el.closest(LIVE);
     let why = null;
     if (!region) why = `"${text.slice(0, 80)}" appeared while the scan used the page, without focus moving to it, and it isn’t in a live region, so screen readers won’t announce it.`;
@@ -120,14 +128,19 @@ function recorder(action) {
 function hoverTriggers(listenerPaths) {
   const pw = window.__pw;
   const out = new Set();
+  // Look-alikes (every link in a menu, every card in a grid) almost always behave the same: two of each is enough, and hovering is slow.
+  const kinds = new Map();
   const add = (el) => {
-    if (!(el instanceof Element) || out.size >= 12) return;
+    if (!(el instanceof Element) || out.size >= 12 || out.has(el)) return;
     const r = el.getBoundingClientRect();
     if (r.width < 4 || r.height < 4 || el.closest('[aria-hidden="true"], [inert]')) return;
+    const kind = `${pw.structure(el)}|${[...el.classList].sort().join('.')}`;
+    if ((kinds.get(kind) ?? 0) >= 2) return;
     if (el.matches('[title]') && !el.matches('[aria-describedby], [data-tooltip], [data-tip], [data-toggle=tooltip], [data-bs-toggle=tooltip], [data-tippy-content]')) {
       // A native title tooltip is the browser's, not the site's.
       if (!listenerPaths.includes(pw.cssPath(el))) return;
     }
+    kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
     out.add(el);
   };
   for (const el of document.querySelectorAll('[data-tooltip], [data-tip], [data-toggle=tooltip], [data-bs-toggle=tooltip], [data-tippy-content], [aria-describedby]')) {
@@ -204,10 +217,13 @@ function boxOf(path) {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, top: r.top, right: r.right, bottom: r.bottom, shown: r.width > 0 && r.height > 0 && (el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true) };
 }
 
+/** Scroll the element into view: null if it's gone, else whether the page moved. */
 function intoView(path) {
   const el = document.querySelector(path);
-  el?.scrollIntoView({ block: 'center', inline: 'center' });
-  return !!el;
+  if (!el) return null;
+  const [x, y] = [scrollX, scrollY];
+  el.scrollIntoView({ block: 'center', inline: 'center' });
+  return scrollX !== x || scrollY !== y;
 }
 
 function focusPath(path, on) {
@@ -262,7 +278,7 @@ function inputControls() {
 }
 
 /** Note form submits (and stop them) and keep the main content's text, to see what a change does. */
-function inputWatch(on) {
+export function inputWatch(on) {
   const pw = window.__pw;
   if (!on) {
     if (pw.trap) {
@@ -308,6 +324,10 @@ function contentChange() {
 function changeControl(path, kind, back) {
   const el = document.querySelector(path);
   if (!el) return null;
+  // What changes next is this control's doing: the recorder leaves alone a re-render of the region the control is in.
+  const box = el.closest('form, fieldset, section, article, aside, dialog, [role=region], [role=tabpanel], [role=dialog], [role=group]');
+  const controls = (el.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)).filter(Boolean);
+  window.__pw.cause = { el, box, boxPath: box ? window.__pw.cssPath(box) : null, controls, at: performance.now() };
   if (kind === 'select') {
     if (back) {
       el.selectedIndex = back.index;
@@ -574,13 +594,14 @@ export async function hoverContent(page, results, { maxPopups = 4, waits = 2 } =
     if (popups >= maxPopups) break;
     try {
       await page.mouse.move(1, 1);
-      if (!(await page.evaluate(intoView, t))) continue;
-      await pause(150);
+      const moved = await page.evaluate(intoView, t);
+      if (moved === null) continue;
+      if (moved) await pause(150); // let sticky headers and lazy content settle after a scroll
       await page.evaluate(markVisible);
       const at = await page.evaluate(boxOf, t);
       if (!at?.shown) continue;
       await page.mouse.move(at.x, at.y, { steps: 3 });
-      await pause(400);
+      await settle(page, 400);
       let how = 'hover';
       let pop = await page.evaluate(appeared, t);
       if (!pop) {

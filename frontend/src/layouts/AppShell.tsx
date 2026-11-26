@@ -265,16 +265,23 @@ export function NavSection({ group, section }: { group: NavGroup; section: strin
       <SidebarMenu id={listId} className={cn(!shown && "hidden group-data-[collapsible=icon]:flex")}>
         {group.items.map((item) => (
           <SidebarMenuItem key={item.key}>
-            <SidebarMenuButton asChild isActive={section === item.key} tooltip={item.tooltip ?? item.label} title={item.tooltip}>
+            {/* Labels wrap rather than cut off, so none is lost when people widen text spacing (WCAG 1.4.12). */}
+            <SidebarMenuButton
+              asChild
+              isActive={section === item.key}
+              tooltip={item.tooltip ?? item.label}
+              title={item.tooltip}
+              className="h-auto min-h-8 [&>span:last-child]:whitespace-normal!"
+            >
               <AppLink href={item.href}>
                 <item.icon />
                 {item.short ? (
                   <span className="flex min-w-0 items-baseline gap-1.5">
                     <span className="w-9 shrink-0 font-medium">{item.short}</span>
-                    <span className="truncate text-muted-foreground">{item.label}</span>
+                    <span className="min-w-0 leading-snug break-words text-muted-foreground">{item.label}</span>
                   </span>
                 ) : (
-                  <span className="truncate">{item.label}</span>
+                  <span className="leading-snug break-words">{item.label}</span>
                 )}
               </AppLink>
             </SidebarMenuButton>

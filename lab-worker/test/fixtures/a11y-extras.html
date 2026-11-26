@@ -21,13 +21,24 @@
     <button type="button" aria-expanded="false" aria-controls="menu" id="toggle">Menu</button>
     <!-- image-alt, only with the menu open -->
     <nav id="menu" hidden aria-label="Main"><a href="/a"><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="20" height="20"></a></nav>
+    <!-- label, only with the basket open (closes on Escape) -->
+    <button type="button" id="basket">Basket (0)</button>
+    <div id="drawer" role="dialog" aria-label="Basket" hidden><input type="number" value="1"></div>
+    <!-- Never pressed: what it opens has an unnamed select (select-name) -->
+    <button type="button" id="add" aria-haspopup="dialog">Add to basket</button>
+    <div id="added" role="dialog" aria-label="Added" hidden><select><option>1</option></select></div>
   </header>
   <main>
     <h1>Extras</h1>
     <p><a href="/fine">A link with a focus ring</a></p>
     <p><a class="nofocus" href="/no-ring">A link with no focus ring</a></p>
     <div class="wide">This box is wider than a small phone.</div>
+    <!-- Cut off by a box that fits, and a map path past the edge of its SVG: neither can make the page scroll. -->
+    <div style="width: 200px; overflow: hidden"><p style="width: 900px; margin: 0">A ticker, cut off at its box.</p></div>
+    <svg width="200" height="40" viewBox="0 0 200 40" role="img" aria-label="Map"><path d="M0 0 H900 V40 H0 Z" fill="#cde"/></svg>
     <div class="tight">One line of text that fits until the spacing grows</div>
+    <!-- A logo drawn as a picture, its text pushed out of sight: not text cut off by spacing -->
+    <p><span style="display: inline-block; width: 176px; height: 32px; font-size: 32px; line-height: 33px; overflow: hidden; text-indent: -10000px; color: transparent; background: #036">Shop logo</span></p>
   </main>
   <script>
     document.getElementById('toggle').addEventListener('click', (e) => {
@@ -35,6 +46,10 @@
       e.currentTarget.setAttribute('aria-expanded', String(!open));
       document.getElementById('menu').hidden = open;
     });
+    const drawer = document.getElementById('drawer');
+    document.getElementById('basket').addEventListener('click', () => { drawer.hidden = !drawer.hidden; });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') drawer.hidden = true; });
+    document.getElementById('add').addEventListener('click', () => { document.getElementById('added').hidden = false; });
   </script>
 </body>
 </html>

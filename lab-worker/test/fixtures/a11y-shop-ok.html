@@ -22,14 +22,29 @@
     .pop { position: absolute; top: 100%; left: 0; width: 200px; background: #ffd; padding: 8px; }
     .pop[hidden] { display: none; }
     .hero { height: 200px; background: #cde; }
+    /* Carousels and galleries with buttons, a slider with number fields, a list with move buttons */
+    .swiper, #gallery { overflow: hidden; width: 300px; }
+    .swiper-wrapper, .strip { display: flex; width: 900px; }
+    .swiper-slide, .strip div { width: 300px; flex: none; height: 60px; background: #eef; }
+    .noUi-target { position: relative; width: 200px; height: 6px; background: #888; margin: 20px 0; }
+    .noUi-handle { position: absolute; left: 20px; top: -19px; width: 44px; height: 44px; background: #036; border-radius: 50%; }
+    /* Field edges and icons at 3:1 or more */
+    .clear { border: 1px solid #767676; background: #fff; }
     .spacer { height: 2600px; }
+    /* Paragraphs: left-aligned, 1.5 line spacing, 70 characters at most */
+    main p { max-width: 70ch; line-height: 1.5; }
+    .banner { padding: 1rem; background: #036; color: #fff; max-width: 600px; }
+    /* A focus ring that fades in beside a faint shadow, as shadcn's outline buttons do: measured where it ends. */
+    .fade { transition: box-shadow 3s; outline: none; border: 1px solid #555; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }
+    .fade:focus-visible { box-shadow: 0 0 0 3px #333, 0 1px 2px rgb(0 0 0 / 5%); }
   </style>
 </head>
 <body>
-  <div class="top">
-    <a href="/" id="home">Shop</a>
+  <div class="top"><nav aria-label="Main">
+    <a href="/" id="home" aria-current="page">Shop</a>
     <a href="/cart" class="minicart">Basket <span class="count">2</span></a>
-  </div>
+    <button type="button" class="fade">Download the list</button>
+  </nav></div>
   <!-- One polite live region for messages, in the page from the start -->
   <div id="messages" role="status"><div class="message success">Added to basket: Red trainers</div></div>
   <div class="page">
@@ -57,9 +72,50 @@
         <p><label for="password">Password</label> <input id="password" type="password" autocomplete="current-password"></p>
         <button type="submit">Sign in</button>
       </form>
+      <p><input id="q" type="search" aria-label="Search the shop"></p>
+      <!-- Errors tied to their field and saying what to do; the summary goes in the existing live region -->
+      <form action="/contact" method="post" id="contact" novalidate>
+        <h2>Ask us</h2>
+        <p><label for="contact-email">Email</label> <input id="contact-email" name="email" type="email" required aria-describedby="contact-email-error"></p>
+        <p id="contact-email-error" class="field-error" aria-live="polite"></p>
+        <button type="submit">Send</button>
+      </form>
+      <section class="looks"><div class="swiper" id="looks"><div class="swiper-wrapper"><div class="swiper-slide">Look 1</div><div class="swiper-slide">Look 2</div><div class="swiper-slide">Look 3</div></div>
+        <button type="button" class="swiper-button-prev" aria-label="Previous look">&lsaquo;</button> <button type="button" class="swiper-button-next" aria-label="Next look">&rsaquo;</button></div></section>
+      <div id="gallery"><div class="strip"><div>Photo 1</div><div>Photo 2</div><div>Photo 3</div></div><button type="button">Next photo</button></div>
+      <div class="price-filter"><span>Price</span><div class="noUi-target" id="price"><div class="noUi-handle" role="slider" tabindex="0" aria-label="Lowest price" aria-valuemin="0" aria-valuemax="200" aria-valuenow="20"></div></div>
+        <label for="min">From</label> <input id="min" type="number" value="20"> <label for="max">to</label> <input id="max" type="number" value="200"></div>
+      <ul id="wishlist"><li draggable="true">Red trainers <button type="button">Move down</button></li><li draggable="true">Blue sandals <button type="button">Move up</button></li></ul>
+      <button type="button" id="buyNow">Buy now</button>
+      <p><label for="promo">Promo code</label> <input id="promo" class="clear"></p>
+      <!-- The outline is the wrapper's: the field's own white fill on white isn't an edge (pw-non-text-contrast) -->
+      <p><label for="site-q">Search the site</label> <span style="display: inline-block; border: 2px solid #0b0c0c; background: #fff"><input id="site-q" type="search" style="border: 0; background: #fff"></span></p>
+      <!-- A link inside a sticky bar, under a see-through overlay of the bar's own: not hidden by the bar (pw-focus-obscured) -->
+      <div style="position: sticky; top: 0; background: #fff"><a href="/deal" id="deal">Today’s deal</a><span style="position: absolute; inset: 0"></span> <pw-theme id="theme"></pw-theme></div>
+      <!-- A faint edge of its own, inside a wrapper that draws the outline (pw-non-text-contrast) -->
+      <p><label for="kw">Keyword</label> <span style="display: inline-block; padding: 2px; border: 2px solid #333"><input id="kw" style="border: 1px solid #ccc; background: #fff"></span></p>
+      <script>
+        // A button inside a web component, in the sticky bar (pw-focus-obscured)
+        customElements.define('pw-theme', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<button type="button">Theme</button>'; } });
+      </script>
+      <button type="button" class="close" aria-label="Close"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2L18 18M18 2L2 18" fill="none" stroke="#333" stroke-width="3"/></svg></button>
+      <a href="/sale">Sale</a>
+      <p>Select Continue to go to delivery details.</p>
+      <p>All prices include <abbr title="Value Added Tax">VAT</abbr>.</p>
+      <div class="banner"><h2>Summer sale</h2><p>Half price on all shoes this weekend only</p></div>
+      <h2>Your details</h2>
+      <form id="details" action="/details" method="post">
+        <p><label for="first">First name</label> <input id="first" name="first"></p>
+        <p><label for="last">Last name</label> <input id="last" name="last"></p>
+      </form>
+      <div class="terms"><h2>Returns</h2><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><h2>Refunds</h2><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p></div>
+      <!-- Two identical tab lists, deep enough to share a CSS path; each passes focus to its own tab, which is fine. The second tab's own class gives it a path of its own. -->
+      <div class="w"><div class="a"><div class="b"><div class="c"><div class="d"><div class="tl" role="tablist" tabindex="0" aria-label="View"><button type="button" role="tab" tabindex="-1" aria-selected="true">Score</button></div></div></div></div></div></div>
+      <div class="w"><div class="a"><div class="b"><div class="c"><div class="d"><div class="tl" role="tablist" tabindex="0" aria-label="View"><button type="button" class="weight" role="tab" tabindex="-1" aria-selected="true">Weight</button></div></div></div></div></div></div>
       <div class="spacer"></div>
     </main>
   </div>
+  <footer><a href="/help">Help</a></footer>
   <div id="cookie-banner"><p>We use cookies.</p><button type="button" id="reject">Reject all</button></div>
   <script>
     for (const id of ['jsTip', 'timedTip']) {
@@ -85,10 +141,25 @@
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       hero.style.transform = `translateY(${Math.round(scrollY * 0.3)}px)`;
     });
+    document.getElementById('contact').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const err = document.getElementById('contact-email-error');
+      if (!f.email.value) {
+        f.email.setAttribute('aria-invalid', 'true');
+        err.textContent = 'Enter your email address, like name@example.com.';
+        document.getElementById('messages').textContent = 'Check the form: enter your email address';
+      }
+    });
+    const gallery = document.getElementById('gallery');
+    gallery.addEventListener('pointerdown', () => {});
+    gallery.addEventListener('pointermove', () => {});
+    document.getElementById('buyNow').addEventListener('click', () => { document.getElementById('buyNow').textContent = 'Bought'; });
     document.getElementById('reject').addEventListener('click', () => {
       document.getElementById('cookie-banner').remove();
       document.getElementById('messages').textContent = 'Cookie preferences saved';
     });
+    for (const l of document.querySelectorAll('[role=tablist]')) l.addEventListener('focusin', (e) => { if (e.target === l) l.querySelector('[role=tab]').focus(); });
   </script>
 </body>
 </html>

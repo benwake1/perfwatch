@@ -35,7 +35,7 @@ export default function Crux(props: Props) {
       intro="Google's own field data from Chrome users: a rolling 28-day window, updated weekly. This is what Google Search uses for Core Web Vitals."
       actions={
         crux.length > 0 && (
-          <Tabs value={device} onValueChange={(d) => router.get(routes.crux, filterQuery(filters, { device: d === "mobile" ? null : d }), { preserveScroll: true })}>
+          <Tabs switcher value={device} onValueChange={(d) => router.get(routes.crux, filterQuery(filters, { device: d === "mobile" ? null : d }), { preserveScroll: true })}>
             <TabsList>
               <TabsTrigger value="mobile">Mobile</TabsTrigger>
               <TabsTrigger value="desktop">Desktop</TabsTrigger>

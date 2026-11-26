@@ -18,7 +18,7 @@ import type { ShellProps } from "@/lib/types";
 type Status = "fail" | "review" | "pass" | "na" | "untested";
 type Impact = "critical" | "serious" | "moderate" | "minor";
 
-type CriterionRow = { id: string; name: string; level: string; status: Status; impact: Impact | null; elements: number; types: number; penalty: number; byHand: boolean };
+type CriterionRow = { id: string; name: string; level: string; status: Status; impact: Impact | null; elements: number; types: number; penalty: number; byHand: boolean; looked?: boolean };
 
 type PathStep = { ids: string[]; name: string; impact: Impact | null; score: number; grade: string; gain: number };
 
@@ -157,6 +157,8 @@ type Props = ShellProps & {
     weekly: boolean;
     shared: boolean;
     interact: boolean;
+    flashes: boolean;
+    onRelease: boolean;
     maxPages: number;
     maxUrls: number;
     origin: string;
@@ -933,7 +935,13 @@ function Issues({ report, criteria, ...team }: { report: Report; criteria: Grade
   );
 }
 
-const STATE_WORD: Record<string, string> = { "menu open": "With the menu open", "cookie banner answered": "After the cookie banner" };
+const STATE_WORD: Record<string, string> = {
+  "menu open": "With the menu open",
+  "basket open": "With the basket open",
+  "search open": "With search open",
+  "pop-up open": "With a pop-up open",
+  "cookie banner answered": "After the cookie banner",
+};
 
 /** A prefilled "new issue" page on GitHub: nothing is sent until the person presses Submit there. */
 function githubIssueUrl(repo: string, i: Issue, report: Report, fix?: Fix) {
@@ -1213,7 +1221,8 @@ function Criteria({ g, report, ...rest }: { g: Grade } & CheckProps) {
   const queue = () =>
     g.criteria
       .filter(needsPerson)
-      .sort((a, b) => (LEVEL_ORDER[a.level] ?? 3) - (LEVEL_ORDER[b.level] ?? 3))
+      // A first; within a level, the ones the scan looked at and found nothing to flag come last (lower risk).
+      .sort((a, b) => (LEVEL_ORDER[a.level] ?? 3) - (LEVEL_ORDER[b.level] ?? 3) || Number(!!a.looked) - Number(!!b.looked))
       .map((c) => c.id);
   const flaggedFor = (id: string) => report.issues.filter((i) => i.kind === "review" && i.criteria.includes(id));
 
@@ -1319,13 +1328,12 @@ function Criteria({ g, report, ...rest }: { g: Grade } & CheckProps) {
                           </div>
                         ) : report.absent[c.id] ? (
                           <div className="mt-1 text-xs text-muted-foreground">The site has no {featureLabel(report.absent[c.id])}.</div>
+                        ) : url && allChecked ? (
+                          <Button variant="link" className="mt-1 h-auto p-0 text-xs" onClick={() => setOpen({ id: c.id, result: "pass" })}>
+                            All {flagged.length} flagged {flagged.length === 1 ? "element" : "elements"} checked: record as passing
+                          </Button>
                         ) : (
-                          url &&
-                          allChecked && (
-                            <Button variant="link" className="mt-1 h-auto p-0 text-xs" onClick={() => setOpen({ id: c.id, result: "pass" })}>
-                              All {flagged.length} flagged {flagged.length === 1 ? "element" : "elements"} checked: record as passing
-                            </Button>
-                          )
+                          c.looked && <div className="mt-1 text-xs text-muted-foreground">The scan looked for this and found nothing to flag. A person still decides.</div>
                         )}
                       </TableCell>
                       <TableCell>{c.impact ? IMPACT_WORD[c.impact] : ""}</TableCell>
@@ -2275,7 +2283,7 @@ function LawSuggester({ onPick }: { onPick: (ids: string[]) => void }) {
 }
 
 function Settings({ target, targets, siteLaws, allLaws, setup, url }: Props & { url: string }) {
-  const form = useForm({ target, laws: siteLaws, sample: setup.sample, weekly: setup.weekly, shared: setup.shared, interact: setup.interact, github_repo: setup.githubRepo ?? "" });
+  const form = useForm({ target, laws: siteLaws, sample: setup.sample, weekly: setup.weekly, shared: setup.shared, interact: setup.interact, flashes: setup.flashes, on_release: setup.onRelease, github_repo: setup.githubRepo ?? "" });
   const toggleLaw = (id: string, on: boolean) => form.setData("laws", on ? [...form.data.laws, id] : form.data.laws.filter((l) => l !== id));
   return (
     <Section title="Accessibility settings" description="What the headline grade is measured against, which laws to show, and how many pages each scan covers.">
@@ -2342,12 +2350,28 @@ function Settings({ target, targets, siteLaws, allLaws, setup, url }: Props & { 
           Scan every week
         </CheckField>
         <CheckField
+          id="set-on-release"
+          checked={form.data.on_release}
+          onChange={(v) => form.setData("on_release", v)}
+          hint="When a release is marked through the deploy API, a scan starts, and the release’s page shows the problems it brought in and the ones it fixed, against the scan before it."
+        >
+          Scan after each release
+        </CheckField>
+        <CheckField
           id="set-interact"
           checked={form.data.interact}
           onChange={(v) => form.setData("interact", v)}
           hint="Changes sort-by and filter controls to see whether they reload the page or submit by themselves. Every request they start is blocked, nothing is typed in, and buttons like add to basket or buy are never pressed."
         >
           Let the scan try forms and filters. Nothing is sent.
+        </CheckField>
+        <CheckField
+          id="set-flashes"
+          checked={form.data.flashes}
+          onChange={(v) => form.setData("flashes", v)}
+          hint="Records five seconds of each page where something moves or there’s video, and looks for flashing (WCAG 2.3.1 and 2.3.2). Adds about 6 seconds to those pages."
+        >
+          Look for flashing content
         </CheckField>
         <CheckField
           id="set-shared"

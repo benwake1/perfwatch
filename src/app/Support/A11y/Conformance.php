@@ -27,6 +27,15 @@ class Conformance
     /** Criteria only about video and audio: with none found by the scan, say so rather than "not on the pages". */
     private const MEDIA = ['1.2.1', '1.2.2', '1.2.3', '1.2.4', '1.2.5', '1.2.6', '1.2.7', '1.2.8', '1.2.9', '1.4.2', '1.4.7'];
 
+    /** Criteria whose text checks only read English pages. */
+    private const ENGLISH = ['1.3.3', '3.1.5'];
+
+    /** Criteria made from comparing the pages of a scan. */
+    private const CROSS = ['2.4.5', '2.4.8', '3.2.3', '3.2.4', '3.2.6'];
+
+    /** Criteria the flashes recording covers, when a site turns it on. */
+    private const FLASHES = ['2.3.1', '2.3.2'];
+
     /** Everything both documents need, at the site's target (or the one asked for). */
     public static function build(Site $site, LabTask $task, ClickHouse $ch, ?string $target = null): array
     {
@@ -55,7 +64,9 @@ class Conformance
             $reviews = $byCriterion[$c['id']]['review'] ?? [];
             $hand = $m ? 'Checked by hand'.($m['by'] ? " by {$m['by']}" : '')." on {$m['at']}".($m['tools'] ? " ({$m['tools']})" : '').($m['note'] ? ": {$m['note']}" : '.') : null;
             [$level, $remarks] = match ($c['status']) {
-                'pass' => ['supports', $hand ?? "Automated checks found no failures on {$in['pages']} ".($in['pages'] === 1 ? 'page.' : 'pages.')],
+                'pass' => ['supports', $hand ?? (in_array($c['id'], self::CROSS, true)
+                    ? "Automated checks compared the {$in['pages']} ".($in['pages'] === 1 ? 'page' : 'pages').' scanned and found no failures.'
+                    : "Automated checks found no failures on {$in['pages']} ".($in['pages'] === 1 ? 'page.' : 'pages.'))],
                 'fail' => [$c['byHand'] || $c['types'] >= max(1, $in['types']) ? 'not' : 'partial', self::failRemarks($fails, $hand, $c, $in['types'])],
                 'na' => ['na', $hand ?? match (true) {
                     isset($absent[$c['id']]) => 'The site has no '.lcfirst($features[$absent[$c['id']]]['label']).'.',
@@ -65,6 +76,8 @@ class Conformance
                 default => ['none', match (true) {
                     (bool) $reviews => 'The scan flagged '.count($reviews).' '.(count($reviews) === 1 ? 'issue' : 'issues').' for a person to check; not yet checked by hand.',
                     $c['looked'] ?? false => 'The scan looked for this and found nothing to flag; not yet checked by hand.',
+                    in_array($c['id'], self::ENGLISH, true) && ($in['notEnglish'] ?? 0) > 0 => 'The scan only checks this on English pages, and the pages scanned aren’t in English; not yet checked by hand.',
+                    in_array($c['id'], self::FLASHES, true) && ! $site->a11y_flashes => 'The scan looks for flashing only when “Look for flashing content” is on in the settings; not yet checked by hand.',
                     default => 'Automated checks can’t decide this; not yet checked by hand.',
                 }],
             };

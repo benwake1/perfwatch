@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seeded failure: a box that flashes five times a second</title>
+  <style>
+    body { margin: 0; font: 16px/1.5 sans-serif; background: #fff; color: #111; }
+    #box { width: 600px; height: 400px; margin: 20px; background: #000; }
+    #box.on { background: #fff; }
+    .spin { width: 40px; height: 40px; background: #036; animation: spin 2s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Flashing</h1>
+    <div class="spin"></div>
+    <div id="box"></div>
+  </main>
+  <script>
+    // Black to white and back every 200 ms: five flashes a second.
+    const box = document.getElementById('box');
+    setInterval(() => box.classList.toggle('on'), 100);
+  </script>
+</body>
+</html>
