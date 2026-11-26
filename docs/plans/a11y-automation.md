@@ -156,4 +156,6 @@ Still for a person, with no plan to automate: 1.3.6, 2.2.3, 2.2.5, 2.2.6, 2.5.6,
 - **Calibration kept:** `make a11y-calibrate [urls=…]` scans a list of public sites with every check, to compare before and after a change.
 - **Noise in the app:** the System status page lists the rules people most often mark "not a real problem".
 - **Self-scan:** rules that are only AAA (not PerfWatch's target) are summed up on one line; `flags=--aaa` lists them.
+- **Release scans look at the same pages as the scan before them,** so the release page compares like with like; other scans still pick pages afresh from traffic.
+- **Screwfix's search field (1.53:1) is a real 1.4.11 failure:** a #d1d1d1 border on a white header, with only a faint inset shadow besides.
 - **Faster scans:** hover, key shortcuts and reduced motion run on two pages of each page type (the second in case the first fails), not every page. They look at what a template does; on PerfWatch's own pages they took a quarter to two thirds of a desktop page's scan time.

@@ -1089,6 +1089,25 @@ class AccessibilityTest extends TestCase
         $this->assertSame(2, $g['coverage']['auto']);
     }
 
+    public function test_a_release_scan_looks_at_the_pages_the_scan_before_it_did(): void
+    {
+        $site = $this->site();
+        $before = $this->task($site, 'done', 2);
+        $this->scanRow($before, '/gone-from-traffic', 'desktop', [self::IMAGE_ALT], [], 'Product');
+        $this->scanRow($before, '/gone-from-traffic', 'mobile', [self::IMAGE_ALT], [], 'Product');
+        $this->scanRow($before, '/about', 'desktop', [self::IMAGE_ALT], [], 'Home', 'The page answered 404');
+
+        Scans::queue($site, trigger: 'release');
+        $this->assertSame(['https://www.shop.example/about', 'https://www.shop.example/gone-from-traffic'],
+            collect($this->queued)->pluck('url')->unique()->sort()->values()->all(), 'the same pages, even one that failed last time');
+        $this->assertSame('Product', collect($this->queued)->firstWhere('url', 'https://www.shop.example/gone-from-traffic')['page_type']);
+
+        // Other scans pick their pages afresh.
+        $this->queued = [];
+        Scans::queue($site);
+        $this->assertNotContains('https://www.shop.example/gone-from-traffic', array_column($this->queued, 'url'));
+    }
+
     public function test_a_release_can_start_a_scan_and_its_page_says_what_it_changed(): void
     {
         $site = $this->site();

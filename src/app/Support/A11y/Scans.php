@@ -101,10 +101,36 @@ class Scans
         return array_values(array_slice($out, 0, self::MAX_PAGES));
     }
 
+    /**
+     * The pages the latest finished scan reached, with their page types: what
+     * a release scan compares against. Empty when there's no such scan.
+     *
+     * @return list<array{url: string, page_type: string, source: string}>
+     */
+    public static function pagesOf(Site $site, ?ClickHouse $ch = null): array
+    {
+        if (! $task = self::latestDone($site)) {
+            return [];
+        }
+        try {
+            $rows = ($ch ?? ClickHouse::make())->select('SELECT url, any(page_type) AS page_type FROM a11y_scans
+                WHERE site_id = {site:UInt32} AND task_id = {task:String} GROUP BY url ORDER BY min(run_at), url LIMIT {n:UInt32}',
+                ['site' => $site->id, 'task' => $task->id, 'n' => self::MAX_PAGES]);
+        } catch (Throwable $e) {
+            report($e);
+
+            return [];
+        }
+
+        return array_values(array_filter(array_map(fn ($r) => ['url' => (string) $r['url'], 'page_type' => (string) $r['page_type'], 'source' => 'previous'], $rows),
+            fn ($p) => LabTasks::allowed($site, $p['url'])));
+    }
+
     /** Queue a scan of every page at desktop and mobile. Null when there's nothing to scan. */
     public static function queue(Site $site, ?User $by = null, string $trigger = 'manual'): ?LabTask
     {
-        $pages = self::pages($site);
+        // A release scan looks at the pages the scan before it did, so the release page can compare like with like.
+        $pages = ($trigger === 'release' ? self::pagesOf($site) : []) ?: self::pages($site);
         if (! $pages) {
             return null;
         }
