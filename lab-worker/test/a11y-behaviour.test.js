@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { createGuard } from '../ipguard.js';
-import { CUSTOM_RULES, guarded, installHelpers, listeners, place } from '../a11y-checks.js';
+import { CUSTOM_RULES, guarded, installHelpers, keyboardWalk, listeners, place } from '../a11y-checks.js';
 import { criteriaOf, ruleOutcomes, scanPage } from '../a11y.js';
 import { withPage } from '../tasks.js';
 
@@ -102,6 +102,19 @@ test('element paths name one element, even for two identical deep widgets', { sk
     for (const o of out) assert.ok(o.n === 1 && o.same, `${o.p} matches ${o.n}`);
     assert.notEqual(out[0].p, out[1].p);
     assert.ok(out[2].p.split(' > ').length <= 5, 'a path that is already unique stays short (and so does its fingerprint)');
+  });
+});
+
+test('a body with overflow-x: hidden clips nothing: a link scrolled under a fixed bar is still found', { skip }, async () => {
+  await withPage(async (page) => {
+    await page.setViewport({ width: 1000, height: 600 });
+    await page.setContent(`<html lang="en"><style>html, body { height: 100%; margin: 0 } body { overflow-x: hidden }
+      .bar { position: fixed; left: 0; right: 0; bottom: 0; height: 60px; background: #036 }</style>
+      <a href="#top" id="high">Top</a><div style="height: 2000px"></div><a href="#low" id="low" style="display: inline-block; height: 24px">Low</a><div class="bar"></div></html>`);
+    await page.evaluate(installHelpers);
+    const results = empty();
+    await keyboardWalk(page, results);
+    assert.ok(has(targets(results, 'violations', 'pw-focus-obscured'), /#low/), `hidden: ${JSON.stringify(targets(results, 'violations', 'pw-focus-obscured'))}`);
   });
 });
 

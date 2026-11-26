@@ -299,7 +299,7 @@ export const STEP_MS = 20000;
  * site has asked for them and something moved or there's media.
  * Mobile: orientation, then reflow at 320px.
  * Hover, key shortcuts and reduced motion are the slow ones and look at what a
- * template does, so a scan asks for them (`heavy`) on one page of each type.
+ * template does, so a scan asks for them (`heavy`) on two pages of each type.
  */
 export async function runExtras(page, device, results, runAxe, log = () => {}, { interact = true, flashes: recordFlashes = false, heavy = true, url = page.url(), stepMs = STEP_MS } = {}) {
   const ctx = { url };

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\LabTask;
 use App\Models\Site;
 use App\Support\A11y\Scans;
 use Illuminate\Console\Command;
@@ -14,6 +15,10 @@ class QueueA11yScans extends Command
 
     public function handle(): int
     {
+        // Finish scans that are done or out of time, even when no one opens their page: a release waiting on one then gets its scan.
+        foreach (LabTask::where('kind', 'a11y')->where('status', 'running')->get() as $task) {
+            Scans::refresh($task);
+        }
         $sites = $this->argument('site')
             ? Site::whereKey($this->argument('site'))->get()
             : Site::where('a11y_weekly', true)

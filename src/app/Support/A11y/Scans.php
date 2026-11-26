@@ -117,9 +117,10 @@ class Scans
         $jobs = [];
         $typed = [];
         foreach ($pages as $p) {
-            // The slowest checks (hover, key shortcuts, reduced motion) look at what a template does: once per page type is enough.
-            $heavy = $p['page_type'] === '' || ! isset($typed[$p['page_type']]);
-            $typed[$p['page_type']] = true;
+            // The slowest checks (hover, key shortcuts, reduced motion) look at what a template does: two pages of each type
+            // is enough, the second in case the first fails to load.
+            $heavy = $p['page_type'] === '' || ($typed[$p['page_type']] ?? 0) < 2;
+            $typed[$p['page_type']] = ($typed[$p['page_type']] ?? 0) + 1;
             foreach (self::DEVICES as $device) {
                 $jobs[] = json_encode(['task_id' => $task->id, 'site_id' => $site->id, 'url' => $p['url'], 'device' => $device,
                     'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'interact' => $site->a11y_interact !== false, 'flashes' => (bool) $site->a11y_flashes, 'heavy' => $heavy, 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
@@ -153,6 +154,10 @@ class Scans
                 Statuses::carryOver($task, $ch ?? ClickHouse::make());
             } catch (Throwable $e) {
                 report($e);
+            }
+            // A release went out while this scan ran: scan again for it, now this one's out of the way.
+            if (! empty($task->spec['then_scan']) && $task->site) {
+                self::queue($task->site, trigger: 'release');
             }
         }
 
@@ -393,9 +398,13 @@ class Scans
             return null;
         }
         $scans = LabTask::where('site_id', $site->id)->where('kind', 'a11y');
+        // Released while a scan ran: the scan for this release starts when that one finishes (refresh starts it).
+        $held = (clone $scans)->where('status', 'running')->where('created_at', '<', $deploy->deployed_at)->get()
+            ->filter(fn (LabTask $t) => ! empty($t->spec['then_scan']))->each(fn (LabTask $t) => self::refresh($t, $ch));
         $after = (clone $scans)->where('created_at', '>=', $deploy->deployed_at)->oldest()->first();
         $before = (clone $scans)->whereIn('status', ['done', 'timed_out'])->where('created_at', '<', $deploy->deployed_at)->latest()->first();
-        if (! $after && ! $before) {
+        $waiting = ! $after && $held->contains(fn (LabTask $t) => $t->status === 'running');
+        if (! $after && ! $before && ! $waiting) {
             return null;
         }
         $out = ['href' => route('site.a11y', $site, false), 'auto' => (bool) $site->a11y_on_release,
@@ -404,20 +413,27 @@ class Scans
         $out['alsoAfter'] = $after ? $site->deploys()->where(fn ($q) => $q->whereNull('kind')->orWhere('kind', '!=', 'note'))->where('id', '!=', $deploy->id)
             ->where('deployed_at', '>', $deploy->deployed_at)->where('deployed_at', '<=', $after->created_at)->oldest('deployed_at')->value('release') : null;
         if (! $after || ! $before) {
-            return $out + ['state' => $after ? ($after->status === 'running' ? 'running' : 'first') : 'none'];
+            return $out + ['state' => $waiting ? 'running' : ($after ? ($after->status === 'running' ? 'running' : 'first') : 'none')];
         }
         if (self::refresh($after, $ch)->status === 'running') {
             return $out + ['state' => 'running'];
         }
         $key = self::KEY;
         $skip = Statuses::keys($site->id, Statuses::NOT_GRADED);
+        // Only pages both scans reached: a page one scan didn't get to (a different sample, or a scan that stopped early) isn't new or fixed.
+        $reached = fn (string $p) => "(url, device) IN (SELECT url, device FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {".$p.":String} AND error = '')";
+        $both = $reached('before').' AND '.$reached('after');
+        $ids = ['site' => $site->id, 'before' => $before->id, 'after' => $after->id];
         $diff = fn (string $in, string $notIn) => array_values(array_filter($ch->select("
             SELECT $key AS issue_key, any(help) AS help_text, any(criteria) AS wcag, uniqExact(url) AS pages,
                 ['minor', 'moderate', 'serious', 'critical'][max(multiIf(impact = 'critical', 4, impact = 'serious', 3, impact = 'moderate', 2, 1))] AS worst
-            FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {in:String} AND kind = 'fail'
+            FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {in:String} AND kind = 'fail' AND $both
                 AND $key NOT IN (SELECT $key FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {not:String})
             GROUP BY issue_key ORDER BY max(multiIf(impact = 'critical', 4, impact = 'serious', 3, impact = 'moderate', 2, 1)) DESC, pages DESC LIMIT 200",
-            ['site' => $site->id, 'in' => $in, 'not' => $notIn]), fn ($r) => ! in_array($r['issue_key'], $skip, true)));
+            $ids + ['in' => $in, 'not' => $notIn]), fn ($r) => ! in_array($r['issue_key'], $skip, true)));
+        $pairs = fn (string $p) => (int) ($ch->select("SELECT uniqExact(url, device) AS n FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {".$p.":String} AND error = ''", $ids)[0]['n'] ?? 0);
+        $out['compared'] = (int) ($ch->select("SELECT uniqExact(url, device) AS n FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {after:String} AND error = '' AND $both", $ids)[0]['n'] ?? 0);
+        $out['reachedOnlyOnce'] = $pairs('before') + $pairs('after') - 2 * $out['compared'];
         $new = $diff($after->id, $before->id);
         $fixed = $diff($before->id, $after->id);
         $row = fn ($r) => ['fingerprint' => $r['issue_key'], 'help' => $r['help_text'], 'criteria' => $r['wcag'], 'impact' => $r['worst'], 'pages' => (int) $r['pages']];

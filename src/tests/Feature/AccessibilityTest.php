@@ -203,10 +203,10 @@ class AccessibilityTest extends TestCase
         $this->assertSame('perf:a11y_jobs', $this->queued[0]['queue']);
         $this->assertSame(['desktop', 'mobile'], array_values(array_unique(array_column($this->queued, 'device'))));
         $this->assertSame('Product', collect($this->queued)->firstWhere('url', 'https://www.shop.example/p/1')['page_type']);
-        // The slow checks run on one page of each type.
+        // The slow checks run on two pages of each type (one more in case the first fails).
         $heavy = collect($this->queued)->where('device', 'desktop')->mapWithKeys(fn ($j) => [$j['url'] => $j['heavy']])->all();
         $this->assertTrue($heavy['https://www.shop.example/p/1']);
-        $this->assertFalse($heavy['https://www.shop.example/p/2']);
+        $this->assertTrue($heavy['https://www.shop.example/p/2']);
         $this->assertTrue($heavy['https://www.shop.example/']);
         // Staging login goes only with staging pages.
         $this->assertNull(collect($this->queued)->firstWhere('url', 'https://www.shop.example/')['auth']);
@@ -1102,8 +1102,19 @@ class AccessibilityTest extends TestCase
         $scan = LabTask::where('kind', 'a11y')->sole();
         $this->assertSame($scan->id, $res->json('a11y_scan'));
         $this->assertSame('release', $scan->spec['trigger']);
+        $this->travel(1)->minutes();
         $this->postJson('/api/deploys', ['release' => 'v2.1'], $headers)->assertCreated()->assertJsonMissingPath('a11y_scan');
         $this->assertSame(1, LabTask::where('kind', 'a11y')->count(), 'not while one is running');
+        $this->assertTrue($scan->fresh()->spec['then_scan'], 'but one starts when it finishes');
+        $v21 = $site->deploys()->where('release', 'v2.1')->sole();
+        $viewer = $this->viewer();
+        $this->actingAs($viewer)->get("/sites/{$site->id}/releases/{$v21->id}")->assertInertia(fn (Assert $p) => $p->where('a11y.state', 'running')->etc());
+        $this->travel(1)->days();
+        $this->artisan('perf:a11y')->assertSuccessful();
+        $this->assertSame('timed_out', $scan->fresh()->status);
+        $next = LabTask::where('kind', 'a11y')->where('id', '!=', $scan->id)->sole();
+        $this->assertSame('release', $next->spec['trigger']);
+        $this->travelBack();
 
         // The scans either side of v3: image-alt stays, link-name is new, label is fixed.
         $deploy = $site->deploys()->create(['kind' => 'release', 'release' => 'v3', 'deployed_at' => now()->subHour()]);
@@ -1114,7 +1125,6 @@ class AccessibilityTest extends TestCase
             ['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1']],
             ['fp' => str_repeat('c', 20), 'rule' => 'label', 'impact' => 'critical', 'criteria' => ['4.1.2'], 'help' => 'Form elements must have labels'],
         ]);
-        $viewer = $this->viewer();
         $page = fn () => $this->actingAs($viewer)->get("/sites/{$site->id}/releases/{$deploy->id}");
         $page()->assertInertia(fn (Assert $p) => $p->where('a11y.state', 'none')->etc());
 
@@ -1126,7 +1136,13 @@ class AccessibilityTest extends TestCase
         ]);
         $page()->assertInertia(fn (Assert $p) => $p->where('a11y.state', 'done')->where('a11y.newCount', 1)->where('a11y.fixedCount', 1)
             ->where('a11y.new.0.help', 'Links must have discernible text')->where('a11y.fixed.0.help', 'Form elements must have labels')
-            ->where('a11y.alsoAfter', null)->where('a11y.auto', true)->etc());
+            ->where('a11y.alsoAfter', null)->where('a11y.auto', true)->where('a11y.reachedOnlyOnce', 0)->etc());
+
+        // A page only the after scan reached is left out: its problems aren't new, it just wasn't looked at before.
+        $this->scanRow($after, '/about', 'desktop', [self::IMAGE_ALT], [
+            ['fp' => str_repeat('d', 20), 'rule' => 'list', 'impact' => 'serious', 'criteria' => ['1.3.1'], 'help' => 'Lists must be lists'],
+        ]);
+        $page()->assertInertia(fn (Assert $p) => $p->where('a11y.newCount', 1)->where('a11y.compared', 1)->where('a11y.reachedOnlyOnce', 1)->etc());
 
         // A later release before the after-scan is pointed out.
         $site->deploys()->create(['kind' => 'release', 'release' => 'v4', 'deployed_at' => now()->subMinutes(45)]);
@@ -1162,9 +1178,12 @@ class AccessibilityTest extends TestCase
         $this->scanRow($old, '/', 'desktop', [self::IMAGE_ALT], [
             ['fp' => str_repeat('a', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="wide">'],
             ['fp' => str_repeat('b', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="twin">'],
+            ['fp' => str_repeat('f', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="pair">'],
+            ['fp' => str_repeat('9', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="pair">'],
         ]);
         \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('a', 20), 'status' => 'false_positive']);
         \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('b', 20), 'status' => 'accepted']);
+        \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('f', 20), 'status' => 'false_positive']);
 
         // The same elements under longer paths: new ids. The twin now matches two elements, so its mark can't be placed.
         $new = $this->task($site, 'running', 1);
@@ -1172,12 +1191,15 @@ class AccessibilityTest extends TestCase
             ['fp' => str_repeat('c', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="wide">', 'selector' => 'main > div.wide'],
             ['fp' => str_repeat('d', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="twin">', 'selector' => 'main > div.twin:nth-of-type(1)'],
             ['fp' => str_repeat('e', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="twin">', 'selector' => 'main > div.twin:nth-of-type(2)'],
+            // One of a pair was removed: the other was already there under its own id, so the removed one's mark doesn't move to it.
+            ['fp' => str_repeat('9', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="pair">'],
         ]);
         Scans::refresh($new);
         $this->assertSame('done', $new->fresh()->status);
         $keys = \App\Models\A11yIssueStatus::pluck('status', 'issue_key')->all();
         $this->assertSame('false_positive', $keys[str_repeat('c', 20)] ?? null, 'moved to the new id');
         $this->assertSame('accepted', $keys[str_repeat('b', 20)] ?? null, 'ambiguous: left where it was');
-        $this->assertCount(2, $keys);
+        $this->assertSame('false_positive', $keys[str_repeat('f', 20)] ?? null, 'not moved to an element that was already there');
+        $this->assertCount(3, $keys);
     }
 }

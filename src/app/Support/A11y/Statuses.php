@@ -69,10 +69,12 @@ class Statuses
         if (! $old) {
             return 0;
         }
+        // Only ids new in this scan can take a mark over: an element that was there before under its own id is a different element.
         $new = [];
         foreach ($ch->select("SELECT $key AS k, rule, url, device, html FROM a11y_instances
-            WHERE site_id = {site:UInt32} AND task_id = {task:String} AND rule IN {rules:Array(String)}",
-            $site + ['rules' => array_values(array_unique(array_column($old, 'rule')))]) as $r) {
+            WHERE site_id = {site:UInt32} AND task_id = {task:String} AND rule IN {rules:Array(String)}
+                AND $key NOT IN (SELECT $key FROM a11y_instances WHERE site_id = {site:UInt32} AND task_id = {before:String})",
+            $site + ['before' => $before->id, 'rules' => array_values(array_unique(array_column($old, 'rule')))]) as $r) {
             $new[$sig($r)][$r['k']] = true;
         }
         $targets = [];

@@ -12,7 +12,7 @@ const urls = process.argv.slice(2).filter((a) => a !== '--aaa');
 // Only at AAA: an AAA level tag and no A or AA one (a rule covering both counts as A or AA).
 const aaaOnly = (r) => (r.tags ?? []).some((t) => /^wcag2(1|2)?aaa$/.test(t)) && !(r.tags ?? []).some((t) => /^wcag2(1|2)?a{1,2}$/.test(t));
 if (!urls.length) {
-  console.error('Usage: node self-scan.js <url> [url...]');
+  console.error('Usage: node self-scan.js [--aaa] <url> [url...]');
   process.exit(2);
 }
 let blocking = 0;

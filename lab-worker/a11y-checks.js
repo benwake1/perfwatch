@@ -256,7 +256,8 @@ function focusState() {
   let by = null;
   // Only the part a scrolling box or carousel lets show: a slide half scrolled out has nothing to hide past its box's edge.
   const c = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
-  for (let n = el.parentElement ?? el.getRootNode().host; n && n !== document.documentElement; n = n.parentElement ?? n.getRootNode().host) {
+  // Not the body or html: their overflow belongs to the window (body { overflow-x: hidden } clips nothing on the page).
+  for (let n = el.parentElement ?? el.getRootNode().host; n && n !== document.documentElement && n !== document.body; n = n.parentElement ?? n.getRootNode().host) {
     const s = getComputedStyle(n);
     if (s.position === 'fixed') break;
     const b = n.getBoundingClientRect();

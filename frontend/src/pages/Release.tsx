@@ -26,6 +26,8 @@ type A11yChange = {
   before: string | null;
   after: string | null;
   alsoAfter: string | null;
+  compared?: number;
+  reachedOnlyOnce?: number;
   state: "none" | "first" | "running" | "done";
   newCount?: number;
   fixedCount?: number;
@@ -250,6 +252,11 @@ function ReleaseA11y({ a }: { a: A11yChange }) {
               {a.fixedCount ? list(a.fixed ?? [], (a.fixedCount ?? 0) - (a.fixed?.length ?? 0)) : <Hint>Nothing fixed.</Hint>}
             </div>
           </div>
+          {(a.reachedOnlyOnce ?? 0) > 0 && (
+            <Hint>
+              Compared on the {a.compared} {a.compared === 1 ? "page" : "pages"} (each device counted) both scans reached; {a.reachedOnlyOnce} only one of them reached {a.reachedOnlyOnce === 1 ? "is" : "are"} left out.
+            </Hint>
+          )}
           {a.alsoAfter && <Hint>Release {a.alsoAfter} also went out before that scan, so some of these may be down to it.</Hint>}
           {off && <Hint>{off.trim()}</Hint>}
         </div>
