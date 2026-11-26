@@ -50,7 +50,7 @@ class Gate
                 $url = $side.'/'.ltrim($path, '/');
                 foreach ($devices as $device) {
                     $jobs[] = json_encode(['task_id' => $task->id, 'site_id' => $site->id, 'url' => $url, 'device' => $device, 'page_type' => $type,
-                        'auth' => LabTasks::authFor($site, $url), 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
+                        'auth' => LabTasks::authFor($site, $url), 'interact' => $site->a11y_interact !== false, 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
                 }
             }
         }

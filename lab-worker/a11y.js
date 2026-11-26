@@ -9,6 +9,7 @@ import * as constants from 'lighthouse/core/config/constants.js';
 import { blockedMessage, createGuard } from './ipguard.js';
 import { intercept, withPage } from './tasks.js';
 import { keyboardWalk, pageStates, reflow, screenshots, textSpacing } from './a11y-checks.js';
+import { auth, hoverContent, media, onInput, orientation, reducedMotion, startRecorder, statusAtLoad, statusCollect, targetSizeEnhanced } from './a11y-behaviour.js';
 import { screenReader } from './screen-reader.js';
 
 const require = createRequire(import.meta.url);
@@ -109,7 +110,8 @@ export function component({ rule, selector, structure }) {
  * beats not applicable (a rule can pass on some elements and fail on others).
  */
 export function ruleOutcomes(results) {
-  const order = { fail: 4, review: 3, pass: 2, na: 1 };
+  // "looked": a hint rule that ran and found nothing to flag. Not a pass: grading ignores it.
+  const order = { fail: 4, review: 3, pass: 2, na: 1, looked: 0 };
   const out = new Map();
   const add = (list, outcome) => {
     for (const r of list ?? []) {
@@ -119,6 +121,7 @@ export function ruleOutcomes(results) {
       }
     }
   };
+  add(results.looked, 'looked');
   add(results.inapplicable, 'na');
   add(results.passes, 'pass');
   add(results.incomplete, 'review');
@@ -199,7 +202,8 @@ export function toA11yRows(job, results, { error = '', ms = 0, finalUrl = null }
  */
 /* c8 ignore start */
 async function inPage({ tags, maxNodes }) {
-  const results = await window.axe.run(document, { runOnly: { type: 'tag', values: tags }, resultTypes: ['violations', 'incomplete'] });
+  // css-orientation-lock (1.3.4) is experimental in axe, so off unless asked for.
+  const results = await window.axe.run(document, { runOnly: { type: 'tag', values: tags }, rules: { 'css-orientation-lock': { enabled: true } }, resultTypes: ['violations', 'incomplete'] });
   const find = (target) => {
     let root = document;
     let el = null;
@@ -229,12 +233,12 @@ async function inPage({ tags, maxNodes }) {
   }
   // Passed and not-applicable rules: ids and tags only, for coverage.
   const slim = (l) => l.map((r) => ({ id: r.id, tags: r.tags, impact: r.impact }));
-  return { testEngine: results.testEngine, violations: results.violations, incomplete: results.incomplete, passes: slim(results.passes), inapplicable: slim(results.inapplicable) };
+  return { testEngine: results.testEngine, violations: results.violations, incomplete: results.incomplete, passes: slim(results.passes), inapplicable: slim(results.inapplicable), looked: [] };
 }
 /* c8 ignore stop */
 
 /** Scan one page at one viewport. Returns axe's (trimmed) results and the address the page ended on. */
-export async function scanPage(url, device, { auth = null, guard = createGuard(), userAgentMarker = 'PerfWatch-Lab', extras = true, log = () => {} } = {}) {
+export async function scanPage(url, device, { auth = null, guard = createGuard(), userAgentMarker = 'PerfWatch-Lab', extras = true, interact = true, log = () => {} } = {}) {
   return withPage(async (page) => {
     await intercept(page, { auth, url, guard });
     await page.setViewport(VIEWPORTS[device] ?? VIEWPORTS.desktop);
@@ -255,29 +259,52 @@ export async function scanPage(url, device, { auth = null, guard = createGuard()
     const runAxe = () => page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE });
     const results = await runAxe();
     const finalUrl = page.url();
-    if (extras) await runExtras(page, device, results, runAxe, log);
+    if (extras) await runExtras(page, device, results, runAxe, log, { interact, url: finalUrl });
     return { results, finalUrl };
   }, { guard });
 }
 
+/** Each check's time limit; one that runs over is logged as skipped and the rest go on. */
+export const STEP_MS = 20000;
+
 /**
  * The checks axe can't do, each on its own so one going wrong only loses
  * that check (its rule then has no outcome: "not tested", not a pass).
- * Desktop: a keyboard walk, text spacing, pictures of failing elements.
- * Mobile: reflow at 320px. Both: what a screen reader would say (first, while
- * the page is as it loaded), then page states (menu open, cookie banner answered).
+ * Both: what a screen reader would say (first, while the page is as it
+ * loaded), status messages, video and audio, large targets, then page states
+ * (menu open, cookie banner answered) while noting text that appears.
+ * Desktop: sign-in fields, a keyboard walk (focus, on-focus), content on
+ * hover, text spacing, pictures of failing elements, changing controls (when
+ * the site allows it: `interact`), then reduced motion, which reloads the page.
+ * Mobile: orientation, then reflow at 320px.
  */
-export async function runExtras(page, device, results, runAxe, log = () => {}) {
-  const reader = ['screen reader', async () => { results.readout = await screenReader(page); }];
+export async function runExtras(page, device, results, runAxe, log = () => {}, { interact = true, url = page.url(), stepMs = STEP_MS } = {}) {
+  const ctx = { url };
+  results.looked ??= [];
+  const first = [
+    ['screen reader', async () => { results.readout = await screenReader(page); }],
+    ['status messages', () => statusAtLoad(page, ctx)],
+    ['media', () => media(page, results)],
+    ['target size (enhanced)', () => targetSizeEnhanced(page, results)],
+  ];
+  const states = ['page states', async () => { await startRecorder(page); return pageStates(page, results, runAxe); }];
+  const collect = ['status messages (what appeared)', () => statusCollect(page, results, ctx)];
   const steps = device === 'mobile'
-    ? [reader, ['page states', () => pageStates(page, results, runAxe)], ['reflow', () => reflow(page, results)]]
-    : [reader, ['keyboard', () => keyboardWalk(page, results)], ['text spacing', () => textSpacing(page, results)],
-      ['screenshots', () => screenshots(page, results)], ['page states', () => pageStates(page, results, runAxe)]];
+    ? [...first, states, collect, ['orientation', () => orientation(page, results, VIEWPORTS.mobile)], ['reflow', () => reflow(page, results)]]
+    : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results)], ['hover', () => hoverContent(page, results)],
+      ['text spacing', () => textSpacing(page, results)], ['screenshots', () => screenshots(page, results)], states,
+      ...(interact ? [['changing controls', () => onInput(page, results, ctx)]] : []), collect, ['reduced motion', () => reducedMotion(page, results, ctx)]];
+  results.signals = { ...results.signals, interact, steps: {} };
   for (const [name, fn] of steps) {
+    const t0 = Date.now();
+    let timer;
     try {
-      await fn();
+      await Promise.race([fn(), new Promise((_, no) => { timer = setTimeout(() => no(new Error(`over ${stepMs / 1000}s`)), stepMs); })]);
     } catch (e) {
       log(`a11y ${name} check skipped`, e.message);
+    } finally {
+      clearTimeout(timer);
+      results.signals.steps[name] = Date.now() - t0;
     }
   }
 }
@@ -286,7 +313,7 @@ export async function runExtras(page, device, results, runAxe, log = () => {}) {
 export async function handleA11y(job, scan = scanPage, { log = () => {} } = {}) {
   const t0 = Date.now();
   try {
-    const { results, finalUrl } = await scan(job.url, job.device, { auth: job.auth ?? null, log });
+    const { results, finalUrl } = await scan(job.url, job.device, { auth: job.auth ?? null, interact: job.interact !== false, log });
     return toA11yRows(job, results, { ms: Date.now() - t0, finalUrl });
   } catch (e) {
     return toA11yRows(job, null, { error: e.message || 'Scan failed', ms: Date.now() - t0 });

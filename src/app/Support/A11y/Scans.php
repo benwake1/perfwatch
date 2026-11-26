@@ -118,7 +118,7 @@ class Scans
         foreach ($pages as $p) {
             foreach (self::DEVICES as $device) {
                 $jobs[] = json_encode(['task_id' => $task->id, 'site_id' => $site->id, 'url' => $p['url'], 'device' => $device,
-                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
+                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'interact' => $site->a11y_interact !== false, 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
             }
         }
         foreach (array_chunk($jobs, 200) as $chunk) {

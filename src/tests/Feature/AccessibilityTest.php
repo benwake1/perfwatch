@@ -857,4 +857,51 @@ class AccessibilityTest extends TestCase
         $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/conformance?download=1")->assertOk()->assertHeader('Content-Disposition');
         $this->assertDatabaseHas('audit_logs', ['action' => 'a11y.conformance']);
     }
+
+    public function test_a_hint_that_found_nothing_leaves_the_criterion_for_a_person(): void
+    {
+        $criteria = ['4.1.3', '1.4.3'];
+        $g = Grade::compute($criteria, ['4.1.3' => ['looked'], '1.4.3' => ['pass']], [], 1);
+        $rows = collect($g['criteria'])->keyBy('id');
+        $this->assertSame('untested', $rows['4.1.3']['status'], 'looking and finding nothing is not a pass');
+        $this->assertTrue($rows['4.1.3']['looked']);
+        $this->assertFalse($rows['1.4.3']['looked']);
+        $this->assertSame(1, $g['coverage']['auto'], 'nor automated coverage');
+        $this->assertSame(1, $g['counts']['untested']);
+        // A fail on another page still counts.
+        $this->assertSame('fail', collect(Grade::compute($criteria, ['4.1.3' => ['looked', 'fail']], ['4.1.3' => ['impact' => 'serious', 'types' => ['Home'], 'elements' => 1]], 1)['criteria'])->firstWhere('id', '4.1.3')['status']);
+    }
+
+    public function test_no_video_or_audio_found_says_so_in_the_conformance_report(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site);
+        $media = ['id' => 'pw-media', 'outcome' => 'na', 'impact' => null, 'criteria' => ['1.2.1', '1.2.2', '1.2.3', '1.2.5', '1.4.2', '1.4.7']];
+        $status = ['id' => 'pw-status-messages', 'outcome' => 'looked', 'impact' => null, 'criteria' => ['4.1.3']];
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS, $media, $status]);
+        $this->scanRow($task, '/basket', 'desktop', [self::CONTRAST_PASS, $media, $status]);
+        $rows = collect(\App\Support\A11y\Conformance::build($site->fresh(), $task, ClickHouse::make())['rows'])->keyBy('id');
+        $this->assertSame('na', $rows['1.2.2']['conformance']);
+        $this->assertSame('No video or audio found on the 2 pages scanned.', $rows['1.2.2']['remarks']);
+        $this->assertSame('none', $rows['4.1.3']['conformance']);
+        $this->assertStringContainsString('found nothing to flag', $rows['4.1.3']['remarks']);
+    }
+
+    public function test_trying_forms_and_filters_is_on_by_default_and_can_be_turned_off(): void
+    {
+        $site = $this->site();
+        $this->assertTrue($site->fresh()->a11y_interact);
+        Scans::queue($site->fresh());
+        $this->assertTrue($this->queued[0]['interact']);
+
+        $admin = $this->admin();
+        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'interact' => false])->assertSessionHasNoErrors();
+        $this->assertFalse($site->fresh()->a11y_interact);
+        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility")->assertInertia(fn ($p) => $p->where('setup.interact', false)->etc());
+        $this->queued = [];
+        LabTask::query()->delete();
+        Scans::queue($site->fresh());
+        $this->assertFalse($this->queued[0]['interact']);
+        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'interact' => 'yes'])->assertSessionHasErrors('interact');
+    }
 }

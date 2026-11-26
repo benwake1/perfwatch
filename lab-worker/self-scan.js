@@ -20,9 +20,12 @@ for (const given of urls) {
   for (const device of ['desktop', 'mobile']) {
     try {
       const guard = createGuard({ allow: [u.hostname, ...(process.env.LAB_ALLOW_PRIVATE_HOSTS ?? '').split(',').filter(Boolean)] });
+      const started = Date.now();
       const { results } = await scanPage(url, device, { guard, log: (...a) => console.error(...a) });
       const failing = results.violations;
       console.log(`\n${device} ${given}: ${failing.length} failing rules, ${results.incomplete.length} to check, ${ruleOutcomes(results).filter((r) => r.outcome === 'pass').length} passed`);
+      const steps = Object.entries(results.signals?.steps ?? {}).map(([k, ms]) => `${k} ${ms}`).join(', ');
+      console.log(`  ${Date.now() - started} ms${steps ? ` (steps, ms: ${steps})` : ''}`);
       for (const r of failing) {
         // Blocking: serious or critical, at WCAG A or AA (PerfWatch's own target). AAA and best practice are listed, not counted.
         const aa = (r.tags ?? []).some((t) => /^wcag2(1|2)?a{1,2}$/.test(t));

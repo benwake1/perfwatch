@@ -10,12 +10,30 @@
 
 export const HELP_URL = 'https://www.w3.org/WAI/WCAG22/Understanding/';
 
+/**
+ * Our rules. `kind` is how much a rule can say:
+ *  - judge: can fail, and passes when it finds nothing (reliable on its own);
+ *  - hint: only ever "needs a check", pointing at elements. Finding nothing records
+ *    no outcome (listed as "looked"), never a pass, so its criterion still needs a person;
+ *  - presence: decides whether criteria apply at all: not applicable when the thing
+ *    isn't on the page, needs a check when it is.
+ */
 export const CUSTOM_RULES = {
-  'pw-focus-visible': { tags: ['wcag2aa', 'wcag247'], impact: 'serious', help: 'Keyboard focus must be visible (PerfWatch check: nothing changed when the element got focus)', url: 'focus-visible' },
-  'pw-focus-obscured': { tags: ['wcag22aa', 'wcag2411'], impact: 'moderate', help: 'Focused elements must not be hidden behind sticky headers, footers or banners (PerfWatch check)', url: 'focus-not-obscured-minimum' },
-  'pw-keyboard-trap': { tags: ['wcag2a', 'wcag212'], impact: 'critical', help: 'Keyboard focus must be able to move away from every element (PerfWatch check: Tab stayed put)', url: 'no-keyboard-trap' },
-  'pw-reflow': { tags: ['wcag21aa', 'wcag1410'], impact: 'serious', help: 'Content must fit 320 CSS pixels wide without scrolling sideways (PerfWatch check)', url: 'reflow' },
-  'pw-text-spacing': { tags: ['wcag21aa', 'wcag1412'], impact: 'moderate', help: 'Text must not be cut off when people increase line, letter and word spacing (PerfWatch check)', url: 'text-spacing' },
+  'pw-focus-visible': { kind: 'judge', tags: ['wcag2aa', 'wcag247'], impact: 'serious', help: 'Keyboard focus must be visible (PerfWatch check: nothing changed when the element got focus)', url: 'focus-visible' },
+  'pw-focus-obscured': { kind: 'judge', tags: ['wcag22aa', 'wcag2411'], impact: 'moderate', help: 'Focused elements must not be hidden behind sticky headers, footers or banners (PerfWatch check)', url: 'focus-not-obscured-minimum' },
+  'pw-keyboard-trap': { kind: 'judge', tags: ['wcag2a', 'wcag212'], impact: 'critical', help: 'Keyboard focus must be able to move away from every element (PerfWatch check: Tab stayed put)', url: 'no-keyboard-trap' },
+  'pw-reflow': { kind: 'judge', tags: ['wcag21aa', 'wcag1410'], impact: 'serious', help: 'Content must fit 320 CSS pixels wide without scrolling sideways (PerfWatch check)', url: 'reflow' },
+  'pw-text-spacing': { kind: 'judge', tags: ['wcag21aa', 'wcag1412'], impact: 'moderate', help: 'Text must not be cut off when people increase line, letter and word spacing (PerfWatch check)', url: 'text-spacing' },
+  'pw-status-messages': { kind: 'hint', tags: ['wcag21aa', 'wcag413'], impact: 'moderate', help: 'Status messages must be announced without moving focus (PerfWatch check: messages, basket counts and text that appeared outside a live region)', url: 'status-messages' },
+  'pw-hover-content': { kind: 'judge', tags: ['wcag21aa', 'wcag1413'], impact: 'serious', help: 'Content shown on hover or focus must close with Escape, stay while the pointer is over it, and not vanish by itself (PerfWatch check)', url: 'content-on-hover-or-focus' },
+  'pw-on-focus': { kind: 'judge', tags: ['wcag2a', 'wcag321'], impact: 'serious', help: 'Moving keyboard focus to an element must not load a page, open a window or move focus somewhere else (PerfWatch check)', url: 'on-focus' },
+  'pw-on-input': { kind: 'judge', tags: ['wcag2a', 'wcag322'], impact: 'serious', help: 'Changing a select, checkbox or radio button must not load a page or submit a form by itself (PerfWatch check: requests blocked, nothing sent)', url: 'on-input' },
+  'pw-orientation': { kind: 'judge', tags: ['wcag21aa', 'wcag134'], impact: 'serious', help: 'Content must work in both portrait and landscape (PerfWatch check: the phone screen turned sideways and back)', url: 'orientation' },
+  'pw-target-size-enhanced': { kind: 'judge', tags: ['wcag21aaa', 'wcag255'], impact: 'minor', help: 'Controls should be at least 44 by 44 CSS pixels (PerfWatch check; links in a sentence and controls the browser draws are exempt)', url: 'target-size-enhanced' },
+  'pw-focus-obscured-enhanced': { kind: 'judge', tags: ['wcag22aaa', 'wcag2412'], impact: 'minor', help: 'Focused elements should not be even partly hidden behind sticky headers, footers or banners (PerfWatch check)', url: 'focus-not-obscured-enhanced' },
+  'pw-reduced-motion': { kind: 'judge', tags: ['wcag21aaa', 'wcag233'], impact: 'moderate', help: 'Motion started by scrolling must stop when people ask for reduced motion (PerfWatch check: the page scrolled with and without the setting)', url: 'animation-from-interactions' },
+  'pw-auth': { kind: 'judge', tags: ['wcag22aa', 'wcag338', 'wcag22aaa', 'wcag339'], impact: 'serious', help: 'Signing in must not depend on remembering or retyping: allow pasting and password managers, and offer a way past puzzles (PerfWatch check)', url: 'accessible-authentication-minimum' },
+  'pw-media': { kind: 'presence', tags: ['wcag2a', 'wcag121', 'wcag122', 'wcag123', 'wcag2aa', 'wcag124', 'wcag125', 'wcag2aaa', 'wcag126', 'wcag127', 'wcag128', 'wcag129', 'wcag142', 'wcag147'], impact: 'moderate', help: 'Video and audio need captions, transcripts or audio description, and sound that plays by itself needs a way to stop it (PerfWatch check: lists each player for a person to check)', url: 'captions-prerecorded' },
 };
 
 export const MAX_TABS = 60;
@@ -31,11 +49,21 @@ export function rule(id, nodes = [], summary = '') {
   };
 }
 
-/** Sort our findings into axe's lists: failures, needs a check, passed, or not applicable. */
-export function place(results, id, { fail = [], review = [], tested = true }) {
+/**
+ * Sort our findings into axe's lists: failures, needs a check, passed, or not
+ * applicable, by the rule's kind. With nothing found: a judge rule passes (or
+ * is not applicable when there was nothing to test); a hint rule records no
+ * outcome, only that it looked; a presence rule is not applicable. `pass:
+ * false` stops a judge rule passing when it found nothing to test against.
+ */
+export function place(results, id, { fail = [], review = [], tested = true, pass = true }) {
+  const { kind = 'judge', tags } = CUSTOM_RULES[id];
   if (fail.length) results.violations.push(rule(id, fail));
   if (review.length) results.incomplete.push(rule(id, review));
-  if (!fail.length && !review.length) (tested ? results.passes : results.inapplicable).push({ id, tags: CUSTOM_RULES[id].tags, impact: null });
+  if (fail.length || review.length) return;
+  if (kind === 'hint' || (kind === 'judge' && tested && !pass)) (results.looked ??= []).push({ id, tags, impact: null });
+  else if (kind === 'presence' || !tested) results.inapplicable.push({ id, tags, impact: null });
+  else results.passes.push({ id, tags, impact: null });
 }
 
 /**
@@ -68,7 +96,7 @@ export function mergeState(results, stateResults, state) {
 // ---- In the page. Each function is sent to the browser on its own, so helpers live inside. ----
 
 /** Installs window.__pw: describing elements, a CSS path, and the focus state. */
-function installHelpers() {
+export function installHelpers() {
   if (window.__pw) return;
   const cssPath = (el) => {
     if (!(el instanceof Element)) return '';
@@ -132,10 +160,12 @@ function focusState() {
   const before = pw.before.get(el);
   const changed = before === undefined ? true : before !== pw.lookAll(el);
   // Covered: every sample point inside the element hits something else that's fixed or sticky.
+  // Partly covered (2.4.12): any sample point does.
   let covered = false;
+  let partly = false;
   if (visible) {
-    const pts = [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85]].map(([x, y]) => [r.left + r.width * x, r.top + r.height * y]);
-    covered = pts.every(([x, y]) => {
+    const pts = [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85], [0.5, 0.1], [0.5, 0.9], [0.1, 0.5], [0.9, 0.5]].map(([x, y]) => [r.left + r.width * x, r.top + r.height * y]);
+    const hits = pts.map(([x, y]) => {
       if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return false;
       const hit = document.elementFromPoint(x, y);
       if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return false;
@@ -145,8 +175,48 @@ function focusState() {
       }
       return false;
     });
+    covered = hits.slice(0, 5).every(Boolean);
+    partly = hits.some(Boolean);
   }
-  return { end: false, key: pw.cssPath(el) + '|' + el.outerHTML.length, iframe: el.tagName === 'IFRAME', node: pw.describe(el), changed, visible, covered };
+  return { end: false, opened: window.__pwOpened?.length ?? 0, key: pw.cssPath(el) + '|' + el.outerHTML.length, iframe: el.tagName === 'IFRAME', node: pw.describe(el), changed, visible, covered, partly };
+}
+
+/** Records focus moving in the page, so a Tab press that ends up somewhere else (or nowhere) shows. */
+function focusLog(on) {
+  const pw = window.__pw;
+  if (!on) { pw.focusOff?.(); return null; }
+  pw.focusEvents = [];
+  const rec = (type) => (e) => pw.focusEvents.push({ type, path: e.target instanceof Element ? pw.cssPath(e.target) : '', to: e.relatedTarget instanceof Element ? pw.cssPath(e.relatedTarget) : '' });
+  const fin = rec('in');
+  const fout = rec('out');
+  document.addEventListener('focusin', fin, true);
+  document.addEventListener('focusout', fout, true);
+  pw.focusOff = () => { document.removeEventListener('focusin', fin, true); document.removeEventListener('focusout', fout, true); };
+  return null;
+}
+
+/** The focus events since the last call, and whether `a` contains `b` (both CSS paths). */
+function takeFocusEvents() {
+  const pw = window.__pw;
+  const ev = pw.focusEvents ?? [];
+  pw.focusEvents = [];
+  const ins = ev.filter((e) => e.type === 'in');
+  // Focus moved by itself: a second element got focus after the one Tab moved to, and isn't inside it (a widget passing focus to its active child is fine).
+  let moved = null;
+  if (ins.length >= 2) {
+    const first = document.querySelector(ins[0].path);
+    const last = document.querySelector(ins.at(-1).path);
+    if (first && last && first !== last && !first.contains(last)) moved = { from: ins[0].path, to: ins.at(-1).path };
+  }
+  // Blurred itself: focus went in, then out to nothing, with no Tab in between.
+  const lastIn = ins.at(-1);
+  const blurred = lastIn && ev.at(-1)?.type === 'out' && ev.at(-1).path === lastIn.path && !ev.at(-1).to ? lastIn.path : null;
+  return { moved, blurred };
+}
+
+function describePath(path, why) {
+  const el = path ? document.querySelector(path) : null;
+  return el ? window.__pw.describe(el, why) : null;
 }
 
 /** Text that is cut off now but wasn't when `mark` was true: an overflow:hidden box too small for its text. */
@@ -278,41 +348,203 @@ function framed(target, on) {
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** Tab through the page: focus visible (2.4.7), not hidden (2.4.11), no trap (2.1.2). */
+/**
+ * Tab through the page: focus visible (2.4.7), not hidden (2.4.11) or partly
+ * hidden (2.4.12), no trap (2.1.2), and nothing happening on focus alone
+ * (3.2.1). Runs inside guarded(), so a focus that would load a page is
+ * stopped and noted instead.
+ */
 export async function keyboardWalk(page, results) {
   await page.evaluate(installHelpers);
   const count = await page.evaluate(snapshotFocusables);
+  const ids = ['pw-focus-visible', 'pw-focus-obscured', 'pw-focus-obscured-enhanced', 'pw-keyboard-trap', 'pw-on-focus'];
   if (!count) {
-    for (const id of ['pw-focus-visible', 'pw-focus-obscured', 'pw-keyboard-trap']) place(results, id, { tested: false });
+    for (const id of ids) place(results, id, { tested: false });
     return;
   }
   const invisible = [];
   const covered = [];
+  const partly = [];
   const trapped = [];
+  const onFocus = [];
   const seen = new Set();
-  let last = null;
-  let same = 0;
-  for (let i = 0; i < Math.min(MAX_TABS, count + 2); i++) {
-    await page.keyboard.press('Tab');
-    const s = await page.evaluate(focusState);
-    if (s.end) break;
-    if (s.key === last && !s.iframe) {
-      if (++same >= 2) { trapped.push(s.node); break; }
-      continue;
+  const { watch } = await guarded(page, async (w) => {
+    await page.evaluate(focusLog, true);
+    let last = null;
+    let same = 0;
+    let tried = 0;
+    let opened = 0;
+    let windows = 0;
+    for (let i = 0; i < Math.min(MAX_TABS, count + 2); i++) {
+      await page.keyboard.press('Tab');
+      const s = await page.evaluate(focusState);
+      const f = await page.evaluate(takeFocusEvents);
+      // Something tried to load a page or open a window as focus arrived.
+      const nav = w.tried.slice(tried).find((t) => t.type === 'Document');
+      tried = w.tried.length;
+      const win = w.opened.length > opened || (s.opened ?? 0) > windows;
+      opened = w.opened.length;
+      windows = s.opened ?? windows;
+      if (!s.end && (nav || win)) onFocus.push({ ...s.node, why: nav ? `Focusing this element tried to load ${nav.url.slice(0, 120)} (stopped by the scan).` : 'Focusing this element opened a new window or tab.' });
+      if (f.moved && !s.end) {
+        const n = await page.evaluate(describePath, f.moved.from, 'When this element got focus, focus moved somewhere else by itself.');
+        if (n) onFocus.push(n);
+      }
+      if (s.end) {
+        if (f.blurred) {
+          const n = await page.evaluate(describePath, f.blurred, 'This element took focus away from itself as soon as it got it, so keyboard users can\u2019t reach it.');
+          if (n) onFocus.push(n);
+        }
+        break;
+      }
+      if (s.key === last && !s.iframe) {
+        if (++same >= 2) { trapped.push(s.node); break; }
+        continue;
+      }
+      same = 0;
+      last = s.key;
+      if (seen.has(s.key)) break; // back to the start: walked the whole page
+      seen.add(s.key);
+      if (!s.visible) continue; // skip links and the like are off screen until focused; covered elsewhere
+      if (!s.changed) invisible.push({ ...s.node, why: 'Nothing about this element (or its parent) looked different with keyboard focus on it.' });
+      if (s.covered) covered.push({ ...s.node, why: 'With focus on it, this element was completely behind a fixed or sticky element.' });
+      else if (s.partly) partly.push({ ...s.node, why: 'With focus on it, part of this element was behind a fixed or sticky element.' });
     }
-    same = 0;
-    last = s.key;
-    if (seen.has(s.key)) break; // back to the start: walked the whole page
-    seen.add(s.key);
-    if (!s.visible) continue; // skip links and the like are off screen until focused; covered elsewhere
-    if (!s.changed) invisible.push({ ...s.node, why: 'Nothing about this element (or its parent) looked different with keyboard focus on it.' });
-    if (s.covered) covered.push({ ...s.node, why: 'With focus on it, this element was completely behind a fixed or sticky element.' });
-  }
+    await page.evaluate(focusLog, false);
+  });
   const tested = seen.size > 0;
   place(results, 'pw-focus-visible', { fail: invisible, tested });
   place(results, 'pw-focus-obscured', { fail: covered, tested });
+  // Fully hidden is partly hidden too.
+  place(results, 'pw-focus-obscured-enhanced', { fail: [...covered, ...partly], tested });
   place(results, 'pw-keyboard-trap', { fail: trapped, tested });
+  place(results, 'pw-on-focus', { fail: dedupe(onFocus), tested: tested || onFocus.length > 0 });
+  results.signals = { ...results.signals, focusBlocked: watch.tried.length };
   await page.evaluate(() => document.activeElement?.blur?.());
+}
+
+/** One node per element. */
+export function dedupe(nodes) {
+  const seen = new Set();
+  return nodes.filter((n) => {
+    const k = JSON.stringify(n.target);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+}
+
+/** Stop anything opening a new window: window.open, and links or forms with a target. */
+function windowTrap(on) {
+  const t = window.__pwTrap;
+  if (!on) {
+    if (t) {
+      window.open = t.open;
+      document.removeEventListener('click', t.click, true);
+      document.removeEventListener('submit', t.submit, true);
+      window.__pwTrap = null;
+    }
+    return null;
+  }
+  if (t) return null;
+  const opened = (window.__pwOpened = []);
+  const away = (target) => target && !['_self', '_parent', '_top', ''].includes(target.toLowerCase());
+  const trap = { open: window.open };
+  window.open = function open(url) { opened.push(String(url ?? '')); return null; };
+  trap.click = (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a[href], area[href]') : null;
+    if (a && away(a.getAttribute('target'))) { opened.push(a.href); e.preventDefault(); }
+  };
+  trap.submit = (e) => {
+    if (away(e.target?.getAttribute?.('target'))) { opened.push(e.target.action); e.preventDefault(); }
+  };
+  document.addEventListener('click', trap.click, true);
+  document.addEventListener('submit', trap.submit, true);
+  window.__pwTrap = trap;
+  return null;
+}
+
+/** Static files a page may fetch while we act on it: stylesheets, scripts, fonts, images, media. */
+const STATIC = new Set(['Stylesheet', 'Script', 'Font', 'Image', 'Media', 'Manifest', 'TextTrack']);
+
+/**
+ * Run `fn` with every request it starts blocked, except GETs for static
+ * files, so nothing we do to a page (changing a select, pressing Tab) can
+ * send anything to the site or load another page. Navigations are aborted
+ * (the page stays put); new windows are closed. `fn` gets a live `watch`
+ * ({ tried, opened }) to see what was stopped as it goes.
+ */
+export async function guarded(page, fn) {
+  const cdp = await page.createCDPSession();
+  const watch = { tried: [], opened: [] };
+  cdp.on('Fetch.requestPaused', (e) => {
+    const { method, url } = e.request;
+    if (method === 'GET' && STATIC.has(e.resourceType)) {
+      cdp.send('Fetch.continueRequest', { requestId: e.requestId }).catch(() => {});
+      return;
+    }
+    watch.tried.push({ method, type: e.resourceType, url });
+    cdp.send('Fetch.failRequest', { requestId: e.requestId, errorReason: e.resourceType === 'Document' ? 'Aborted' : 'BlockedByClient' }).catch(() => {});
+  });
+  const self = page.target();
+  const onTarget = async (t) => {
+    if (t.opener() !== self) return;
+    watch.opened.push(t.url());
+    try { await (await t.page())?.close(); } catch {}
+  };
+  const browser = page.browser();
+  browser.on('targetcreated', onTarget);
+  const before = page.url();
+  let result;
+  try {
+    await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*', requestStage: 'Request' }] });
+    // A new tab or window is its own page, out of reach of this one's blocking: stop links and
+    // forms that open one, and window.open, in the page itself (closing it afterwards is too late).
+    await page.evaluate(windowTrap, true).catch(() => {});
+    result = await fn(watch);
+  } finally {
+    watch.opened.push(...(await page.evaluate(() => window.__pwOpened ?? []).catch(() => [])));
+    await page.evaluate(windowTrap, false).catch(() => {});
+    browser.off('targetcreated', onTarget);
+    await cdp.send('Fetch.disable').catch(() => {});
+    await cdp.detach().catch(() => {});
+  }
+  return {
+    result, watch,
+    navigated: watch.tried.some((t) => t.type === 'Document') || page.url() !== before,
+    posted: watch.tried.some((t) => t.method !== 'GET'),
+  };
+}
+
+/**
+ * Event listeners on the window (no selector) or on the elements a selector
+ * matches (at most `max`, since asking is slow), over the DevTools protocol:
+ * [{ path, types }] with each element's CSS path and the event types it
+ * listens for. Listeners added to a parent (delegated) aren't the element's.
+ */
+export async function listeners(page, selector = null, { max = 300 } = {}) {
+  await page.evaluate(installHelpers);
+  const cdp = await page.createCDPSession();
+  try {
+    const types = async (objectId) => [...new Set((await cdp.send('DOMDebugger.getEventListeners', { objectId, depth: 0 })).listeners.map((l) => l.type))].sort();
+    if (!selector) {
+      const { result } = await cdp.send('Runtime.evaluate', { expression: 'window' });
+      return [{ path: 'window', types: await types(result.objectId) }];
+    }
+    const { result } = await cdp.send('Runtime.evaluate', { expression: `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).slice(0, ${Number(max)})` });
+    const { result: props } = await cdp.send('Runtime.getProperties', { objectId: result.objectId, ownProperties: true });
+    const out = [];
+    for (const p of props) {
+      if (!/^\d+$/.test(p.name) || !p.value?.objectId) continue;
+      const t = await types(p.value.objectId);
+      if (!t.length) continue;
+      const { result: path } = await cdp.send('Runtime.callFunctionOn', { objectId: p.value.objectId, functionDeclaration: 'function () { return window.__pw.cssPath(this); }', returnByValue: true });
+      out.push({ path: path.value, types: t });
+    }
+    return out;
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
 }
 
 /** Text spacing (1.4.12): set WCAG's spacing and look for text that's newly cut off. */

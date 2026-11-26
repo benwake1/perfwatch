@@ -24,6 +24,9 @@ class Conformance
         'none' => 'Not Evaluated',
     ];
 
+    /** Criteria only about video and audio: with none found by the scan, say so rather than "not on the pages". */
+    private const MEDIA = ['1.2.1', '1.2.2', '1.2.3', '1.2.4', '1.2.5', '1.2.6', '1.2.7', '1.2.8', '1.2.9', '1.4.2', '1.4.7'];
+
     /** Everything both documents need, at the site's target (or the one asked for). */
     public static function build(Site $site, LabTask $task, ClickHouse $ch, ?string $target = null): array
     {
@@ -54,10 +57,16 @@ class Conformance
             [$level, $remarks] = match ($c['status']) {
                 'pass' => ['supports', $hand ?? "Automated checks found no failures on {$in['pages']} ".($in['pages'] === 1 ? 'page.' : 'pages.')],
                 'fail' => [$c['byHand'] || $c['types'] >= max(1, $in['types']) ? 'not' : 'partial', self::failRemarks($fails, $hand, $c, $in['types'])],
-                'na' => ['na', $hand ?? (isset($absent[$c['id']]) ? 'The site has no '.lcfirst($features[$absent[$c['id']]]['label']).'.' : 'Not on the pages scanned.')],
-                default => ['none', $reviews
-                    ? 'The scan flagged '.count($reviews).' '.(count($reviews) === 1 ? 'issue' : 'issues').' for a person to check; not yet checked by hand.'
-                    : 'Automated checks can’t decide this; not yet checked by hand.'],
+                'na' => ['na', $hand ?? match (true) {
+                    isset($absent[$c['id']]) => 'The site has no '.lcfirst($features[$absent[$c['id']]]['label']).'.',
+                    in_array($c['id'], self::MEDIA, true) => "No video or audio found on the {$in['pages']} ".($in['pages'] === 1 ? 'page' : 'pages').' scanned.',
+                    default => 'Not on the pages scanned.',
+                }],
+                default => ['none', match (true) {
+                    (bool) $reviews => 'The scan flagged '.count($reviews).' '.(count($reviews) === 1 ? 'issue' : 'issues').' for a person to check; not yet checked by hand.',
+                    $c['looked'] ?? false => 'The scan looked for this and found nothing to flag; not yet checked by hand.',
+                    default => 'Automated checks can’t decide this; not yet checked by hand.',
+                }],
             };
             $rows[] = ['id' => $c['id'], 'name' => $c['name'], 'level' => $c['level'], 'conformance' => $level, 'label' => self::LEVELS[$level], 'remarks' => $remarks,
                 'problems' => array_values(array_unique(array_map(fn ($i) => $i['help'], $fails))), 'understanding' => ManualChecks::understanding($c['id'])];

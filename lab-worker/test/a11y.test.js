@@ -111,17 +111,21 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
   const guard = () => createGuard({ allow: ['127.0.0.1'] });
+  // The behaviour checks (a11y-behaviour.test.js has their own fixtures) are left out of these exact lists.
+  const behaviour = new Set(['pw-status-messages', 'pw-hover-content', 'pw-on-focus', 'pw-on-input', 'pw-orientation', 'css-orientation-lock',
+    'pw-target-size-enhanced', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media']);
+  const ids = (list) => list.map((v) => v.id).filter((id) => !behaviour.has(id));
   try {
     for (const device of ['desktop', 'mobile']) {
       const broken = await scanPage(`${base}/broken`, device, { guard: guard() });
-      assert.deepEqual(broken.results.violations.map((v) => v.id).sort(),
+      assert.deepEqual(ids(broken.results.violations).sort(),
         ['button-name', 'color-contrast', 'document-title', 'html-has-lang', 'image-alt', 'label', 'link-name'], device);
       const ok = await scanPage(`${base}/ok`, device, { guard: guard() });
-      assert.deepEqual(ok.results.violations.map((v) => v.id), [], device);
+      assert.deepEqual(ids(ok.results.violations), [], device);
       // Our own checks: keyboard focus and text spacing on desktop, reflow on mobile, and the menu opened on both.
       const extras = await scanPage(`${base}/extras`, device, { guard: guard(), log: (...a) => console.log(...a) });
       const failing = Object.fromEntries(extras.results.violations.map((v) => [v.id, v]));
-      assert.deepEqual(Object.keys(failing).sort(), device === 'desktop'
+      assert.deepEqual(Object.keys(failing).filter((id) => !behaviour.has(id)).sort(), device === 'desktop'
         ? ['image-alt', 'link-name', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'link-name', 'pw-reflow'], device);
       assert.ok(['image-alt', 'link-name'].every((id) => failing[id].nodes.every((n) => n.state === 'menu open')), 'the menu link is only there with the menu open');
       if (device === 'desktop') {

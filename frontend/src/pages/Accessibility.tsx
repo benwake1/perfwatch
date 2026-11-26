@@ -156,6 +156,7 @@ type Props = ShellProps & {
     sampleChoices: number[];
     weekly: boolean;
     shared: boolean;
+    interact: boolean;
     maxPages: number;
     maxUrls: number;
     origin: string;
@@ -2274,7 +2275,7 @@ function LawSuggester({ onPick }: { onPick: (ids: string[]) => void }) {
 }
 
 function Settings({ target, targets, siteLaws, allLaws, setup, url }: Props & { url: string }) {
-  const form = useForm({ target, laws: siteLaws, sample: setup.sample, weekly: setup.weekly, shared: setup.shared, github_repo: setup.githubRepo ?? "" });
+  const form = useForm({ target, laws: siteLaws, sample: setup.sample, weekly: setup.weekly, shared: setup.shared, interact: setup.interact, github_repo: setup.githubRepo ?? "" });
   const toggleLaw = (id: string, on: boolean) => form.setData("laws", on ? [...form.data.laws, id] : form.data.laws.filter((l) => l !== id));
   return (
     <Section title="Accessibility settings" description="What the headline grade is measured against, which laws to show, and how many pages each scan covers.">
@@ -2339,6 +2340,14 @@ function Settings({ target, targets, siteLaws, allLaws, setup, url }: Props & { 
         </Field>
         <CheckField id="set-weekly" checked={form.data.weekly} onChange={(v) => form.setData("weekly", v)} hint="Scans run after lab tests, so they don’t hold them up.">
           Scan every week
+        </CheckField>
+        <CheckField
+          id="set-interact"
+          checked={form.data.interact}
+          onChange={(v) => form.setData("interact", v)}
+          hint="Changes sort-by and filter controls to see whether they reload the page or submit by themselves. Every request they start is blocked, nothing is typed in, and buttons like add to basket or buy are never pressed."
+        >
+          Let the scan try forms and filters. Nothing is sent.
         </CheckField>
         <CheckField
           id="set-shared"

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The fake shop, fixed: nothing for the behaviour checks to find</title>
+  <style>
+    body { font: 16px/1.5 sans-serif; margin: 0; padding: 70px 1rem 0; color: #111; background: #fff; }
+    a { color: #036; }
+    /* Room under the fixed header, so focus is never behind it */
+    .top { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #eee; z-index: 5; }
+    .top a { margin-left: 300px; }
+    /* Every control at least 44 by 44 */
+    a, button, input:not([type=checkbox]), select { display: inline-block; box-sizing: border-box; min-height: 44px; min-width: 44px; }
+    .icon { width: 44px; height: 44px; padding: 0; }
+    /* Hover content: closes with Escape, can be hovered, stays put */
+    .tip { position: relative; display: inline-block; padding: 12px; }
+    .tip .bubble { display: none; position: absolute; top: 100%; left: 0; width: 200px; background: #ffd; padding: 8px; }
+    .tip:hover .bubble { display: block; }
+    .tip.closed .bubble { display: none; }
+    #jsTip, #timedTip { position: relative; display: inline-block; padding: 12px; }
+    .pop { position: absolute; top: 100%; left: 0; width: 200px; background: #ffd; padding: 8px; }
+    .pop[hidden] { display: none; }
+    .hero { height: 200px; background: #cde; }
+    .spacer { height: 2600px; }
+  </style>
+</head>
+<body>
+  <div class="top">
+    <a href="/" id="home">Shop</a>
+    <a href="/cart" class="minicart">Basket <span class="count">2</span></a>
+  </div>
+  <!-- One polite live region for messages, in the page from the start -->
+  <div id="messages" role="status"><div class="message success">Added to basket: Red trainers</div></div>
+  <div class="page">
+    <a href="#products" class="under">Skip to products</a>
+    <main id="products">
+      <h1>Shoes</h1>
+      <p><label for="jump">Jump to</label> <input id="jump"></p>
+      <form action="/search" method="get" id="sorter">
+        <label for="sort">Sort by</label>
+        <select id="sort" name="sort"><option>Relevance</option><option>Price</option></select>
+        <button type="submit">Sort</button>
+      </form>
+      <label for="currency">Currency</label>
+      <select id="currency"><option>GBP</option><option>EUR</option></select>
+      <p><label><input type="checkbox" id="red" name="colour"> Red</label></p>
+      <p class="toolbar-amount" aria-live="polite">12 results</p>
+      <button type="button" class="icon" aria-label="Add to wishlist">&#9825;</button>
+      <span class="tip" tabindex="0">Delivery<span class="bubble">Free over £50</span></span>
+      <span id="jsTip" tabindex="0">Returns<span id="jsPop" class="pop" hidden>30 days to return</span></span>
+      <span id="timedTip" tabindex="0">Sizes<span id="timedPop" class="pop" hidden>Runs small</span></span>
+      <div class="hero" id="hero" style="transform: translateY(0px)">Summer sale</div>
+      <form action="/account/login" method="post" id="signin">
+        <h2>Sign in</h2>
+        <p><label for="email">Email</label> <input id="email" type="email" autocomplete="username"></p>
+        <p><label for="password">Password</label> <input id="password" type="password" autocomplete="current-password"></p>
+        <button type="submit">Sign in</button>
+      </form>
+      <div class="spacer"></div>
+    </main>
+  </div>
+  <div id="cookie-banner"><p>We use cookies.</p><button type="button" id="reject">Reject all</button></div>
+  <script>
+    for (const id of ['jsTip', 'timedTip']) {
+      const t = document.getElementById(id);
+      const p = t.querySelector('.pop');
+      t.addEventListener('mouseenter', () => { p.hidden = false; });
+      t.addEventListener('mouseleave', () => { p.hidden = true; });
+    }
+    for (const t of document.querySelectorAll('.tip')) t.addEventListener('mouseleave', () => t.classList.remove('closed'));
+    // Escape closes whatever is showing.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      for (const p of document.querySelectorAll('.pop')) p.hidden = true;
+      for (const t of document.querySelectorAll('.tip')) t.classList.add('closed');
+    });
+    // The filter updates a count that's in a live region; the message goes in the existing one.
+    document.getElementById('red').addEventListener('change', (e) => {
+      document.querySelector('.toolbar-amount').textContent = e.target.checked ? '4 results' : '12 results';
+    });
+    // Parallax only for people who haven't asked for less motion.
+    const hero = document.getElementById('hero');
+    addEventListener('scroll', () => {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      hero.style.transform = `translateY(${Math.round(scrollY * 0.3)}px)`;
+    });
+    document.getElementById('reject').addEventListener('click', () => {
+      document.getElementById('cookie-banner').remove();
+      document.getElementById('messages').textContent = 'Cookie preferences saved';
+    });
+  </script>
+</body>
+</html>

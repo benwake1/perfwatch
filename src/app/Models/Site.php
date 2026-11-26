@@ -52,6 +52,7 @@ class Site extends Model
             'a11y_urls' => 'array',
             'a11y_weekly' => 'boolean',
             'a11y_shared' => 'boolean',
+            'a11y_interact' => 'boolean',
             'a11y_absent' => 'array',
             'a11y_last_queued_at' => 'datetime',
         ];

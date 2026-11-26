@@ -27,7 +27,8 @@ class Grade
 
     /**
      * @param  list<string>  $criteria  the criteria to grade against, e.g. Registry::criteriaFor('2.2', 'AA')
-     * @param  array<string, list<string>>  $outcomes  criterion → the rule outcomes seen for it (fail, review, pass, na)
+     * @param  array<string, list<string>>  $outcomes  criterion → the rule outcomes seen for it (fail, review, pass, na, and
+     *                                                looked: a hint the scan ran that found nothing, which decides nothing)
      * @param  array<string, array{impact: string, types: list<string>, elements: int}>  $failures  criterion → its failing elements
      * @param  int  $typesScanned  page types scanned without an error
      * @param  list<string>  $journeyTypes  page types on a key journey (failures there weigh more)
@@ -76,7 +77,9 @@ class Grade
                 }
             }
             $f = $failures[$c] ?? null;
-            (($scanned[$c] ?? []) || ($f && array_diff($f['types'], [self::BY_HAND]))) && $auto++;
+            // "looked" alone isn't automated coverage: the scan searched and found nothing, a person still decides.
+            $decided = array_diff($scanned[$c] ?? [], ['looked']);
+            ($decided || ($f && array_diff($f['types'], [self::BY_HAND]))) && $auto++;
             $hand = $applied[$c] ?? null;
             if ($f) {
                 $status = 'fail';
@@ -105,6 +108,7 @@ class Grade
                 'id' => $c, 'name' => $names[$c]['name'] ?? $c, 'level' => $names[$c]['level'] ?? '',
                 'status' => $status, 'impact' => $f['impact'] ?? null, 'elements' => (int) ($f['elements'] ?? 0),
                 'types' => count($f['types'] ?? []), 'penalty' => round($p, 2), 'byHand' => $hand !== null,
+                'looked' => $status === 'untested' && in_array('looked', $seen, true),
             ];
         }
 

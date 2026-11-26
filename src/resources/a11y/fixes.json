@@ -245,6 +245,56 @@
       "why": "Text cut off by its box can't be read. Let the box grow, or wrap the text.",
       "before": ".btn { height: 32px; white-space: nowrap; overflow: hidden; }",
       "after": ".btn { min-height: 32px; white-space: normal; }"
+    },
+    "pw-status-messages": {
+      "why": "A message that appears without focus moving to it (added to basket, 12 results, saved) is only read out if it's in a live region. Put one in the page from the start and change its text.",
+      "before": "<div class=\"message success\">Added to basket</div>\n<span class=\"count\">2</span>",
+      "after": "<!-- in the page from the start, empty -->\n<div id=\"messages\" role=\"status\"></div>\n<span class=\"count\" aria-live=\"polite\">2</span>\n<script>messages.textContent = 'Added to basket';</script>"
+    },
+    "pw-hover-content": {
+      "why": "Tooltips and pop-ups shown on hover or focus need to close with Escape, stay open while the pointer moves onto them, and stay until people move away.",
+      "before": "trigger.onmouseenter = () => { pop.hidden = false; setTimeout(() => pop.hidden = true, 1500); };",
+      "after": "<!-- the pop-up inside its trigger, so hovering it keeps it open -->\n<span class=\"tip\">Returns<span class=\"pop\">30 days</span></span>\n<script>\naddEventListener('keydown', (e) => { if (e.key === 'Escape') pop.hidden = true; });\n</script>"
+    },
+    "pw-on-focus": {
+      "why": "Moving focus onto something mustn't load a page, open a window, submit a form or move focus elsewhere. Wait for a click or Enter.",
+      "before": "<input id=\"jump\" onfocus=\"location.href='/elsewhere'\">",
+      "after": "<input id=\"jump\">\n<button type=\"submit\">Go</button>"
+    },
+    "pw-on-input": {
+      "why": "Changing a select, checkbox or radio button mustn't load a page or submit a form by itself unless people are told beforehand. Add a button, or say what will happen.",
+      "before": "<select name=\"sort\" onchange=\"this.form.submit()\">…</select>",
+      "after": "<select name=\"sort\">…</select>\n<button type=\"submit\">Sort</button>"
+    },
+    "pw-orientation": {
+      "why": "Pages have to work in portrait and landscape. Don't rotate the page with CSS or hide it behind a 'rotate your device' message.",
+      "before": "@media (orientation: landscape) { .page { transform: rotate(90deg); } .rotate-msg { display: block; } }",
+      "after": "/* let the layout reflow instead */\n@media (orientation: landscape) { .gallery { grid-template-columns: repeat(4, 1fr); } }"
+    },
+    "pw-target-size-enhanced": {
+      "why": "At AAA, buttons and links need to be at least 44 by 44 pixels (links in a sentence don't count). Grow the clickable area with padding rather than the icon.",
+      "before": ".icon { width: 24px; height: 24px; }",
+      "after": ".icon { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }"
+    },
+    "pw-focus-obscured-enhanced": {
+      "why": "At AAA no part of the focused element may be covered by sticky headers, footers or banners. Leave room for them when scrolling.",
+      "before": ".top { position: fixed; top: 0; height: 60px; }\nbody { padding-top: 40px; }",
+      "after": ".top { position: fixed; top: 0; height: 60px; }\nbody { padding-top: 70px; }\nhtml { scroll-padding-top: 70px; }"
+    },
+    "pw-reduced-motion": {
+      "why": "Motion caused by scrolling or other interaction (parallax, zooming, sliding in) should stop for people who've asked their system for less motion.",
+      "before": "addEventListener('scroll', () => { hero.style.transform = `translateY(${scrollY * 0.3}px)`; });",
+      "after": "const still = matchMedia('(prefers-reduced-motion: reduce)');\naddEventListener('scroll', () => {\n  if (still.matches) return;\n  hero.style.transform = `translateY(${scrollY * 0.3}px)`;\n});\n/* and in CSS */\n@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }"
+    },
+    "pw-auth": {
+      "why": "Signing in mustn't depend on remembering or retyping a password: let people paste and let password managers fill it in, and give CAPTCHAs an alternative.",
+      "before": "<input type=\"password\" autocomplete=\"new-password\" onpaste=\"return false\">",
+      "after": "<input type=\"email\" autocomplete=\"username\">\n<input type=\"password\" autocomplete=\"current-password\">"
+    },
+    "pw-media": {
+      "why": "Video and audio need captions, transcripts or audio description, and sound that plays by itself needs a way to stop it. The scan only finds the players; someone has to check each one.",
+      "before": "<video src=\"/story.mp4\" autoplay controls></video>",
+      "after": "<video src=\"/story.mp4\" controls muted>\n  <track kind=\"captions\" src=\"/story.en.vtt\" srclang=\"en\" label=\"English\" default>\n  <track kind=\"descriptions\" src=\"/story.desc.vtt\" srclang=\"en\">\n</video>\n<a href=\"/story-transcript\">Read the transcript</a>"
     }
   }
 }
