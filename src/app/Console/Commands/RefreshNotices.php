@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\Site;
+use App\Support\A11y\ManualChecks;
 use App\Support\ClickHouse;
 use App\Support\LabBudgets;
 use App\Support\MissAlerts;
@@ -49,6 +50,15 @@ class RefreshNotices extends Command
                     $failed = true;
                     $this->error("{$site->name} $kind: {$e->getMessage()}");
                 }
+            }
+            try {
+                // Accessibility results checked by hand that expire soon, have expired, or may be out of date.
+                $found = ManualChecks::notices($site, $ch);
+                Notices::sync($site, 'a11y_manual', $found);
+                $this->alerts(ManualChecks::remind($site, $found));
+            } catch (Throwable $e) {
+                $failed = true;
+                $this->error("{$site->name} accessibility checks: {$e->getMessage()}");
             }
             try {
                 [$missed, $unknown] = MissAlerts::targets($site, $ch);

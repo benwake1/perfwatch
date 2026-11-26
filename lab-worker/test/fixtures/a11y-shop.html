@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seeded failures: a fake shop for the behaviour checks</title>
+  <style>
+    body { font: 16px/1.5 sans-serif; margin: 0; padding: 40px 1rem 0; color: #111; background: #fff; }
+    a { color: #036; }
+    /* pw-focus-obscured-enhanced (2.4.12): a fixed header over the top of the first link */
+    .top { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #eee; z-index: 5; }
+    .top a { margin-left: 300px; }
+    .under { display: inline-block; height: 24px; }
+    /* pw-target-size-enhanced (2.5.5): a 24px icon button */
+    .icon { width: 24px; height: 24px; padding: 0; }
+    /* pw-hover-content (1.4.13): shown on hover, no way to close it with Escape */
+    .tip { position: relative; display: inline-block; padding: 12px; }
+    .tip .bubble { display: none; position: absolute; top: 100%; left: 0; width: 200px; background: #ffd; padding: 8px; }
+    .tip:hover .bubble { display: block; }
+    #jsTip, #timedTip { display: inline-block; padding: 12px; }
+    .pop { position: absolute; width: 200px; background: #ffd; padding: 8px; }
+    .pop[hidden] { display: none; }
+    .hero { height: 200px; background: #cde; }
+    .spacer { height: 2600px; }
+    /* pw-gestures (2.5.1, 2.5.7): a swipe-only carousel and gallery, a drag-only price slider */
+    .swiper, #gallery { overflow: hidden; width: 300px; }
+    .swiper-wrapper, .strip { display: flex; width: 900px; }
+    .swiper-slide, .strip div { width: 300px; flex: none; height: 60px; background: #eef; }
+    .noUi-target { position: relative; width: 200px; height: 6px; background: #888; margin: 20px 0; }
+    .noUi-handle { position: absolute; left: 20px; top: -9px; width: 24px; height: 24px; background: #036; border-radius: 50%; }
+    /* pw-non-text-contrast (1.4.11): a faint field edge, a pale icon, a pale focus outline */
+    .faint { border: 1px solid #ddd; background: #fff; }
+    .pale-focus:focus { outline: 2px solid #eee; }
+    /* pw-focus-order (2.4.3): focus lands on something you can't see */
+    .ghost { opacity: 0; }
+    /* pw-visual-presentation (1.4.8): justified, tightly spaced paragraphs */
+    .terms p { text-align: justify; line-height: 1.2; }
+    .banner { display: block; width: 600px; height: 100px; }
+    /* pw-orientation (1.3.4): landscape on a phone turns the page and asks people to rotate */
+    .rotate-msg { display: none; }
+    @media (orientation: landscape) and (max-width: 900px) {
+      .page { transform: rotate(90deg); }
+      .rotate-msg { display: block; }
+    }
+  </style>
+</head>
+<body>
+  <div class="top"><nav aria-label="Main">
+    <a href="/" id="home">Shop</a>
+    <!-- pw-status-messages (4.1.3): a basket count with no live region anywhere -->
+    <a href="/cart" class="minicart">Basket <span class="count">2</span></a>
+  </nav></div>
+  <p class="rotate-msg">Please rotate your device to portrait</p>
+  <div class="page">
+    <a href="#products" class="under">Skip to products</a>
+    <main id="products">
+      <h1>Shoes</h1>
+      <!-- pw-status-messages: a message outside a live region -->
+      <div class="message success">Added to basket: Red trainers</div>
+      <!-- pw-on-focus (3.2.1): focusing this loads another page -->
+      <p><label for="jump">Jump to</label> <input id="jump" onfocus="location.href='/elsewhere'"></p>
+      <!-- pw-on-input (3.2.2): sort submits on change, currency loads a page on change -->
+      <form action="/search" method="post" id="sorter">
+        <label for="sort">Sort by</label>
+        <select id="sort" name="sort" onchange="this.form.submit()"><option>Relevance</option><option>Price</option></select>
+      </form>
+      <label for="currency">Currency</label>
+      <select id="currency" onchange="location.href='/shop?currency=' + this.value"><option>GBP</option><option>EUR</option></select>
+      <!-- Filter: asks the site for products, updates a count outside a live region, shows a toast -->
+      <p><label><input type="checkbox" id="red" name="colour"> Red</label></p>
+      <p class="toolbar-amount">12 results</p>
+      <button type="button" class="icon" aria-label="Add to wishlist">&#9825;</button>
+      <!-- pw-hover-content (1.4.13) -->
+      <span class="tip" tabindex="0">Delivery<span class="bubble">Free over £50</span></span>
+      <span id="jsTip" tabindex="0">Returns</span><div id="jsPop" class="pop" hidden>30 days to return</div>
+      <span id="timedTip" tabindex="0">Sizes</span><div id="timedPop" class="pop" hidden>Runs small</div>
+      <!-- pw-reduced-motion (2.3.3): parallax that ignores the setting -->
+      <div class="hero" id="hero" style="transform: translateY(0px)">Summer sale</div>
+      <!-- pw-media (1.2.x): a video without captions and an embedded player -->
+      <video controls width="320" height="180"></video>
+      <iframe title="Our story" data-src="https://www.youtube.com/embed/abc123" src="about:blank" width="320" height="180"></iframe>
+      <!-- pw-auth (3.3.8): paste blocked, new-password on sign-in, a CAPTCHA -->
+      <form action="/account/login" method="post" id="signin">
+        <h2>Sign in</h2>
+        <p><label for="email">Email</label> <input id="email" type="email" autocomplete="username"></p>
+        <p><label for="password">Password</label> <input id="password" type="password" autocomplete="new-password" onpaste="return false"></p>
+        <div class="g-recaptcha" data-sitekey="test-key" style="width:300px;height:74px;background:#f5f5f5">I'm not a robot</div>
+        <button type="submit">Sign in</button>
+      </form>
+      <!-- pw-key-shortcuts (2.1.4): "/" on its own jumps to search -->
+      <p><input id="q" type="search" aria-label="Search the shop"></p>
+      <!-- pw-form-errors (3.3.1) and pw-error-suggestion (3.3.3): an error not tied to its field, saying nothing useful -->
+      <form action="/contact" method="post" id="contact" novalidate>
+        <h2>Ask us</h2>
+        <p><label for="contact-email">Email</label> <input id="contact-email" name="email" type="email" required></p>
+        <button type="submit">Send</button>
+      </form>
+      <!-- pw-gestures: no buttons anywhere near -->
+      <div class="swiper" id="looks"><div class="swiper-wrapper"><div class="swiper-slide">Look 1</div><div class="swiper-slide">Look 2</div><div class="swiper-slide">Look 3</div></div></div>
+      <div id="gallery"><div class="strip"><div>Photo 1</div><div>Photo 2</div><div>Photo 3</div></div></div>
+      <div class="price-filter"><span>Price</span><div class="noUi-target" id="price"><div class="noUi-handle" role="slider" tabindex="0" aria-label="Lowest price" aria-valuemin="0" aria-valuemax="200" aria-valuenow="20"></div></div></div>
+      <ul id="wishlist"><li draggable="true">Red trainers</li><li draggable="true">Blue sandals</li></ul>
+      <!-- pw-pointer-down (2.5.2): buys on press -->
+      <button type="button" id="buyNow">Buy now</button>
+      <!-- pw-non-text-contrast -->
+      <p><label for="promo">Promo code</label> <input id="promo" class="faint"></p>
+      <button type="button" class="close" aria-label="Close"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2L18 18M18 2L2 18" fill="none" stroke="#ddd" stroke-width="3"/></svg></button>
+      <a href="/sale" class="pale-focus">Sale</a>
+      <!-- pw-focus-order: an invisible link -->
+      <a href="/promo" class="ghost">Hidden offer</a>
+      <!-- pw-sensory (1.3.3): an instruction by colour and position -->
+      <p class="sensory">Click the green button on the right to continue.</p>
+      <!-- pw-abbreviations (3.1.4): an abbreviation with no expansion -->
+      <p>All prices include VAT.</p>
+      <!-- pw-images-of-text (1.4.5, 1.4.9): a banner that's a picture of text -->
+      <img class="banner" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='100'%3E%3Crect width='600' height='100' fill='%23036'/%3E%3C/svg%3E" alt="Summer sale: 50% off all shoes this weekend only">
+      <!-- pw-headings (2.4.6): a heading that says nothing, two fields with the same label -->
+      <h2>Heading</h2>
+      <form id="details" action="/details" method="post">
+        <p><label for="first">Name</label> <input id="first" name="first"></p>
+        <p><label for="last">Name</label> <input id="last" name="last"></p>
+      </form>
+      <!-- pw-section-headings (2.4.10), pw-reading (3.1.5), pw-visual-presentation (1.4.8): 480 hard words, no heading, justified -->
+      <div class="terms"><p>Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. </p><p>Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. </p><p>Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. </p><p>Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. </p><p>Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. </p><p>Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. </p><p>Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. </p><p>Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. Notwithstanding the aforementioned contractual obligations, reimbursement of unsuitable merchandise shall be facilitated subsequent to comprehensive verification of its condition, authenticity and original packaging by our designated fulfilment representatives. </p></div>
+      <div class="spacer"></div>
+    </main>
+  </div>
+  <!-- pw-focus-order: a positive tabindex at the bottom of the page comes first -->
+  <footer><a href="/help" tabindex="1">Help</a></footer>
+  <div id="cookie-banner"><p>We use cookies.</p><button type="button" id="reject">Reject all</button></div>
+  <script>
+    // Moving the pointer from the trigger to the popup (it's below, with a gap) hides it.
+    const jsTip = document.getElementById('jsTip');
+    const jsPop = document.getElementById('jsPop');
+    jsTip.addEventListener('mouseenter', () => {
+      const r = jsTip.getBoundingClientRect();
+      jsPop.style.left = `${r.left + scrollX}px`;
+      jsPop.style.top = `${r.bottom + scrollY + 30}px`;
+      jsPop.hidden = false;
+    });
+    jsTip.addEventListener('mouseleave', () => { jsPop.hidden = true; });
+    // Disappears by itself after a second and a half.
+    const timedTip = document.getElementById('timedTip');
+    const timedPop = document.getElementById('timedPop');
+    timedTip.addEventListener('mouseenter', () => {
+      const r = timedTip.getBoundingClientRect();
+      timedPop.style.left = `${r.left + scrollX}px`;
+      timedPop.style.top = `${r.bottom + scrollY}px`;
+      timedPop.hidden = false;
+      setTimeout(() => { timedPop.hidden = true; }, 1500);
+    });
+    // The filter: fetch products, change the count, show a toast.
+    document.getElementById('red').addEventListener('change', (e) => {
+      fetch('/api/products?colour=red').catch(() => {});
+      document.querySelector('.toolbar-amount').textContent = e.target.checked ? '4 results' : '12 results';
+      const t = document.createElement('div');
+      t.className = 'toast';
+      t.textContent = 'Filter applied';
+      document.body.appendChild(t);
+    });
+    // Parallax, whatever the reduced motion setting.
+    const hero = document.getElementById('hero');
+    addEventListener('scroll', () => { hero.style.transform = `translateY(${Math.round(scrollY * 0.3)}px)`; });
+    // "/" anywhere focuses search, whatever else you were doing.
+    document.addEventListener('keydown', (e) => {
+      if (e.key === '/' && e.target === document.body) { e.preventDefault(); document.getElementById('q').focus(); }
+    });
+    // The contact form: an error after the field, tied to nothing, saying nothing useful.
+    document.getElementById('contact').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      f.querySelectorAll('.error').forEach((x) => x.remove());
+      if (!f.email.value) {
+        const s = document.createElement('span');
+        s.className = 'error';
+        s.textContent = 'Invalid';
+        f.email.after(s);
+      }
+    });
+    // A gallery moved by dragging only.
+    const gallery = document.getElementById('gallery');
+    gallery.addEventListener('pointerdown', () => {});
+    gallery.addEventListener('pointermove', () => {});
+    // Buys as soon as the pointer goes down.
+    document.getElementById('buyNow').addEventListener('mousedown', () => { document.getElementById('buyNow').textContent = 'Bought'; });
+    // Shake to undo.
+    addEventListener('devicemotion', () => {});
+    // The cookie banner: answering adds a live region with its text at the same moment.
+    document.getElementById('reject').addEventListener('click', () => {
+      document.getElementById('cookie-banner').remove();
+      const s = document.createElement('div');
+      s.setAttribute('role', 'status');
+      s.textContent = 'Cookie preferences saved';
+      document.body.appendChild(s);
+    });
+  </script>
+</body>
+</html>

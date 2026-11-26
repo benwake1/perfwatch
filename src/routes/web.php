@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccessibilityController;
 use App\Http\Controllers\AccountTwoFactorController;
 use App\Http\Controllers\AuditController;
 use App\Http\Controllers\AuthController;
@@ -73,6 +74,9 @@ Route::middleware('auth')->group(function () {
         Route::post('/sites/{site}/templates', [SiteController::class, 'storeTemplate'])->name('template.store');
         Route::delete('/sites/{site}/templates/{template}', [SiteController::class, 'destroyTemplate'])->name('template.destroy');
         Route::post('/sites/{site}/targets', [SiteController::class, 'storeTarget'])->name('target.store');
+        Route::post('/sites/{site}/accessibility/urls', [AccessibilityController::class, 'import'])->middleware('throttle:20,1')->name('a11y.import');
+        Route::delete('/sites/{site}/accessibility/urls', [AccessibilityController::class, 'clearUrls'])->name('a11y.urls.clear');
+        Route::put('/sites/{site}/accessibility/settings', [AccessibilityController::class, 'settings'])->name('a11y.settings');
         Route::delete('/sites/{site}/targets/{index}', [SiteController::class, 'destroyTarget'])->whereNumber('index')->name('target.destroy');
         Route::post('/sites/{site}/budgets', [SiteController::class, 'storeBudget'])->name('budget.store');
         Route::delete('/sites/{site}/budgets/{index}', [SiteController::class, 'destroyBudget'])->whereNumber('index')->name('budget.destroy');
@@ -114,7 +118,19 @@ Route::middleware('auth')->group(function () {
         Route::post('/settings/crux/pull', [SettingsController::class, 'pullCrux'])->name('settings.crux.pull');
     });
 
+    // Admins and accessibility testers: results by hand, issue statuses and the evidence behind them.
+    Route::middleware('can:a11y-test')->group(function () {
+        Route::put('/sites/{site}/accessibility/status', [AccessibilityController::class, 'status'])->middleware('throttle:120,1')->name('a11y.status');
+        Route::put('/sites/{site}/accessibility/manual', [AccessibilityController::class, 'manual'])->middleware('throttle:120,1')->name('a11y.manual');
+        Route::put('/sites/{site}/accessibility/features', [AccessibilityController::class, 'features'])->middleware('throttle:30,1')->name('a11y.features');
+        Route::post('/sites/{site}/accessibility/evidence', [AccessibilityController::class, 'storeEvidence'])->middleware('throttle:30,1')->name('a11y.evidence.store');
+        Route::delete('/sites/{site}/accessibility/evidence/{evidence}', [AccessibilityController::class, 'destroyEvidence'])->whereNumber('evidence')->name('a11y.evidence.destroy');
+    });
+
     // Everyone signed in.
+    Route::get('/sites/{site}/accessibility/evidence/{evidence}', [AccessibilityController::class, 'evidence'])->whereNumber('evidence')->middleware('throttle:120,1')->name('a11y.evidence');
+    Route::get('/sites/{site}/accessibility/statement', [AccessibilityController::class, 'statement'])->middleware('throttle:30,1')->name('a11y.statement');
+    Route::get('/sites/{site}/accessibility/conformance', [AccessibilityController::class, 'conformance'])->middleware('throttle:30,1')->name('a11y.conformance');
     Route::get('/', [DashboardController::class, 'index'])->name('sites');
     Route::put('/account/digest', [UserController::class, 'updateDigest'])->name('account.digest');
     Route::get('/account/digest', [UserController::class, 'previewDigest'])->name('account.digest.preview');
@@ -123,6 +139,8 @@ Route::middleware('auth')->group(function () {
     Route::post('/sites/{site}/checks', [LabTaskController::class, 'storeCheck'])->middleware('throttle:20,1')->name('check.store');
     Route::post('/sites/{site}/experiments', [LabTaskController::class, 'storeExperiment'])->middleware('throttle:20,1')->name('experiment.store');
     Route::post('/sites/{site}/flows/{flow}/run', [LabTaskController::class, 'runFlow'])->middleware('throttle:20,1')->name('flow.run');
+    Route::post('/sites/{site}/accessibility/scan', [AccessibilityController::class, 'scan'])->middleware('throttle:6,1')->name('a11y.scan');
+    Route::get('/sites/{site}/accessibility/preview', [AccessibilityController::class, 'preview'])->middleware('throttle:30,1')->name('a11y.preview');
     Route::get('/sites/{site}/report', [ReportController::class, 'show'])->name('site.report');
     Route::post('/sites/{site}/report/pdf', [ReportController::class, 'requestPdf'])->middleware('throttle:10,1')->name('report.pdf');
     Route::get('/sites/{site}/report/pdf/{id}', [ReportController::class, 'pdf'])->where('id', '[a-f0-9-]{36}')->name('report.pdf.get');
@@ -161,6 +179,11 @@ Route::middleware('auth.share')->group(function () {
     Route::get('/sites/{site}/experiments/{task}', [LabTaskController::class, 'experiment'])->whereUuid('task')->name('site.experiment');
     Route::get('/sites/{site}/flows', [LabTaskController::class, 'flows'])->name('site.flows');
     Route::get('/sites/{site}/help', [HelpController::class, 'show'])->name('site.help');
+    Route::get('/sites/{site}/accessibility', [AccessibilityController::class, 'show'])->name('site.a11y');
+    Route::get('/sites/{site}/accessibility.csv', [AccessibilityController::class, 'csv'])->middleware('throttle:20,1')->name('site.a11y.csv');
+    Route::get('/sites/{site}/accessibility/elements', [AccessibilityController::class, 'elements'])->middleware('throttle:120,1')->name('site.a11y.elements');
+    Route::get('/sites/{site}/accessibility/picture', [AccessibilityController::class, 'picture'])->middleware('throttle:240,1')->name('site.a11y.picture');
+    Route::get('/sites/{site}/accessibility/readout', [AccessibilityController::class, 'readout'])->middleware('throttle:120,1')->name('site.a11y.readout');
 });
 
 // The report as print-ready HTML, for the lab worker to turn into a PDF. Signed, short-lived, relative (the worker uses the internal address).

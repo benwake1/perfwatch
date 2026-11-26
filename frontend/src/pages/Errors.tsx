@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { AppShell } from "@/layouts/AppShell";
 import { AppLink } from "@/components/app-link";
 import { ChartFrame, TipBox, TipRow, markerLines } from "@/components/chart-kit";
-import { Code, Empty, Hint, Section, Tag } from "@/components/kit";
+import { Code, Empty, Hint, ScrollPre, Section, Tag } from "@/components/kit";
 import { trimUrl } from "@/components/tables";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -254,7 +254,7 @@ function GroupDetail({ g, props }: { g: Group; props: Props }) {
   return (
     <div className="grid gap-4 py-2 pl-6">
       {g.stack ? (
-        <pre className="max-h-64 overflow-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">{g.stack}</pre>
+        <ScrollPre className="max-h-64 overflow-auto rounded-md bg-muted p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">{g.stack}</ScrollPre>
       ) : (
         g.kind === "error" && !g.source && <Hint>No stack: errors from scripts on another domain show only “Script error.” unless the script tag has crossorigin and the server sends CORS headers.</Hint>
       )}

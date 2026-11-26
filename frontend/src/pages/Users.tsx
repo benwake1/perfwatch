@@ -76,7 +76,7 @@ export default function Users({
     <PlainShell
       section="users"
       title="Users"
-      intro="Admins add sites, change settings and manage users, and see every site. Viewers see the dashboards of the sites they’re given (every site, unless you pick some) and can run lab tests."
+      intro="Admins add sites, change settings and manage users, and see every site. Viewers see the dashboards of the sites they’re given (every site, unless you pick some) and can run lab tests. Accessibility testers are viewers who can also record accessibility results by hand, with screenshots, and mark issues."
     >
       <ErrorBox errors={[errors.role, errors.user]} />
       <Section>

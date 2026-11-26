@@ -68,8 +68,11 @@ class NewFeaturesTest extends TestCase
             'hooks.slack.com/*' => Http::response('ok'),
         ]);
 
+        // Five minutes apart, as real checks are: checks in the same second have no order to count runs by.
         foreach (range(1, 5) as $i) {
+            $this->travelTo(now()->subMinutes(30 - 5 * $i));
             $this->artisan('perf:uptime', ['site' => $site->id])->assertSuccessful();
+            $this->travelBack();
         }
 
         $this->assertSame("5\t2\n", self::clickhouse("SELECT count(), countIf(ok) FROM uptime_checks WHERE site_id = {$site->id} FORMAT TSV"));

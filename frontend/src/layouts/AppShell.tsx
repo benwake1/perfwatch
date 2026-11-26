@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Head, router, usePage } from "@inertiajs/react";
 import { AppLink } from "@/components/app-link";
 import {
+  Accessibility,
   BookMarked,
   Check,
   ChevronLeft,
@@ -75,7 +76,7 @@ type NavItem = { key: string; label: string; short?: string; tooltip?: string; h
 type NavGroup = { id: string; label?: string; items: NavItem[]; collapsed?: boolean };
 
 /** Pages that don't use the dashboard filters. */
-const NO_FILTERS = ["install", "lab", "crux", "uptime", "releases", "settings", "checks", "experiments", "flows", "report", "help"];
+const NO_FILTERS = ["install", "lab", "crux", "uptime", "releases", "settings", "checks", "experiments", "flows", "accessibility", "report", "help"];
 
 export function AppShell({
   shell,
@@ -138,6 +139,7 @@ export function AppShell({
       ],
     },
   ];
+  if (routes.accessibility) groups.push({ id: "a11y", label: "Accessibility", items: [{ key: "accessibility", label: "Accessibility scan", href: routes.accessibility, icon: Accessibility }] });
   const setup: NavItem[] = [];
   if (!shared) setup.push({ key: "report", label: "Client report", href: routes.report, icon: FileChartColumn });
   if (!shared) setup.push({ key: "install", label: "Install & status", href: routes.install, icon: Plug });
@@ -263,16 +265,23 @@ export function NavSection({ group, section }: { group: NavGroup; section: strin
       <SidebarMenu id={listId} className={cn(!shown && "hidden group-data-[collapsible=icon]:flex")}>
         {group.items.map((item) => (
           <SidebarMenuItem key={item.key}>
-            <SidebarMenuButton asChild isActive={section === item.key} tooltip={item.tooltip ?? item.label} title={item.tooltip}>
+            {/* Labels wrap rather than cut off, so none is lost when people widen text spacing (WCAG 1.4.12). */}
+            <SidebarMenuButton
+              asChild
+              isActive={section === item.key}
+              tooltip={item.tooltip ?? item.label}
+              title={item.tooltip}
+              className="h-auto min-h-8 [&>span:last-child]:whitespace-normal!"
+            >
               <AppLink href={item.href}>
                 <item.icon />
                 {item.short ? (
                   <span className="flex min-w-0 items-baseline gap-1.5">
                     <span className="w-9 shrink-0 font-medium">{item.short}</span>
-                    <span className="truncate text-muted-foreground">{item.label}</span>
+                    <span className="min-w-0 leading-snug break-words text-muted-foreground">{item.label}</span>
                   </span>
                 ) : (
-                  <span className="truncate">{item.label}</span>
+                  <span className="leading-snug break-words">{item.label}</span>
                 )}
               </AppLink>
             </SidebarMenuButton>

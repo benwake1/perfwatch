@@ -234,3 +234,89 @@ ENGINE = MergeTree
 PARTITION BY toYYYYMM(checked_at)
 ORDER BY (site_id, checked_at)
 TTL checked_at + INTERVAL 400 DAY;
+
+-- Accessibility scans: one row per page and viewport, with every axe rule's
+-- outcome (for coverage). task_id is the lab_tasks row the scan belongs to.
+CREATE TABLE IF NOT EXISTS perf.a11y_scans
+(
+    site_id       UInt32,
+    task_id       String,
+    run_at        DateTime,
+    url           String,
+    path          String,
+    page_type     LowCardinality(String),
+    device        LowCardinality(String),
+    axe_version   LowCardinality(String),
+    rules         String,  -- JSON: [{id, outcome: fail|review|pass|na, impact, criteria: ["1.4.3"]}]
+    violations    UInt32,
+    incomplete    UInt32,
+    error         String DEFAULT '',
+    ms            UInt32 DEFAULT 0,
+    signals       String DEFAULT ''  -- JSON: what the page scan noted for the cross-page checks (navigation, names, help, search, breadcrumbs) and each step's time
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(run_at)
+ORDER BY (site_id, task_id, url, device)
+TTL run_at + INTERVAL 400 DAY;
+
+-- Each element that failed an axe rule (kind 'fail') or needs a person to look (kind 'review').
+-- fingerprint groups the same component bug across pages and scans.
+CREATE TABLE IF NOT EXISTS perf.a11y_instances
+(
+    site_id       UInt32,
+    task_id       String,
+    run_at        DateTime,
+    url           String,
+    path          String,
+    page_type     LowCardinality(String),
+    device        LowCardinality(String),
+    fingerprint   String,
+    component     String DEFAULT '',  -- the same bug in the same component on any page type: issues group by this
+    state         LowCardinality(String) DEFAULT '',  -- '' as loaded, or 'menu open', 'cookie banner answered'
+    rule          LowCardinality(String),
+    kind          LowCardinality(String),
+    impact        LowCardinality(String),
+    criteria      Array(LowCardinality(String)),
+    selector      String,
+    html          String,   -- truncated, emails/phones/card numbers removed
+    summary       String,
+    help          String,
+    help_url      String
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(run_at)
+ORDER BY (site_id, task_id, fingerprint)
+TTL run_at + INTERVAL 400 DAY;
+
+-- Cropped pictures of failing elements, outlined (JPEG data URIs), a few per page.
+CREATE TABLE IF NOT EXISTS perf.a11y_shots
+(
+    site_id       UInt32,
+    task_id       String,
+    run_at        DateTime,
+    url           String,
+    device        LowCardinality(String),
+    fingerprint   String,
+    component     String,
+    image         String CODEC(ZSTD(3))
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(run_at)
+ORDER BY (site_id, task_id, component)
+TTL run_at + INTERVAL 90 DAY;
+
+-- What a screen reader would say on each page, in reading order (Guidepup's
+-- Virtual Screen Reader), one row per page and device.
+CREATE TABLE IF NOT EXISTS perf.a11y_readouts
+(
+    site_id       UInt32,
+    task_id       String,
+    run_at        DateTime,
+    url           String,
+    device        LowCardinality(String),
+    lines         Array(String) CODEC(ZSTD(3))
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(run_at)
+ORDER BY (site_id, task_id, url, device)
+TTL run_at + INTERVAL 90 DAY;

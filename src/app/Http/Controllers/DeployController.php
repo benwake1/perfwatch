@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Site;
+use App\Support\A11y\Scans;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
@@ -35,6 +36,18 @@ class DeployController extends Controller
             'deployed_at' => isset($data['deployed_at']) ? Carbon::parse($data['deployed_at']) : now(),
         ]);
 
-        return response()->json(['id' => $deploy->id], 201);
+        // Scan accessibility too, if the site asks for it, so the release page can say what this release changed.
+        // When a scan is still running, it started before this release went out: another starts when it finishes.
+        $scan = null;
+        if ($site->a11y_on_release) {
+            $running = Scans::latest($site);
+            if ($running && Scans::refresh($running)->status === 'running') {
+                $running->update(['spec' => ['then_scan' => true] + $running->spec]);
+            } else {
+                $scan = Scans::queue($site, trigger: 'release');
+            }
+        }
+
+        return response()->json(['id' => $deploy->id] + ($scan ? ['a11y_scan' => $scan->id] : []), 201);
     }
 }

@@ -1,0 +1,405 @@
+{
+  "about": "Before-and-after examples for the commonest rules, shown under each issue. A sketch of the usual fix, not the only one: the rule's own page has the details.",
+  "rules": {
+    "image-alt": {
+      "why": "Screen readers read an image's alt text in its place. Describe what the image tells people; use alt=\"\" for decoration so it's skipped.",
+      "before": "<img src=\"/img/sale.jpg\">",
+      "after": "<img src=\"/img/sale.jpg\" alt=\"Winter sale: 30% off coats\">\n<!-- decoration only -->\n<img src=\"/img/swirl.svg\" alt=\"\">"
+    },
+    "input-image-alt": {
+      "why": "An image used as a submit button needs alt text saying what the button does.",
+      "before": "<input type=\"image\" src=\"/img/go.png\">",
+      "after": "<input type=\"image\" src=\"/img/go.png\" alt=\"Search\">"
+    },
+    "svg-img-alt": {
+      "why": "An SVG with role=\"img\" is announced as an image, so it needs a name.",
+      "before": "<svg role=\"img\" viewBox=\"0 0 24 24\">…</svg>",
+      "after": "<svg role=\"img\" aria-label=\"4.5 out of 5 stars\" viewBox=\"0 0 24 24\">…</svg>"
+    },
+    "role-img-alt": {
+      "why": "Anything with role=\"img\" is read as an image and needs a name.",
+      "before": "<div role=\"img\" class=\"hero\"></div>",
+      "after": "<div role=\"img\" class=\"hero\" aria-label=\"Our team at the Leeds office\"></div>"
+    },
+    "button-name": {
+      "why": "A button with only an icon is read as just “button”. Give it words, visible or hidden.",
+      "before": "<button class=\"close\"><svg>…</svg></button>",
+      "after": "<button class=\"close\" aria-label=\"Close\"><svg aria-hidden=\"true\">…</svg></button>"
+    },
+    "link-name": {
+      "why": "A link with only an image or icon is read as just “link”. Say where it goes.",
+      "before": "<a href=\"/basket\"><svg>…</svg></a>",
+      "after": "<a href=\"/basket\"><svg aria-hidden=\"true\">…</svg><span class=\"sr-only\">Basket</span></a>"
+    },
+    "label": {
+      "why": "A field without a label is read as “edit text” with no idea what to type. A placeholder isn't a label.",
+      "before": "<input type=\"email\" placeholder=\"Email\">",
+      "after": "<label for=\"email\">Email</label>\n<input id=\"email\" type=\"email\" autocomplete=\"email\">"
+    },
+    "select-name": {
+      "why": "A dropdown needs a label saying what it chooses.",
+      "before": "<select name=\"size\">…</select>",
+      "after": "<label for=\"size\">Size</label>\n<select id=\"size\" name=\"size\">…</select>"
+    },
+    "aria-input-field-name": {
+      "why": "A custom field (role=\"combobox\", \"textbox\" and so on) needs a name, like a real field's label.",
+      "before": "<div role=\"combobox\" tabindex=\"0\">…</div>",
+      "after": "<span id=\"country-label\">Country</span>\n<div role=\"combobox\" tabindex=\"0\" aria-labelledby=\"country-label\">…</div>"
+    },
+    "aria-command-name": {
+      "why": "A custom button, link or menu item needs a name that says what it does.",
+      "before": "<div role=\"button\" tabindex=\"0\"><i class=\"icon-cart\"></i></div>",
+      "after": "<button type=\"button\" aria-label=\"Add to basket\"><i class=\"icon-cart\" aria-hidden=\"true\"></i></button>"
+    },
+    "color-contrast": {
+      "why": "Text too close in colour to its background is hard to read in sunlight or with low vision. Body text needs 4.5:1 against its background, large text 3:1.",
+      "before": ".price-note { color: #999; background: #fff; } /* 2.8:1 */",
+      "after": ".price-note { color: #595959; background: #fff; } /* 7:1 */"
+    },
+    "color-contrast-enhanced": {
+      "why": "At AAA, body text needs 7:1 against its background and large text 4.5:1.",
+      "before": ".muted { color: #767676; } /* 4.5:1 on white */",
+      "after": ".muted { color: #595959; } /* 7:1 on white */"
+    },
+    "link-in-text-block": {
+      "why": "A link in a paragraph shown only by colour is missed by people who can't tell the colours apart. Underline it.",
+      "before": "p a { color: #0a58ca; text-decoration: none; }",
+      "after": "p a { color: #0a58ca; text-decoration: underline; }"
+    },
+    "html-has-lang": {
+      "why": "Without a language, screen readers guess the pronunciation, often wrongly.",
+      "before": "<html>",
+      "after": "<html lang=\"en-GB\">"
+    },
+    "html-lang-valid": {
+      "why": "The lang attribute needs a real language code.",
+      "before": "<html lang=\"english\">",
+      "after": "<html lang=\"en\">"
+    },
+    "valid-lang": {
+      "why": "A lang attribute on part of the page needs a real language code.",
+      "before": "<p lang=\"french\">Bonjour</p>",
+      "after": "<p lang=\"fr\">Bonjour</p>"
+    },
+    "document-title": {
+      "why": "The title is the first thing a screen reader says and what tabs and bookmarks show. Make it say what the page is.",
+      "before": "<head>…</head>",
+      "after": "<head><title>Delivery and returns | Shop name</title>…</head>"
+    },
+    "frame-title": {
+      "why": "An iframe needs a title saying what's in it, so people know whether to go in.",
+      "before": "<iframe src=\"https://www.youtube.com/embed/…\"></iframe>",
+      "after": "<iframe src=\"https://www.youtube.com/embed/…\" title=\"Video: how to measure your feet\"></iframe>"
+    },
+    "aria-allowed-attr": {
+      "why": "An ARIA attribute the element's role doesn't support is ignored or misread.",
+      "before": "<a href=\"/sale\" aria-checked=\"true\">Sale</a>",
+      "after": "<a href=\"/sale\" aria-current=\"page\">Sale</a>"
+    },
+    "aria-required-attr": {
+      "why": "Some roles need a state to make sense: a checkbox has to say whether it's ticked.",
+      "before": "<div role=\"checkbox\" tabindex=\"0\">Gift wrap</div>",
+      "after": "<div role=\"checkbox\" tabindex=\"0\" aria-checked=\"false\">Gift wrap</div>\n<!-- better: <input type=\"checkbox\"> -->"
+    },
+    "aria-valid-attr-value": {
+      "why": "An ARIA value that isn't allowed (or points at an id that doesn't exist) is ignored.",
+      "before": "<button aria-expanded=\"yes\" aria-controls=\"menu\">Menu</button>",
+      "after": "<button aria-expanded=\"false\" aria-controls=\"main-menu\">Menu</button>\n<ul id=\"main-menu\">…</ul>"
+    },
+    "aria-valid-attr": {
+      "why": "A misspelt ARIA attribute does nothing.",
+      "before": "<div aria-labeledby=\"title\">",
+      "after": "<div aria-labelledby=\"title\">"
+    },
+    "aria-hidden-focus": {
+      "why": "Hidden from screen readers but still reachable with Tab, so keyboard users land on something that says nothing.",
+      "before": "<div aria-hidden=\"true\"><a href=\"/offer\">Offer</a></div>",
+      "after": "<div aria-hidden=\"true\" inert><a href=\"/offer\">Offer</a></div>"
+    },
+    "aria-prohibited-attr": {
+      "why": "aria-label on an element with no role (a plain div or span) is ignored by many screen readers.",
+      "before": "<span aria-label=\"New\">●</span>",
+      "after": "<span aria-hidden=\"true\">●</span><span class=\"sr-only\">New</span>"
+    },
+    "duplicate-id-aria": {
+      "why": "Labels and descriptions point at ids; when two elements share one, the wrong text is read.",
+      "before": "<label id=\"qty\">Quantity</label> … <label id=\"qty\">Quantity</label>",
+      "after": "<label id=\"qty-1\">Quantity</label> … <label id=\"qty-2\">Quantity</label>"
+    },
+    "list": {
+      "why": "A list may only hold list items directly, or screen readers can't say “list, 5 items”.",
+      "before": "<ul>\n  <div><li>Coats</li></div>\n</ul>",
+      "after": "<ul>\n  <li>Coats</li>\n</ul>"
+    },
+    "listitem": {
+      "why": "A list item outside a list isn't announced as part of one.",
+      "before": "<div>\n  <li>Coats</li>\n</div>",
+      "after": "<ul>\n  <li>Coats</li>\n</ul>"
+    },
+    "definition-list": {
+      "why": "A definition list may only hold dt and dd groups.",
+      "before": "<dl><p>Size</p><dd>M</dd></dl>",
+      "after": "<dl><dt>Size</dt><dd>M</dd></dl>"
+    },
+    "meta-viewport": {
+      "why": "Turning off pinch zoom stops people with low vision enlarging the page.",
+      "before": "<meta name=\"viewport\" content=\"width=device-width, maximum-scale=1, user-scalable=no\">",
+      "after": "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    },
+    "region": {
+      "why": "Content outside a landmark is missed by people who jump between landmarks.",
+      "before": "<div class=\"promo\">Free delivery over £50</div>\n<div id=\"content\">…</div>",
+      "after": "<header>…<div class=\"promo\">Free delivery over £50</div></header>\n<main id=\"content\">…</main>"
+    },
+    "landmark-one-main": {
+      "why": "A main landmark lets screen reader users jump straight past the header to the content.",
+      "before": "<div id=\"content\">…</div>",
+      "after": "<main id=\"content\">…</main>"
+    },
+    "page-has-heading-one": {
+      "why": "A level 1 heading names the page in its outline, and is where many screen reader users start.",
+      "before": "<div class=\"page-title\">Delivery</div>",
+      "after": "<h1 class=\"page-title\">Delivery</h1>"
+    },
+    "heading-order": {
+      "why": "Skipping levels (h2 to h4) makes the outline look like something is missing.",
+      "before": "<h2>Reviews</h2>\n<h4>Most helpful</h4>",
+      "after": "<h2>Reviews</h2>\n<h3>Most helpful</h3>\n<!-- style it to look smaller if you like -->"
+    },
+    "empty-heading": {
+      "why": "An empty heading is announced as “heading” and nothing else.",
+      "before": "<h2><i class=\"icon-star\"></i></h2>",
+      "after": "<h2><i class=\"icon-star\" aria-hidden=\"true\"></i> Top picks</h2>"
+    },
+    "bypass": {
+      "why": "Keyboard users have to tab through the whole menu on every page without a way to skip it.",
+      "before": "<body>\n  <nav>…</nav>\n  <main>…</main>",
+      "after": "<body>\n  <a class=\"skip-link\" href=\"#content\">Skip to content</a>\n  <nav>…</nav>\n  <main id=\"content\">…</main>"
+    },
+    "td-headers-attr": {
+      "why": "A cell's headers attribute must point at header cells in the same table.",
+      "before": "<td headers=\"price-col\">£20</td> <!-- no such th -->",
+      "after": "<th id=\"price-col\">Price</th> … <td headers=\"price-col\">£20</td>"
+    },
+    "th-has-data-cells": {
+      "why": "A header cell with no data cells under it confuses table navigation.",
+      "before": "<tr><th>Size</th><th>Colour</th></tr> <!-- no rows follow -->",
+      "after": "<tr><th>Size</th><th>Colour</th></tr>\n<tr><td>M</td><td>Navy</td></tr>"
+    },
+    "nested-interactive": {
+      "why": "A button inside a link (or the other way round) is announced as one thing, so the inner one can't be reached.",
+      "before": "<a href=\"/p/1\" class=\"card\">… <button>Add to basket</button></a>",
+      "after": "<div class=\"card\"><a href=\"/p/1\">Navy coat</a> … <button>Add to basket</button></div>"
+    },
+    "scrollable-region-focusable": {
+      "why": "An area that scrolls but can't be focused can't be scrolled from the keyboard.",
+      "before": "<div class=\"table-wrap\" style=\"overflow:auto\">…</div>",
+      "after": "<div class=\"table-wrap\" style=\"overflow:auto\" tabindex=\"0\" role=\"region\" aria-label=\"Size chart\">…</div>"
+    },
+    "autocomplete-valid": {
+      "why": "A correct autocomplete value lets browsers fill in details, which helps people with motor and memory difficulties.",
+      "before": "<input name=\"postcode\" autocomplete=\"zip\">",
+      "after": "<input name=\"postcode\" autocomplete=\"postal-code\">"
+    },
+    "target-size": {
+      "why": "Small targets close together are easy to miss with a finger or a shaky hand. Make them at least 24 by 24 pixels, or space them out.",
+      "before": ".pager a { padding: 2px; font-size: 12px; }",
+      "after": ".pager a { display: inline-block; min-width: 24px; min-height: 24px; padding: 4px; }"
+    },
+    "video-caption": {
+      "why": "Deaf and hard of hearing visitors need captions for speech and important sounds.",
+      "before": "<video src=\"/how-to.mp4\" controls></video>",
+      "after": "<video src=\"/how-to.mp4\" controls>\n  <track kind=\"captions\" src=\"/how-to.en.vtt\" srclang=\"en\" label=\"English\" default>\n</video>"
+    },
+    "tabindex": {
+      "why": "A tabindex above 0 jumps that element to the front of the tab order, away from where it sits on the page.",
+      "before": "<input id=\"search\" tabindex=\"1\">",
+      "after": "<input id=\"search\"> <!-- or tabindex=\"0\" on a custom control -->"
+    },
+    "pw-focus-visible": {
+      "why": "Keyboard users need to see where they are. Don't remove the focus outline without putting something as clear in its place.",
+      "before": "a:focus { outline: none; }",
+      "after": "a:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }"
+    },
+    "pw-focus-obscured": {
+      "why": "A sticky header or cookie banner can cover the element that has focus. Leave room for it when the page scrolls.",
+      "before": "header { position: sticky; top: 0; height: 80px; }",
+      "after": "header { position: sticky; top: 0; height: 80px; }\nhtml { scroll-padding-top: 96px; }"
+    },
+    "pw-keyboard-trap": {
+      "why": "Focus that can't get out with Tab or Escape traps keyboard users. Let Escape close the dialog and send focus back.",
+      "before": "dialog.addEventListener('keydown', e => e.preventDefault());",
+      "after": "dialog.addEventListener('keydown', e => {\n  if (e.key === 'Escape') { dialog.close(); opener.focus(); }\n});"
+    },
+    "pw-reflow": {
+      "why": "At 320 pixels wide (a phone, or 400% zoom) content shouldn't need scrolling sideways. Let it wrap and shrink.",
+      "before": ".promo { width: 960px; }",
+      "after": ".promo { max-width: 100%; }\n.promo img { max-width: 100%; height: auto; }"
+    },
+    "pw-text-spacing": {
+      "why": "People who widen line and letter spacing to read shouldn't lose text. Avoid fixed heights on boxes of text.",
+      "before": ".card p { height: 48px; overflow: hidden; }",
+      "after": ".card p { min-height: 48px; }"
+    },
+    "pw-clipped": {
+      "why": "Text cut off by its box can't be read. Let the box grow, or wrap the text.",
+      "before": ".btn { height: 32px; white-space: nowrap; overflow: hidden; }",
+      "after": ".btn { min-height: 32px; white-space: normal; }"
+    },
+    "pw-status-messages": {
+      "why": "A message that appears without focus moving to it (added to basket, 12 results, saved) is only read out if it's in a live region. Put one in the page from the start and change its text.",
+      "before": "<div class=\"message success\">Added to basket</div>\n<span class=\"count\">2</span>",
+      "after": "<!-- in the page from the start, empty -->\n<div id=\"messages\" role=\"status\"></div>\n<span class=\"count\" aria-live=\"polite\">2</span>\n<script>messages.textContent = 'Added to basket';</script>"
+    },
+    "pw-hover-content": {
+      "why": "Tooltips and pop-ups shown on hover or focus need to close with Escape, stay open while the pointer moves onto them, and stay until people move away.",
+      "before": "trigger.onmouseenter = () => { pop.hidden = false; setTimeout(() => pop.hidden = true, 1500); };",
+      "after": "<!-- the pop-up inside its trigger, so hovering it keeps it open -->\n<span class=\"tip\">Returns<span class=\"pop\">30 days</span></span>\n<script>\naddEventListener('keydown', (e) => { if (e.key === 'Escape') pop.hidden = true; });\n</script>"
+    },
+    "pw-on-focus": {
+      "why": "Moving focus onto something mustn't load a page, open a window, submit a form or move focus elsewhere. Wait for a click or Enter.",
+      "before": "<input id=\"jump\" onfocus=\"location.href='/elsewhere'\">",
+      "after": "<input id=\"jump\">\n<button type=\"submit\">Go</button>"
+    },
+    "pw-on-input": {
+      "why": "Changing a select, checkbox or radio button mustn't load a page or submit a form by itself unless people are told beforehand. Add a button, or say what will happen.",
+      "before": "<select name=\"sort\" onchange=\"this.form.submit()\">…</select>",
+      "after": "<select name=\"sort\">…</select>\n<button type=\"submit\">Sort</button>"
+    },
+    "pw-orientation": {
+      "why": "Pages have to work in portrait and landscape. Don't rotate the page with CSS or hide it behind a 'rotate your device' message.",
+      "before": "@media (orientation: landscape) { .page { transform: rotate(90deg); } .rotate-msg { display: block; } }",
+      "after": "/* let the layout reflow instead */\n@media (orientation: landscape) { .gallery { grid-template-columns: repeat(4, 1fr); } }"
+    },
+    "pw-target-size-enhanced": {
+      "why": "At AAA, buttons and links need to be at least 44 by 44 pixels (links in a sentence don't count). Grow the clickable area with padding rather than the icon.",
+      "before": ".icon { width: 24px; height: 24px; }",
+      "after": ".icon { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }"
+    },
+    "pw-focus-obscured-enhanced": {
+      "why": "At AAA no part of the focused element may be covered by sticky headers, footers or banners. Leave room for them when scrolling.",
+      "before": ".top { position: fixed; top: 0; height: 60px; }\nbody { padding-top: 40px; }",
+      "after": ".top { position: fixed; top: 0; height: 60px; }\nbody { padding-top: 70px; }\nhtml { scroll-padding-top: 70px; }"
+    },
+    "pw-reduced-motion": {
+      "why": "Motion caused by scrolling or other interaction (parallax, zooming, sliding in) should stop for people who've asked their system for less motion.",
+      "before": "addEventListener('scroll', () => { hero.style.transform = `translateY(${scrollY * 0.3}px)`; });",
+      "after": "const still = matchMedia('(prefers-reduced-motion: reduce)');\naddEventListener('scroll', () => {\n  if (still.matches) return;\n  hero.style.transform = `translateY(${scrollY * 0.3}px)`;\n});\n/* and in CSS */\n@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }"
+    },
+    "pw-auth": {
+      "why": "Signing in mustn't depend on remembering or retyping a password: let people paste and let password managers fill it in, and give CAPTCHAs an alternative.",
+      "before": "<input type=\"password\" autocomplete=\"new-password\" onpaste=\"return false\">",
+      "after": "<input type=\"email\" autocomplete=\"username\">\n<input type=\"password\" autocomplete=\"current-password\">"
+    },
+    "pw-media": {
+      "why": "Video and audio need captions, transcripts or audio description, and sound that plays by itself needs a way to stop it. The scan only finds the players; someone has to check each one.",
+      "before": "<video src=\"/story.mp4\" autoplay controls></video>",
+      "after": "<video src=\"/story.mp4\" controls muted>\n  <track kind=\"captions\" src=\"/story.en.vtt\" srclang=\"en\" label=\"English\" default>\n  <track kind=\"descriptions\" src=\"/story.desc.vtt\" srclang=\"en\">\n</video>\n<a href=\"/story-transcript\">Read the transcript</a>"
+    },
+    "pw-form-errors": {
+      "why": "An error has to be tied to its field so screen readers say it there: mark the field aria-invalid and point aria-describedby (or aria-errormessage) at the message. Or put the message in a live region that's already in the page.",
+      "before": "<input id=\"email\" required>\n<span class=\"error\">Invalid</span>",
+      "after": "<input id=\"email\" required aria-invalid=\"true\" aria-describedby=\"email-error\">\n<p id=\"email-error\">Enter your email address, like name@example.com</p>"
+    },
+    "pw-error-suggestion": {
+      "why": "Say how to put it right, not just that something is wrong: what to enter, the format, or the range allowed.",
+      "before": "<p id=\"email-error\">Invalid</p>",
+      "after": "<p id=\"email-error\">Enter an email address in the right format, like name@example.com</p>"
+    },
+    "pw-gestures": {
+      "why": "Swiping, dragging and sliding need a way to do the same with single clicks or taps: previous and next buttons on carousels, number fields next to a price slider, move up and down buttons for reordering.",
+      "before": "<div class=\"swiper\">…slides…</div>",
+      "after": "<div class=\"swiper\">…slides…\n  <button class=\"swiper-button-prev\" aria-label=\"Previous slide\"></button>\n  <button class=\"swiper-button-next\" aria-label=\"Next slide\"></button>\n</div>\n<!-- price slider -->\n<label>From <input type=\"number\" name=\"min\"></label> <label>to <input type=\"number\" name=\"max\"></label>"
+    },
+    "pw-pointer-down": {
+      "why": "Act when the pointer is released (click), so people who press the wrong thing can slide off to cancel.",
+      "before": "buy.addEventListener('mousedown', addToBasket);",
+      "after": "buy.addEventListener('click', addToBasket);"
+    },
+    "pw-motion": {
+      "why": "Anything done by shaking or tilting needs a button that does the same, and a setting to turn the motion off so it doesn't happen by accident.",
+      "before": "addEventListener('devicemotion', (e) => { if (shaken(e)) undo(); });",
+      "after": "<button type=\"button\" onclick=\"undo()\">Undo</button>\n<label><input type=\"checkbox\" id=\"shake\"> Shake to undo</label>\n<script>addEventListener('devicemotion', (e) => { if (shake.checked && shaken(e)) undo(); });</script>"
+    },
+    "pw-key-shortcuts": {
+      "why": "Speech users and people who type by mistake set off single-key shortcuts. Let people turn them off or change them, use a modifier key, or only listen while the control has focus.",
+      "before": "addEventListener('keydown', (e) => { if (e.key === '/') search.focus(); });",
+      "after": "addEventListener('keydown', (e) => {\n  if (!settings.shortcuts) return; // a setting people can turn off\n  if (e.key === '/' && e.target === document.body) search.focus();\n});"
+    },
+    "pw-focus-order": {
+      "why": "Tab should follow the reading order. Don't use a positive tabindex: put things in the page in the order they're read, and use CSS for layout. Hidden elements shouldn't take focus.",
+      "before": "<footer><a href=\"/help\" tabindex=\"1\">Help</a></footer>\n<a href=\"/offer\" style=\"opacity: 0\">Offer</a>",
+      "after": "<footer><a href=\"/help\">Help</a></footer>\n<!-- hidden until needed: not focusable either -->\n<a href=\"/offer\" hidden>Offer</a>"
+    },
+    "pw-non-text-contrast": {
+      "why": "The edges of form fields, icons people need and focus indicators need a contrast of 3:1 with what's next to them, so people can see where to type, what a button does and where focus is.",
+      "before": "input { border: 1px solid #ddd; }\n.close svg { stroke: #ddd; }\na:focus { outline: 2px solid #eee; }",
+      "after": "input { border: 1px solid #767676; }\n.close svg { stroke: #333; }\na:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }"
+    },
+    "pw-consistent-nav": {
+      "why": "People learn where things are in the menu. When repeated navigation changes order from page to page, people who use a screen reader, magnification or memory have to find their way again each time.",
+      "before": "<!-- Home page -->\n<nav><a href=\"/shoes\">Shoes</a> <a href=\"/bags\">Bags</a> <a href=\"/sale\">Sale</a></nav>\n<!-- Sale page: Sale moved to the front -->\n<nav><a href=\"/sale\">Sale</a> <a href=\"/shoes\">Shoes</a> <a href=\"/bags\">Bags</a></nav>",
+      "after": "<!-- Every page: the same order; a page can add a link, but not reorder them -->\n<nav><a href=\"/shoes\">Shoes</a> <a href=\"/bags\">Bags</a> <a href=\"/sale\" aria-current=\"page\">Sale</a></nav>"
+    },
+    "pw-consistent-names": {
+      "why": "If the same thing is called “Basket” on one page and “Cart” on another, or the same icon is labelled differently, people using voice control or a screen reader can’t be sure it’s the same thing.",
+      "before": "<!-- Home -->\n<a href=\"/basket\">Basket</a>\n<!-- Product page -->\n<a href=\"/basket\">View cart</a>",
+      "after": "<!-- Every page -->\n<a href=\"/basket\">Basket</a>"
+    },
+    "pw-consistent-help": {
+      "why": "People who need help look for it where they found it last time. Contact details, a help link or a chat button that moves between pages is hard to find again.",
+      "before": "<!-- Home: help in the header -->\n<header>… <a href=\"/help\">Help</a></header>\n<!-- Product page: help only in the footer -->\n<footer>… <a href=\"/help\">Help</a></footer>",
+      "after": "<!-- Every page: help in the same place, in the same order -->\n<header>… <a href=\"/help\">Help</a> <a href=\"tel:+441234567890\">01234 567890</a></header>"
+    },
+    "pw-multiple-ways": {
+      "why": "Some people find pages through the menu, others by searching or from a list of every page. Offering more than one way helps people who struggle with one of them.",
+      "before": "<header><nav>…</nav></header>\n<!-- no search, no site map -->",
+      "after": "<header>\n  <nav>…</nav>\n  <form role=\"search\" action=\"/search\"><label for=\"q\">Search</label> <input id=\"q\" name=\"q\" type=\"search\"></form>\n</header>\n<footer><a href=\"/sitemap\">Site map</a></footer>"
+    },
+    "pw-location": {
+      "why": "Breadcrumbs or a marked menu item tell people where they are in the site, which helps anyone who arrived from a search or gets lost easily.",
+      "before": "<nav><a href=\"/shoes\">Shoes</a> <a href=\"/bags\">Bags</a></nav>",
+      "after": "<nav aria-label=\"Breadcrumb\"><ol><li><a href=\"/\">Home</a></li><li><a href=\"/shoes\">Shoes</a></li><li><a href=\"/shoes/trainers\" aria-current=\"page\">Trainers</a></li></ol></nav>"
+    },
+    "pw-sensory": {
+      "why": "People who can’t see colour, shape or position, or can’t hear a sound, can’t follow an instruction that only uses them.",
+      "before": "<p>Click the green button on the right to continue.</p>",
+      "after": "<p>Select Continue to go to delivery details.</p>"
+    },
+    "pw-headings": {
+      "why": "People scan headings and labels to find their way, and screen reader users list them. Empty, vague or repeated headings and labels don’t tell them anything.",
+      "before": "<h2>Heading</h2>\n<label for=\"a\">Name</label> <input id=\"a\">\n<label for=\"b\">Name</label> <input id=\"b\">",
+      "after": "<h2>Delivery address</h2>\n<label for=\"a\">First name</label> <input id=\"a\">\n<label for=\"b\">Last name</label> <input id=\"b\">"
+    },
+    "pw-section-headings": {
+      "why": "Long text with no headings is hard to scan and hard to move around with a screen reader, which jumps by heading.",
+      "before": "<p>…</p><p>…</p><p>…</p><!-- 600 words, no heading -->",
+      "after": "<h2>Returns</h2><p>…</p>\n<h2>Refunds</h2><p>…</p>"
+    },
+    "pw-abbreviations": {
+      "why": "Abbreviations people don’t know stop them understanding the text. Spelling it out once, or marking it up, helps everyone and lets screen readers say it properly.",
+      "before": "<p>All prices include VAT.</p>",
+      "after": "<p>All prices include <abbr title=\"Value Added Tax\">VAT</abbr>.</p>\n<!-- or: All prices include Value Added Tax (VAT). -->"
+    },
+    "pw-reading": {
+      "why": "Long sentences and long words are hard for many people, including people with cognitive disabilities and people reading in a second language.",
+      "before": "<p>Notwithstanding the aforementioned provisions, reimbursement shall be facilitated subsequent to verification of merchandise condition.</p>",
+      "after": "<p>We’ll refund you once we’ve checked the item.</p>"
+    },
+    "pw-images-of-text": {
+      "why": "Text in a picture can’t be resized, recoloured or respaced, goes blurry when zoomed, and isn’t translated.",
+      "before": "<img src=\"summer-sale-banner.jpg\" alt=\"Summer sale: 50% off all shoes this weekend only\" width=\"1200\">",
+      "after": "<div class=\"banner\" style=\"background-image: url(summer.jpg)\">\n  <h2>Summer sale</h2>\n  <p>50% off all shoes this weekend only</p>\n</div>"
+    },
+    "pw-visual-presentation": {
+      "why": "Justified text leaves uneven gaps that make words run together, and tight lines and very long lines are hard to track, especially for people with dyslexia or low vision.",
+      "before": "p { text-align: justify; line-height: 1.2; }\narticle { max-width: none; }",
+      "after": "p { text-align: start; line-height: 1.5; }\narticle { max-width: 70ch; }"
+    },
+    "pw-flashes": {
+      "why": "Flashing more than three times a second can cause seizures in people with photosensitive epilepsy.",
+      "before": ".alert { animation: blink 0.2s steps(2) infinite; } /* 5 flashes a second */",
+      "after": ".alert { border: 3px solid #b00020; } /* no flashing; if something must blink, under 3 times a second and small */\n@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }"
+    }
+  }
+}

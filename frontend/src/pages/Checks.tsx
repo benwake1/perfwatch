@@ -110,7 +110,8 @@ export default function Checks(props: Props) {
         >
           <CopyBlock text={staging.ci} />
           <Hint className="mt-3">
-            The API: <Code>POST /api/checks</Code> with <Code>base_url</Code>, and optionally <Code>release</Code>, <Code>paths[]</Code> and <Code>devices[]</Code>. Then{" "}
+            The API: <Code>POST /api/checks</Code> with <Code>base_url</Code>, and optionally <Code>release</Code>, <Code>paths[]</Code>, <Code>devices[]</Code> and <Code>a11y=1</Code>{" "}
+            for the accessibility step. Then{" "}
             <Code>GET /api/checks/&#123;id&#125;</Code> for JSON, with <Code>?wait=1</Code> to hold up to 25 seconds for the result.
           </Hint>
         </Section>
@@ -121,7 +122,7 @@ export default function Checks(props: Props) {
 
 function RunForm({ url, hosts }: { url: string; hosts: string[] }) {
   const staging = hosts.slice(1);
-  const form = useForm({ base_url: staging[0] ? `https://${staging[0]}` : "", release: "" });
+  const form = useForm({ base_url: staging[0] ? `https://${staging[0]}` : "", release: "", a11y: false });
   return (
     <Section title="Check now" description={staging.length ? undefined : "No staging host is set up yet, so only production can be checked. An admin can add one below."}>
       <form
@@ -145,6 +146,16 @@ function RunForm({ url, hosts }: { url: string; hosts: string[] }) {
           <Button type="submit" disabled={form.processing}>
             Run check
           </Button>
+        </div>
+        <div className="sm:col-span-3">
+          <CheckField
+            id="c-a11y"
+            checked={form.data.a11y}
+            onChange={(v) => form.setData("a11y", v)}
+            hint="Scans the same pages on staging and production, and fails the check on serious or critical accessibility issues that production doesn’t have. Guidance only, not legal advice."
+          >
+            Check accessibility too
+          </CheckField>
         </div>
       </form>
     </Section>

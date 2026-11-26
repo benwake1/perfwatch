@@ -114,7 +114,7 @@ function Results({ summary, byRating, buckets, types, filters, routes }: Props) 
         title="Conversion rate by landing page speed"
         description="Visits grouped by how their first page performed. Bars with fewer than 30 visits are hatched: too few to read much into."
         action={
-          <Tabs value={m} onValueChange={(v) => setM(v as M)}>
+          <Tabs switcher value={m} onValueChange={(v) => setM(v as M)}>
             <TabsList>
               {METRICS.map((x) => (
                 <TabsTrigger key={x} value={x}>

@@ -88,6 +88,7 @@ class DashboardController extends Controller
             'countries' => $m->countries(),
             'insights' => $data['insights'],
             'notices' => $data['notices']->map(fn (Notice $n) => $n->props($site))->values(),
+            'accessibility' => \App\Support\A11y\Scans::headline($site),
         ]);
     }
 

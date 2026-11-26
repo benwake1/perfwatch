@@ -82,7 +82,7 @@ async function guardOtherTargets(browser, guard) {
  * party that happens to ask), rewrite the tested page's HTML if asked, and
  * (with a guard) fail every request to a private address.
  */
-async function intercept(page, { auth, html, url, guard }) {
+export async function intercept(page, { auth, html, url, guard }) {
   if (!auth && !html && !guard) return;
   const cdp = await page.createCDPSession();
   const patterns = [];
@@ -125,7 +125,7 @@ async function intercept(page, { auth, html, url, guard }) {
   });
 }
 
-async function withPage(fn, { guard } = {}) {
+export async function withPage(fn, { guard } = {}) {
   const chrome = await chromeLauncher.launch({
     chromePath: process.env.CHROME_PATH || undefined,
     chromeFlags: ['--headless=new', '--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'],

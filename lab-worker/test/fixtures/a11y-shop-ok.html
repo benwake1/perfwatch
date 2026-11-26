@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The fake shop, fixed: nothing for the behaviour checks to find</title>
+  <style>
+    body { font: 16px/1.5 sans-serif; margin: 0; padding: 70px 1rem 0; color: #111; background: #fff; }
+    a { color: #036; }
+    /* Room under the fixed header, so focus is never behind it */
+    .top { position: fixed; top: 0; left: 0; right: 0; height: 60px; background: #eee; z-index: 5; }
+    .top a { margin-left: 300px; }
+    /* Every control at least 44 by 44 */
+    a, button, input:not([type=checkbox]), select { display: inline-block; box-sizing: border-box; min-height: 44px; min-width: 44px; }
+    .icon { width: 44px; height: 44px; padding: 0; }
+    /* Hover content: closes with Escape, can be hovered, stays put */
+    .tip { position: relative; display: inline-block; padding: 12px; }
+    .tip .bubble { display: none; position: absolute; top: 100%; left: 0; width: 200px; background: #ffd; padding: 8px; }
+    .tip:hover .bubble { display: block; }
+    .tip.closed .bubble { display: none; }
+    #jsTip, #timedTip { position: relative; display: inline-block; padding: 12px; }
+    .pop { position: absolute; top: 100%; left: 0; width: 200px; background: #ffd; padding: 8px; }
+    .pop[hidden] { display: none; }
+    .hero { height: 200px; background: #cde; }
+    /* Carousels and galleries with buttons, a slider with number fields, a list with move buttons */
+    .swiper, #gallery { overflow: hidden; width: 300px; }
+    .swiper-wrapper, .strip { display: flex; width: 900px; }
+    .swiper-slide, .strip div { width: 300px; flex: none; height: 60px; background: #eef; }
+    .noUi-target { position: relative; width: 200px; height: 6px; background: #888; margin: 20px 0; }
+    .noUi-handle { position: absolute; left: 20px; top: -19px; width: 44px; height: 44px; background: #036; border-radius: 50%; }
+    /* Field edges and icons at 3:1 or more */
+    .clear { border: 1px solid #767676; background: #fff; }
+    .spacer { height: 2600px; }
+    /* Paragraphs: left-aligned, 1.5 line spacing, 70 characters at most */
+    main p { max-width: 70ch; line-height: 1.5; }
+    .banner { padding: 1rem; background: #036; color: #fff; max-width: 600px; }
+    /* A focus ring that fades in beside a faint shadow, as shadcn's outline buttons do: measured where it ends. */
+    .fade { transition: box-shadow 3s; outline: none; border: 1px solid #555; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }
+    .fade:focus-visible { box-shadow: 0 0 0 3px #333, 0 1px 2px rgb(0 0 0 / 5%); }
+  </style>
+</head>
+<body>
+  <div class="top"><nav aria-label="Main">
+    <a href="/" id="home" aria-current="page">Shop</a>
+    <a href="/cart" class="minicart">Basket <span class="count">2</span></a>
+    <button type="button" class="fade">Download the list</button>
+  </nav></div>
+  <!-- One polite live region for messages, in the page from the start -->
+  <div id="messages" role="status"><div class="message success">Added to basket: Red trainers</div></div>
+  <div class="page">
+    <a href="#products" class="under">Skip to products</a>
+    <main id="products">
+      <h1>Shoes</h1>
+      <p><label for="jump">Jump to</label> <input id="jump"></p>
+      <form action="/search" method="get" id="sorter">
+        <label for="sort">Sort by</label>
+        <select id="sort" name="sort"><option>Relevance</option><option>Price</option></select>
+        <button type="submit">Sort</button>
+      </form>
+      <label for="currency">Currency</label>
+      <select id="currency"><option>GBP</option><option>EUR</option></select>
+      <p><label><input type="checkbox" id="red" name="colour"> Red</label></p>
+      <p class="toolbar-amount" aria-live="polite">12 results</p>
+      <button type="button" class="icon" aria-label="Add to wishlist">&#9825;</button>
+      <span class="tip" tabindex="0">Delivery<span class="bubble">Free over £50</span></span>
+      <span id="jsTip" tabindex="0">Returns<span id="jsPop" class="pop" hidden>30 days to return</span></span>
+      <span id="timedTip" tabindex="0">Sizes<span id="timedPop" class="pop" hidden>Runs small</span></span>
+      <div class="hero" id="hero" style="transform: translateY(0px)">Summer sale</div>
+      <form action="/account/login" method="post" id="signin">
+        <h2>Sign in</h2>
+        <p><label for="email">Email</label> <input id="email" type="email" autocomplete="username"></p>
+        <p><label for="password">Password</label> <input id="password" type="password" autocomplete="current-password"></p>
+        <button type="submit">Sign in</button>
+      </form>
+      <p><input id="q" type="search" aria-label="Search the shop"></p>
+      <!-- Errors tied to their field and saying what to do; the summary goes in the existing live region -->
+      <form action="/contact" method="post" id="contact" novalidate>
+        <h2>Ask us</h2>
+        <p><label for="contact-email">Email</label> <input id="contact-email" name="email" type="email" required aria-describedby="contact-email-error"></p>
+        <p id="contact-email-error" class="field-error" aria-live="polite"></p>
+        <button type="submit">Send</button>
+      </form>
+      <section class="looks"><div class="swiper" id="looks"><div class="swiper-wrapper"><div class="swiper-slide">Look 1</div><div class="swiper-slide">Look 2</div><div class="swiper-slide">Look 3</div></div>
+        <button type="button" class="swiper-button-prev" aria-label="Previous look">&lsaquo;</button> <button type="button" class="swiper-button-next" aria-label="Next look">&rsaquo;</button></div></section>
+      <div id="gallery"><div class="strip"><div>Photo 1</div><div>Photo 2</div><div>Photo 3</div></div><button type="button">Next photo</button></div>
+      <div class="price-filter"><span>Price</span><div class="noUi-target" id="price"><div class="noUi-handle" role="slider" tabindex="0" aria-label="Lowest price" aria-valuemin="0" aria-valuemax="200" aria-valuenow="20"></div></div>
+        <label for="min">From</label> <input id="min" type="number" value="20"> <label for="max">to</label> <input id="max" type="number" value="200"></div>
+      <ul id="wishlist"><li draggable="true">Red trainers <button type="button">Move down</button></li><li draggable="true">Blue sandals <button type="button">Move up</button></li></ul>
+      <button type="button" id="buyNow">Buy now</button>
+      <p><label for="promo">Promo code</label> <input id="promo" class="clear"></p>
+      <!-- The outline is the wrapper's: the field's own white fill on white isn't an edge (pw-non-text-contrast) -->
+      <p><label for="site-q">Search the site</label> <span style="display: inline-block; border: 2px solid #0b0c0c; background: #fff"><input id="site-q" type="search" style="border: 0; background: #fff"></span></p>
+      <!-- A link inside a sticky bar, under a see-through overlay of the bar's own: not hidden by the bar (pw-focus-obscured) -->
+      <div style="position: sticky; top: 0; background: #fff"><a href="/deal" id="deal">Today’s deal</a><span style="position: absolute; inset: 0"></span> <pw-theme id="theme"></pw-theme></div>
+      <!-- A carousel slide half scrolled out of its box, where a sticky label sits beside it: the part you can see isn't covered (pw-focus-obscured) -->
+      <div style="display: flex"><div style="width: 200px; flex: none; overflow: hidden"><div style="width: 400px"><a href="/slide" id="slide" style="display: inline-block; margin-left: 120px; width: 160px">Next slide</a></div></div><div style="position: sticky; left: 0; width: 100px; background: #036; color: #fff">New in</div></div>
+      <!-- A faint edge of its own, inside a wrapper that draws the outline (pw-non-text-contrast) -->
+      <p><label for="kw">Keyword</label> <span style="display: inline-block; padding: 2px; border: 2px solid #333"><input id="kw" style="border: 1px solid #ccc; background: #fff"></span></p>
+      <script>
+        // A button inside a web component, in the sticky bar (pw-focus-obscured)
+        customElements.define('pw-theme', class extends HTMLElement { connectedCallback() { this.attachShadow({ mode: 'open' }).innerHTML = '<button type="button">Theme</button>'; } });
+      </script>
+      <button type="button" class="close" aria-label="Close"><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 2L18 18M18 2L2 18" fill="none" stroke="#333" stroke-width="3"/></svg></button>
+      <a href="/sale">Sale</a>
+      <p>Select Continue to go to delivery details.</p>
+      <p>All prices include <abbr title="Value Added Tax">VAT</abbr>.</p>
+      <div class="banner"><h2>Summer sale</h2><p>Half price on all shoes this weekend only</p></div>
+      <h2>Your details</h2>
+      <form id="details" action="/details" method="post">
+        <p><label for="first">First name</label> <input id="first" name="first"></p>
+        <p><label for="last">Last name</label> <input id="last" name="last"></p>
+      </form>
+      <div class="terms"><h2>Returns</h2><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><h2>Refunds</h2><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p><p>We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. We want you to love your shoes. If they do not fit, send them back to us. We will pay you back in two days. </p></div>
+      <!-- Two identical tab lists, deep enough to share a CSS path; each passes focus to its own tab, which is fine. The second tab's own class gives it a path of its own. -->
+      <div class="w"><div class="a"><div class="b"><div class="c"><div class="d"><div class="tl" role="tablist" tabindex="0" aria-label="View"><button type="button" role="tab" tabindex="-1" aria-selected="true">Score</button></div></div></div></div></div></div>
+      <div class="w"><div class="a"><div class="b"><div class="c"><div class="d"><div class="tl" role="tablist" tabindex="0" aria-label="View"><button type="button" class="weight" role="tab" tabindex="-1" aria-selected="true">Weight</button></div></div></div></div></div></div>
+      <div class="spacer"></div>
+    </main>
+  </div>
+  <footer><a href="/help">Help</a></footer>
+  <div id="cookie-banner"><p>We use cookies.</p><button type="button" id="reject">Reject all</button></div>
+  <script>
+    for (const id of ['jsTip', 'timedTip']) {
+      const t = document.getElementById(id);
+      const p = t.querySelector('.pop');
+      t.addEventListener('mouseenter', () => { p.hidden = false; });
+      t.addEventListener('mouseleave', () => { p.hidden = true; });
+    }
+    for (const t of document.querySelectorAll('.tip')) t.addEventListener('mouseleave', () => t.classList.remove('closed'));
+    // Escape closes whatever is showing.
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      for (const p of document.querySelectorAll('.pop')) p.hidden = true;
+      for (const t of document.querySelectorAll('.tip')) t.classList.add('closed');
+    });
+    // The filter updates a count that's in a live region; the message goes in the existing one.
+    document.getElementById('red').addEventListener('change', (e) => {
+      document.querySelector('.toolbar-amount').textContent = e.target.checked ? '4 results' : '12 results';
+    });
+    // Parallax only for people who haven't asked for less motion.
+    const hero = document.getElementById('hero');
+    addEventListener('scroll', () => {
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      hero.style.transform = `translateY(${Math.round(scrollY * 0.3)}px)`;
+    });
+    document.getElementById('contact').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const err = document.getElementById('contact-email-error');
+      if (!f.email.value) {
+        f.email.setAttribute('aria-invalid', 'true');
+        err.textContent = 'Enter your email address, like name@example.com.';
+        document.getElementById('messages').textContent = 'Check the form: enter your email address';
+      }
+    });
+    const gallery = document.getElementById('gallery');
+    gallery.addEventListener('pointerdown', () => {});
+    gallery.addEventListener('pointermove', () => {});
+    document.getElementById('buyNow').addEventListener('click', () => { document.getElementById('buyNow').textContent = 'Bought'; });
+    document.getElementById('reject').addEventListener('click', () => {
+      document.getElementById('cookie-banner').remove();
+      document.getElementById('messages').textContent = 'Cookie preferences saved';
+    });
+    for (const l of document.querySelectorAll('[role=tablist]')) l.addEventListener('focusin', (e) => { if (e.target === l) l.querySelector('[role=tab]').focus(); });
+  </script>
+</body>
+</html>

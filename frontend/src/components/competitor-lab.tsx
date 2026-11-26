@@ -100,7 +100,7 @@ export function CompetitorComparison({
       description={`Your homepage and each competitor's, tested the same way (${data.method === "devtools" ? "applied" : "simulated"} throttling, median of 3 runs) once a day. Their results are kept apart and never count towards your scores, alerts or reports.`}
       action={
         data.devices.length > 1 ? (
-          <Tabs value={device} onValueChange={setDevice}>
+          <Tabs switcher value={device} onValueChange={setDevice}>
             <TabsList>
               {data.devices.map((d) => (
                 <TabsTrigger key={d} value={d}>

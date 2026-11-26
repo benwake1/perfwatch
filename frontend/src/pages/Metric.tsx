@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { AppShell } from "@/layouts/AppShell";
 import { ChartContainer, ChartLegend, ChartLegendContent, type ChartConfig } from "@/components/ui/chart";
@@ -8,6 +8,7 @@ import { LowSample, RatingBar, RatingPill, SHAPE, TEXT } from "@/components/rati
 import { LinkRow, RowLink, ScriptsTable, SplitTable, trimUrl } from "@/components/tables";
 import { AppLink } from "@/components/app-link";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useHashTab } from "@/hooks/use-hash-tab";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FIXES, LABELS, NAMES, delta, int, isLow, maybe, num, rating, shortLabel, split, value, type Thresholds } from "@/lib/fmt";
 import { Lightbulb } from "lucide-react";
@@ -118,28 +119,6 @@ export default function MetricPage(props: Props) {
       </Tabs>
     </AppShell>
   );
-}
-
-/** The open tab, kept in the URL hash (#where, #why) so a link or a reload lands on the same tab. */
-function useHashTab(tabs: string[]) {
-  const read = () => {
-    const h = typeof window === "undefined" ? "" : window.location.hash.slice(1);
-    return tabs.includes(h) ? h : tabs[0];
-  };
-  const [tab, setTab] = useState(read);
-  useEffect(() => {
-    const on = () => setTab(read());
-    window.addEventListener("hashchange", on);
-    return () => window.removeEventListener("hashchange", on);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tabs.join()]);
-  const pick = (t: string) => {
-    setTab(t);
-    const url = new URL(window.location.href);
-    url.hash = t === tabs[0] ? "" : t;
-    history.replaceState(history.state, "", url);
-  };
-  return [tabs.includes(tab) ? tab : tabs[0], pick] as const;
 }
 
 function Headline({ metric, summary, previous, thresholds }: { metric: M; summary: Row; previous: Row; thresholds: Thresholds }) {

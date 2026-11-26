@@ -36,7 +36,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   LABELS,
   int,
@@ -303,7 +303,7 @@ function LabCard({
           {r.debugUrl && (
             <AppLink
               href={String(r.debugUrl)}
-              className={buttonVariants({ variant: "outline", size: "sm" })}
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-auto min-h-8 shrink whitespace-normal py-1 text-left")}
             >
               <Film />
               Filmstrip, waterfall &amp; console
@@ -550,33 +550,34 @@ function History({
   );
   if (scores.length < 2 && weights.length < 2) return null;
   return (
-    <div className="grid gap-1">
+    // Real tab panels, so each tab's aria-controls points at something on the page.
+    <Tabs
+      value={tab === "weight" && weights.length > 1 ? "weight" : "score"}
+      onValueChange={(v) => setTab(v as "score" | "weight")}
+      className="gap-1"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium">
-          {tab === "score" ? "Score history" : "Page weight"}
+          {tab === "score" || weights.length < 2 ? "Score history" : "Page weight"}
         </h3>
         {weights.length > 1 && scores.length > 1 && (
-          <Tabs
-            value={tab}
-            onValueChange={(v) => setTab(v as "score" | "weight")}
-          >
-            <TabsList className="h-8">
-              <TabsTrigger value="score" className="text-xs">
-                Score
-              </TabsTrigger>
-              <TabsTrigger value="weight" className="text-xs">
-                Page weight
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
+          <TabsList className="h-8">
+            <TabsTrigger value="score" className="text-xs">
+              Score
+            </TabsTrigger>
+            <TabsTrigger value="weight" className="text-xs">
+              Page weight
+            </TabsTrigger>
+          </TabsList>
         )}
       </div>
-      {tab === "score" || weights.length < 2 ? (
+      <TabsContent value="score">
         <ScoreHistory rows={scores} deploys={deploys} title={title} />
-      ) : (
+      </TabsContent>
+      <TabsContent value="weight">
         <WeightHistory rows={weights} deploys={deploys} title={title} />
-      )}
-    </div>
+      </TabsContent>
+    </Tabs>
   );
 }
 

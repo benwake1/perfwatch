@@ -8,6 +8,7 @@ use App\Models\LabTask;
 use App\Models\Notice;
 use App\Models\Setting;
 use App\Models\Site;
+use App\Support\A11y\Grade;
 use Illuminate\Support\Carbon;
 
 /**
@@ -136,6 +137,7 @@ class Report
             'notices' => self::notices($site, $from, $to),
             'checks' => self::checks($site, $from, $to),
             'flows' => self::flows($site, $ch),
+            'a11y' => self::accessibility($site, $ch, $to),
             'fixes' => self::fixes($lab),
             'highlights' => $highlights,
             'uptime' => $uptime,
@@ -278,6 +280,56 @@ class Report
             'experiments' => LabTask::where('site_id', $site->id)->where('kind', 'experiment')
                 ->whereBetween('created_at', [gmdate('Y-m-d H:i:s', $from), gmdate('Y-m-d H:i:s', $to)])->where('status', 'done')->latest()->limit(5)->get()
                 ->map(fn ($t) => ['name' => $t->name, 'summary' => LabTasks::summaryLine($t)])->all()];
+    }
+
+    /**
+     * The latest accessibility scan up to the end of the month, at the site's
+     * target, with the one before it for comparison. Null when there is none.
+     */
+    public static function accessibility(Site $site, ClickHouse $ch, int $to): ?array
+    {
+        // Only when the site has chosen to show accessibility to clients.
+        if (! $site->a11y_shared) {
+            return null;
+        }
+        $scans = LabTask::where('site_id', $site->id)->where('kind', 'a11y')->whereIn('status', ['done', 'timed_out'])
+            ->where('created_at', '<=', gmdate('Y-m-d H:i:s', $to))->latest()->limit(2)->get();
+        if ($scans->isEmpty()) {
+            return null;
+        }
+        try {
+            $target = A11y\Registry::siteTarget($site);
+            $in = A11y\Scans::gradeInputs($scans[0], $ch);
+            if (! $in['pages']) {
+                return null;
+            }
+            $grades = A11y\Scans::grades($site, $in, gmdate('Y-m-d', $to - 1));
+            $g = $grades['wcag'][$target];
+            $prev = isset($scans[1]) ? A11y\Scans::gradeInputs($scans[1], $ch) : null;
+            $before = $prev ? Grade::compute(A11y\Registry::criteriaFor(...explode('-', $target)), $prev['outcomes'], $prev['failures'], $prev['types'], manual: $prev['manual']) : null;
+            $inTarget = array_column($g['criteria'], 'id');
+            $issues = array_values(array_filter(A11y\Scans::issues($scans[0], $ch, 500), fn ($i) => $i['kind'] === 'fail' && array_intersect($i['criteria'], $inTarget)
+                && ! in_array($i['status']['status'] ?? null, A11y\Statuses::NOT_GRADED, true)));
+            $fixed = A11y\Scans::fixed($scans[0], $ch);
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return [
+            'at' => $scans[0]->created_at->utc()->format('j M Y'), 'pages' => $in['pages'], 'types' => $in['types'],
+            'target' => A11y\Registry::targets()[$target]['label'],
+            'grade' => $g['grade'], 'score' => $g['score'], 'counts' => $g['counts'], 'coverage' => $g['coverage'],
+            'before' => $before ? ['grade' => $before['grade'], 'score' => $before['score'], 'at' => $scans[1]->created_at->utc()->format('j M')] : null,
+            'laws' => array_map(fn ($l) => ['name' => $l['short'] ?? $l['name'], 'grade' => $l['target'] ? $grades['wcag'][$l['target']]['grade'] : null,
+                'standard' => $l['target'] ? A11y\Registry::targets()[$l['target']]['label'] : null,
+                'next' => ($u = $l['upcoming'][0] ?? null) ? ($u['from'] ? 'from '.\Illuminate\Support\Carbon::parse($u['from'])->format('M Y') : 'expected').': '.A11y\Registry::targets()[$u['target']]['label'] : null], $grades['laws']),
+            'issues' => array_map(fn ($i) => ['help' => $i['help'], 'impact' => $i['impact'], 'pages' => $i['pages'], 'elements' => $i['elements'],
+                'criteria' => $i['criteria'], 'new' => $i['change'] === 'new'], array_slice($issues, 0, 8)),
+            'total' => count($issues),
+            'new' => count(array_filter($issues, fn ($i) => $i['change'] === 'new')),
+            'fixed' => count($fixed),
+            'compared' => isset($scans[1]),
+        ];
     }
 
     private static function flows(Site $site, ClickHouse $ch): array

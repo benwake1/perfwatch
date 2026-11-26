@@ -62,6 +62,8 @@ trait SiteShell
                 'checks' => route('site.checks', $site, false),
                 'experiments' => route('site.experiments', $site, false),
                 'flows' => route('site.flows', $site, false),
+                // Share links show accessibility only when the site has turned that on.
+                'accessibility' => auth()->check() || $site->a11y_shared ? route('site.a11y', $site, false) : null,
                 'report' => route('site.report', $site, false),
                 'help' => route('site.help', $site, false),
                 'install' => route('site.install', $site, false),

@@ -34,8 +34,10 @@ class AppServiceProvider extends ServiceProvider
         // SMTP settings saved from the Settings page win over MAIL_* in .env.
         \App\Support\MailSettings::apply();
 
-        // Admins manage sites and users; viewers see dashboards and can run lab tests.
+        // Admins manage sites and users; testers also record accessibility results; viewers see dashboards and can run lab tests.
         Gate::define('admin', fn (User $user) => $user->isAdmin());
+        // Admins and accessibility testers: results by hand, issue statuses, evidence.
+        Gate::define('a11y-test', fn (User $user) => $user->canTestA11y());
 
         // The MCP endpoint: about one call a second per token.
         RateLimiter::for('mcp', fn ($request) => Limit::perMinute(60)->by('mcp:'.($request->user()?->currentAccessToken()?->id ?? $request->ip())));

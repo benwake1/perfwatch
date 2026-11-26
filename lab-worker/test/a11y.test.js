@@ -1,0 +1,163 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { existsSync, readFileSync } from 'node:fs';
+import { createGuard } from '../ipguard.js';
+import {
+  criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, toA11yRows,
+} from '../a11y.js';
+
+test('criterionOf reads WCAG success criteria from axe tags', () => {
+  assert.equal(criterionOf('wcag143'), '1.4.3');
+  assert.equal(criterionOf('wcag1410'), '1.4.10');
+  assert.equal(criterionOf('wcag2411'), '2.4.11');
+  assert.equal(criterionOf('wcag2aa'), null);
+  assert.equal(criterionOf('wcag21aa'), null);
+  assert.equal(criterionOf('cat.color'), null);
+  assert.deepEqual(criteriaOf(['wcag2a', 'wcag412', 'wcag244', 'wcag412', 'ACT']), ['2.4.4', '4.1.2']);
+});
+
+test('normaliseSelector drops what changes from page to page', () => {
+  assert.equal(normaliseSelector('ul > li:nth-child(3) > a'), 'ul > li > a');
+  assert.equal(normaliseSelector('#product-12345 > .price'), '.price');
+  assert.equal(normaliseSelector('div > #ember123 > button'), 'div button');
+  assert.equal(normaliseSelector('#main-nav > button.menu-toggle'), '#main-nav > button.menu-toggle');
+  assert.equal(normaliseSelector('.Header_nav__a8F3k > a'), 'a');
+  assert.equal(normaliseSelector('button.sc-bdVaJa.menu'), 'button.menu');
+  assert.equal(normaliseSelector('div.md\\:flex.w-\\[10px\\].card'), 'div.card');
+  assert.equal(normaliseSelector('input[id="qty-981"]'), 'input');
+  assert.equal(normaliseSelector('iframe#chat-77 >>> button'), 'iframe >>> button');
+  assert.equal(normaliseSelector(''), '');
+});
+
+test('generatedClass keeps names people chose', () => {
+  for (const c of ['menu-toggle', 'col-12', 'btn-primary', 'product-item-photo', 'h-10']) assert.equal(generatedClass(c), false, c);
+  for (const c of ['css-1q2w3e', 'sc-bdVaJa', 'Header_nav__a8F3k', 'card_x9Fk2a', 'md\\:flex', 'tile-a8f3k2']) assert.equal(generatedClass(c), true, c);
+});
+
+test('the same component on two pages gets one fingerprint', () => {
+  const a = fingerprint({ rule: 'button-name', pageType: 'Product page', selector: 'ul > li:nth-child(2) > button', structure: 'button||li<ul<div|class,type' });
+  const b = fingerprint({ rule: 'button-name', pageType: 'Product page', selector: 'ul > li:nth-child(7) > button', structure: 'button||li<ul<div|class,type' });
+  assert.equal(a, b);
+  assert.notEqual(a, fingerprint({ rule: 'button-name', pageType: 'Home', selector: 'ul > li > button', structure: 'button||li<ul<div|class,type' }));
+  assert.notEqual(a, fingerprint({ rule: 'link-name', pageType: 'Product page', selector: 'ul > li > button', structure: 'button||li<ul<div|class,type' }));
+  assert.match(a, /^[0-9a-f]{20}$/);
+});
+
+test('scrub takes personal details out of snippets', () => {
+  assert.equal(scrub('<a href="mailto:jo@shop.example">jo@shop.example</a>'), '<a href="mailto:[email]">[email]</a>');
+  assert.equal(scrub('<span>4111 1111 1111 1111</span>'), '<span>[number]</span>');
+  assert.equal(scrub('<span>+44 (0)20 7946 0000</span>'), '<span>[phone]</span>');
+  assert.equal(scrub('x'.repeat(700)).length, 600);
+});
+
+test('ruleOutcomes: a failure beats a pass on the same rule', () => {
+  const out = ruleOutcomes({
+    violations: [{ id: 'image-alt', impact: 'critical', tags: ['wcag111'] }],
+    incomplete: [{ id: 'color-contrast', impact: 'serious', tags: ['wcag143'] }],
+    passes: [{ id: 'image-alt', tags: ['wcag111'] }, { id: 'html-has-lang', tags: ['wcag311'] }],
+    inapplicable: [{ id: 'video-caption', tags: ['wcag122'] }],
+  });
+  assert.deepEqual(out.map((r) => [r.id, r.outcome]), [['color-contrast', 'review'], ['html-has-lang', 'pass'], ['image-alt', 'fail'], ['video-caption', 'na']]);
+  assert.deepEqual(out.find((r) => r.id === 'image-alt').criteria, ['1.1.1']);
+});
+
+test('selectorOf joins iframe and shadow DOM paths', () => {
+  assert.equal(selectorOf({ target: ['#a'] }), '#a');
+  assert.equal(selectorOf({ target: ['iframe', 'button'] }), 'iframe >>> button');
+  assert.equal(selectorOf({ target: [['my-el', 'button']] }), 'my-el >>> button');
+});
+
+const job = { site_id: 3, task_id: 'task-1', url: 'https://shop.example/p/1', device: 'mobile', page_type: 'Product page' };
+
+test('toA11yRows makes a scan row and one row per element', () => {
+  const results = {
+    testEngine: { version: '4.14.0' },
+    violations: [{ id: 'button-name', impact: 'critical', tags: ['wcag2a', 'wcag412'], help: 'Buttons must have discernible text', helpUrl: 'https://dequeuniversity.com/rules/axe/4.14/button-name',
+      nodes: [{ target: ['button.x'], html: '<button class="x"></button>', impact: 'critical', failureSummary: 'Fix any of the following', structure: 'button||div|class' }] }],
+    incomplete: [{ id: 'color-contrast', impact: 'serious', tags: ['wcag143'], nodes: [{ target: ['p'], html: '<p>hi</p>', structure: 'p||main|' }] }],
+    passes: [{ id: 'html-has-lang', tags: ['wcag311'] }],
+    inapplicable: [],
+  };
+  const { scan, instances } = toA11yRows(job, results, { ms: 1200, finalUrl: 'https://shop.example/p/1?x=1' });
+  assert.equal(scan.path, '/p/1');
+  assert.equal(scan.violations, 1);
+  assert.equal(scan.incomplete, 1);
+  assert.equal(JSON.parse(scan.rules).length, 3);
+  assert.deepEqual(instances.map((i) => [i.rule, i.kind, i.criteria.join()]), [['button-name', 'fail', '4.1.2'], ['color-contrast', 'review', '1.4.3']]);
+  assert.equal(instances[0].page_type, 'Product page');
+  assert.equal(instances[0].task_id, 'task-1');
+  assert.deepEqual(toA11yRows(job, results).readouts, [], 'no screen reader view, no row');
+  const [row] = toA11yRows(job, { ...results, readout: ['document', 'end of document'] }).readouts;
+  assert.deepEqual([row.lines, row.device, row.task_id], [['document', 'end of document'], job.device, 'task-1']);
+});
+
+test('handleA11y turns a failed scan into a row with the error', async () => {
+  const { scan, instances } = await handleA11y(job, async () => { throw new Error('The page answered 404'); });
+  assert.equal(scan.error, 'The page answered 404');
+  assert.deepEqual(instances, []);
+});
+
+// Known answers: real Chrome and axe against the fixture pages. Runs where Chrome is (the worker image).
+const chrome = process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH);
+test('the broken fixture fails exactly its seeded rules and the clean one passes', { skip: !chrome && 'no Chrome here (run in the lab-worker image)' }, async () => {
+  const pages = { '/broken': 'a11y-broken.html', '/ok': 'a11y-ok.html', '/extras': 'a11y-extras.html' };
+  const server = createServer((req, res) => {
+    const file = pages[req.url];
+    if (!file) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(readFileSync(new URL(`./fixtures/${file}`, import.meta.url)));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const guard = () => createGuard({ allow: ['127.0.0.1'] });
+  // The behaviour checks (a11y-behaviour.test.js has their own fixtures) are left out of these exact lists.
+  const behaviour = new Set(['pw-status-messages', 'pw-hover-content', 'pw-on-focus', 'pw-on-input', 'pw-orientation', 'css-orientation-lock',
+    'pw-target-size-enhanced', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media',
+    'pw-form-errors', 'pw-error-suggestion', 'pw-gestures', 'pw-pointer-down', 'pw-motion', 'pw-key-shortcuts', 'pw-focus-order', 'pw-non-text-contrast',
+    'pw-sensory', 'pw-headings', 'pw-section-headings', 'pw-abbreviations', 'pw-reading', 'pw-images-of-text', 'pw-visual-presentation', 'pw-flashes']);
+  const ids = (list) => list.map((v) => v.id).filter((id) => !behaviour.has(id));
+  try {
+    for (const device of ['desktop', 'mobile']) {
+      const broken = await scanPage(`${base}/broken`, device, { guard: guard() });
+      assert.deepEqual(ids(broken.results.violations).sort(),
+        ['button-name', 'color-contrast', 'document-title', 'html-has-lang', 'image-alt', 'label', 'link-name'], device);
+      const ok = await scanPage(`${base}/ok`, device, { guard: guard() });
+      assert.deepEqual(ids(ok.results.violations), [], device);
+      // Our own checks: keyboard focus and text spacing on desktop, reflow on mobile, and the menu opened on both.
+      const extras = await scanPage(`${base}/extras`, device, { guard: guard(), log: (...a) => console.log(...a) });
+      const failing = Object.fromEntries(extras.results.violations.map((v) => [v.id, v]));
+      assert.deepEqual(Object.keys(failing).filter((id) => !behaviour.has(id)).sort(), device === 'desktop'
+        ? ['image-alt', 'label', 'link-name', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'label', 'link-name', 'pw-reflow'], device);
+      assert.ok(['image-alt', 'link-name'].every((id) => failing[id].nodes.every((n) => n.state === 'menu open')), 'the menu link is only there with the menu open');
+      assert.ok(failing.label.nodes.every((n) => n.state === 'basket open'), 'the basket drawer is opened as a page state');
+      assert.ok(!failing['select-name'], 'add to basket is never pressed');
+      if (device === 'desktop') {
+        assert.equal(failing['pw-focus-visible'].nodes.length, 1);
+        assert.match(failing['pw-focus-visible'].nodes[0].target[0], /a\.nofocus$/);
+        assert.equal(failing['pw-text-spacing'].nodes.length, 1, `only the tight box, not the logo: ${failing['pw-text-spacing'].nodes.map((n) => n.target[0]).join(', ')}`);
+        assert.ok(extras.results.passes.some((p) => p.id === 'pw-keyboard-trap'));
+        assert.ok(['hover', 'key shortcuts', 'reduced motion'].every((k) => k in extras.results.signals.steps), 'slow checks run by default');
+        const light = await scanPage(`${base}/extras`, device, { guard: guard(), heavy: false });
+        assert.deepEqual(['hover', 'key shortcuts', 'reduced motion'].filter((k) => k in light.results.signals.steps), [], 'and are left out on other pages of a type');
+        assert.ok('keyboard' in light.results.signals.steps);
+        assert.match(failing['image-alt'].nodes[0].shot ?? 'none', /none/, 'no pictures of elements only seen in a page state');
+        const shot = broken.results.violations.flatMap((v) => v.nodes).find((n) => n.shot);
+        assert.match(shot?.shot ?? '', /^data:image\/jpeg;base64,/, 'pictures of failing elements');
+      } else {
+        assert.match(failing['pw-reflow'].nodes[0].target[0], /div\.wide(:nth-of-type\(1\))?$/);
+        assert.equal(failing['pw-reflow'].nodes.length, 1, `only the wide box, not what's clipped: ${failing['pw-reflow'].nodes.map((n) => n.target[0]).join(', ')}`);
+      }
+      const rows = toA11yRows({ ...job, url: `${base}/broken` }, broken.results);
+      assert.ok(rows.instances.every((i) => i.fingerprint && i.criteria.length), 'every element has a fingerprint and a criterion');
+      // What a screen reader says: the unnamed image and button are read out with no name.
+      const said = rows.readouts[0]?.lines ?? [];
+      assert.equal(said[0], 'document', device);
+      assert.equal(said.at(-1), 'end of document', device);
+      assert.ok(said.includes('image') && said.includes('button'), `${device}: ${said.join(' | ')}`);
+      assert.equal(rows.readouts[0].device, job.device);
+    }
+  } finally {
+    server.close();
+  }
+});

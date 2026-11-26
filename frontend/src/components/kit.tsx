@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { router } from "@inertiajs/react";
 import { Check, Copy, Info } from "lucide-react";
 import { Popover } from "radix-ui";
 import { cn } from "@/lib/utils";
+import { useScrolls } from "@/hooks/use-scrolls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -97,7 +98,7 @@ export function NativeSelect({ className, ...props }: React.ComponentProps<"sele
   return (
     <select
       className={cn(
-        "h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/30 [&>option]:bg-popover",
+        "h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:bg-input/10 [&>option]:bg-popover",
         className,
       )}
       {...props}
@@ -111,6 +112,16 @@ export function Code({ children, className }: { children: ReactNode; className?:
 
 export function Tag({ children, className }: { children: ReactNode; className?: string }) {
   return <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[0.7rem] font-medium whitespace-nowrap text-muted-foreground", className)}>{children}</span>;
+}
+
+/** A <pre> that keyboard users can tab to and scroll, but only while its content overflows. */
+export function ScrollPre({ className, children, ...props }: ComponentProps<"pre">) {
+  const [ref, scrolls] = useScrolls<HTMLPreElement>(children);
+  return (
+    <pre ref={ref} tabIndex={scrolls ? 0 : undefined} className={cn("focus-visible:outline-2 focus-visible:outline-ring", className)} {...props}>
+      {children}
+    </pre>
+  );
 }
 
 /** A snippet with a copy button. With `masked`, a secret shows as dots (Show reveals it) but copies in full. */
@@ -130,7 +141,7 @@ export function CopyBlock({ text, className, masked }: { text: string; className
   };
   return (
     <div className={cn("flex min-w-0 items-start gap-2 rounded-lg border bg-muted/50 p-2 pl-3", className)}>
-      <pre className="min-w-0 flex-1 overflow-x-auto py-1 font-mono text-xs leading-relaxed whitespace-pre select-all">{shown}</pre>
+      <ScrollPre className="min-w-0 flex-1 overflow-x-auto py-1 font-mono text-xs leading-relaxed whitespace-pre select-all">{shown}</ScrollPre>
       {masked && (
         <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 text-xs" onClick={() => setRevealed((r) => !r)}>
           {revealed ? "Hide" : "Show"}

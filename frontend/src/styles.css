@@ -22,8 +22,9 @@
   --accent-foreground: oklch(0.21 0.006 285.885);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --ring: oklch(0.705 0.015 286.067);
+  /* Field borders reach 3:1 on white and muted (WCAG 1.4.11); focus rings are drawn at half strength and still reach 3:1. */
+  --input: oklch(0.62 0.015 286);
+  --ring: oklch(0.21 0.006 285.885);
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.141 0.005 285.823);
   --sidebar-accent: oklch(0.967 0.001 286.375);
@@ -39,6 +40,8 @@
   --good: #00777a; --ni: #9a5b00; --poor: #c42b4e;
   /* One colour per metric, shared by every chart; each at least 3:1 against the card. */
   --s-lcp: #2268c9; --s-inp: #c2410c; --s-cls: #0d8a62; --s-fcp: #a68a00; --s-ttfb: #c4497e;
+  /* WCAG levels A, AA, AAA (the accessibility rings): a cool ramp, apart from the ratings and metrics; each at least 3:1 against the card. */
+  --wcag-a: #0369a1; --wcag-aa: #4f46e5; --wcag-aaa: #9333ea;
   --chart-1: var(--s-lcp); --chart-2: var(--s-inp); --chart-3: var(--s-cls); --chart-4: var(--s-fcp); --chart-5: var(--s-ttfb); --sidebar-primary: hsl(240 5.9% 10%); --sidebar-primary-foreground: hsl(0 0% 98%); --sidebar-accent-foreground: hsl(240 5.9% 10%); --sidebar-ring: hsl(217.2 91.2% 59.8%);
 }
 
@@ -60,8 +63,8 @@
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.552 0.016 285.938);
+  --input: oklch(1 0 0 / 40%);
+  --ring: oklch(0.87 0.004 286.32);
   --sidebar: oklch(0.155 0.005 285.823);
   --sidebar-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.274 0.006 286.033);
@@ -71,6 +74,7 @@
   --brand-foreground: oklch(0.141 0.005 285.823);
 
   --good: #35c6d4; --ni: #f0a43a; --poor: #ff6b8a;
+  --wcag-a: #38bdf8; --wcag-aa: #818cf8; --wcag-aaa: #c084fc;
   --s-lcp: #3987e5; --s-inp: #d95926; --s-cls: #199e70; --s-fcp: #c98500; --s-ttfb: #ee8fc0; --sidebar-primary: hsl(224.3 76.3% 48%); --sidebar-primary-foreground: hsl(0 0% 100%); --sidebar-accent-foreground: hsl(240 4.8% 95.9%); --sidebar-ring: hsl(217.2 91.2% 59.8%);
 }
 
@@ -127,6 +131,10 @@
   html { scroll-behavior: smooth; }
   @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 }
+
+/* Recharts makes charts focusable (arrow keys move the tooltip): show where keyboard focus is.
+   Unlayered on purpose: the chart wrappers' [&_.recharts-surface]:outline-hidden utility would beat a base style. */
+.recharts-surface:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
 
 /* "Needs improvement" diagonal, "poor" cross-hatch: ratings read without colour too. */
 @utility hatch {

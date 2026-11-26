@@ -19,6 +19,9 @@ Schedule::command('perf:lab')->everyFifteenMinutes()->withoutOverlapping()->onSu
 // Competitor homepages for sites that turned that on: once a day at a quiet time, behind the site's own tests.
 Schedule::command('perf:lab-competitors')->dailyAt('03:17')->withoutOverlapping();
 
+// Weekly accessibility scans for sites that turned them on. Checked hourly so each site keeps roughly its own day and time.
+Schedule::command('perf:a11y')->hourlyAt(41)->withoutOverlapping();
+
 // Google PageSpeed Insights for sites that turned it on: daily, plus "Run tests now".
 // In the background, so slow PSI calls never hold up the beacon flush.
 Schedule::command('perf:psi')->dailyAt('05:07')->withoutOverlapping()->runInBackground()->onSuccess(fn () => Heartbeat::beat('psi'));

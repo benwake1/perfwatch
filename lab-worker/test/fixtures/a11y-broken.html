@@ -1,0 +1,29 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font: 16px/1.5 sans-serif; margin: 2rem; color: #111; background: #fff; }
+    .faint { color: #bbb; }
+    .icon { display: inline-block; width: 44px; height: 44px; background: #036; }
+    button.icon { border: 0; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Seeded failures</h1>
+    <!-- html-has-lang (3.1.1) and document-title (2.4.2): no lang, no <title> -->
+    <!-- image-alt (1.1.1) -->
+    <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="44" height="44">
+    <!-- button-name (4.1.2) -->
+    <button class="icon" type="button"></button>
+    <!-- label (4.1.2) -->
+    <p><input type="text" name="q"></p>
+    <!-- link-name (2.4.4, 4.1.2) -->
+    <p><a class="icon" href="/somewhere"></a></p>
+    <!-- color-contrast (1.4.3) -->
+    <p class="faint">This text is too faint to read.</p>
+  </main>
+</body>
+</html>
