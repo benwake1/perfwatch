@@ -23,6 +23,7 @@ type Check = {
 type Props = {
   status: { level: HealthLevel; checks: Check[]; checkedAt: string };
   urls: { flush: string; clearLocks: string; testBeacon: string; testMail: string };
+  noisy: { rule: string; marked: number; found: number }[];
 };
 
 const HEADLINE: Record<HealthLevel, string> = {
@@ -39,7 +40,7 @@ const ACTION_LABEL = {
   testMail: "Send a test email",
 };
 
-export default function Status({ status, urls }: Props) {
+export default function Status({ status, urls, noisy }: Props) {
   const { errors } = usePage<SharedProps>().props;
   const groups: { title: string; keys: (k: string) => boolean }[] = [
     { title: "Collecting data", keys: (k) => ["ingest", "worker"].includes(k) || k.startsWith("job-") },
@@ -83,6 +84,32 @@ export default function Status({ status, urls }: Props) {
           )
         );
       })}
+
+      {noisy.length > 0 && (
+        <Section
+          title="Accessibility checks people disagree with"
+          description="Rules whose issues people most often mark “not a real problem”, across every site. A rule near the top may need a stricter check, or to become a hint."
+        >
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className="py-1.5 pr-3 font-medium">Rule</th>
+                <th scope="col" className="py-1.5 pr-3 text-right font-medium">Marked not a problem</th>
+                <th scope="col" className="py-1.5 text-right font-medium">Failing in the latest scans</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {noisy.map((r) => (
+                <tr key={r.rule}>
+                  <td className="py-1.5 pr-3 font-mono text-xs">{r.rule}</td>
+                  <td className="py-1.5 pr-3 text-right tabular-nums">{r.marked}</td>
+                  <td className="py-1.5 text-right tabular-nums">{r.found}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Section>
+      )}
     </PlainShell>
   );
 }

@@ -115,10 +115,14 @@ class Scans
             'expected' => count($pages) * count(self::DEVICES), 'created_by' => $by?->id,
         ]);
         $jobs = [];
+        $typed = [];
         foreach ($pages as $p) {
+            // The slowest checks (hover, key shortcuts, reduced motion) look at what a template does: once per page type is enough.
+            $heavy = $p['page_type'] === '' || ! isset($typed[$p['page_type']]);
+            $typed[$p['page_type']] = true;
             foreach (self::DEVICES as $device) {
                 $jobs[] = json_encode(['task_id' => $task->id, 'site_id' => $site->id, 'url' => $p['url'], 'device' => $device,
-                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'interact' => $site->a11y_interact !== false, 'flashes' => (bool) $site->a11y_flashes, 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
+                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'interact' => $site->a11y_interact !== false, 'flashes' => (bool) $site->a11y_flashes, 'heavy' => $heavy, 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
             }
         }
         foreach (array_chunk($jobs, 200) as $chunk) {
@@ -145,6 +149,11 @@ class Scans
         $late = $task->created_at->lt(now()->subMinutes(self::timeoutMinutes($task)));
         if ($done >= $task->expected || $late) {
             $task->update(['status' => $done >= $task->expected ? 'done' : 'timed_out', 'finished_at' => now(), 'result' => ['done' => $done]]);
+            try {
+                Statuses::carryOver($task, $ch ?? ClickHouse::make());
+            } catch (Throwable $e) {
+                report($e);
+            }
         }
 
         return $task;

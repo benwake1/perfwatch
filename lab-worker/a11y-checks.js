@@ -254,8 +254,19 @@ function focusState() {
   let covered = false;
   let partly = false;
   let by = null;
-  if (visible) {
-    const pts = [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85], [0.5, 0.1], [0.5, 0.9], [0.1, 0.5], [0.9, 0.5]].map(([x, y]) => [r.left + r.width * x, r.top + r.height * y]);
+  // Only the part a scrolling box or carousel lets show: a slide half scrolled out has nothing to hide past its box's edge.
+  const c = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+  for (let n = el.parentElement ?? el.getRootNode().host; n && n !== document.documentElement; n = n.parentElement ?? n.getRootNode().host) {
+    const s = getComputedStyle(n);
+    if (s.position === 'fixed') break;
+    const b = n.getBoundingClientRect();
+    if (s.overflowX !== 'visible') { c.left = Math.max(c.left, b.left); c.right = Math.min(c.right, b.right); }
+    if (s.overflowY !== 'visible') { c.top = Math.max(c.top, b.top); c.bottom = Math.min(c.bottom, b.bottom); }
+  }
+  if (visible && c.right - c.left > 1 && c.bottom - c.top > 1) {
+    const w = c.right - c.left;
+    const h = c.bottom - c.top;
+    const pts = [[0.5, 0.5], [0.15, 0.15], [0.85, 0.15], [0.15, 0.85], [0.85, 0.85], [0.5, 0.1], [0.5, 0.9], [0.1, 0.5], [0.9, 0.5]].map(([x, y]) => [c.left + w * x, c.top + h * y]);
     // Inside a web component, the page sees only its host: ask the element's own shadow root, and follow hosts going up.
     const root = el.getRootNode();
     const inside = (outer, inner) => { for (let n = inner; n; n = n.parentNode ?? n.host) if (n === outer) return true; return false; };

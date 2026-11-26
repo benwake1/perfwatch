@@ -92,6 +92,8 @@
       <p><label for="site-q">Search the site</label> <span style="display: inline-block; border: 2px solid #0b0c0c; background: #fff"><input id="site-q" type="search" style="border: 0; background: #fff"></span></p>
       <!-- A link inside a sticky bar, under a see-through overlay of the bar's own: not hidden by the bar (pw-focus-obscured) -->
       <div style="position: sticky; top: 0; background: #fff"><a href="/deal" id="deal">Today’s deal</a><span style="position: absolute; inset: 0"></span> <pw-theme id="theme"></pw-theme></div>
+      <!-- A carousel slide half scrolled out of its box, where a sticky label sits beside it: the part you can see isn't covered (pw-focus-obscured) -->
+      <div style="display: flex"><div style="width: 200px; flex: none; overflow: hidden"><div style="width: 400px"><a href="/slide" id="slide" style="display: inline-block; margin-left: 120px; width: 160px">Next slide</a></div></div><div style="position: sticky; left: 0; width: 100px; background: #036; color: #fff">New in</div></div>
       <!-- A faint edge of its own, inside a wrapper that draws the outline (pw-non-text-contrast) -->
       <p><label for="kw">Keyword</label> <span style="display: inline-block; padding: 2px; border: 2px solid #333"><input id="kw" style="border: 1px solid #ccc; background: #fff"></span></p>
       <script>

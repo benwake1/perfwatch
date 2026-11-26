@@ -69,6 +69,7 @@ jobs:
           cp .env.example .env
           sed -i 's/^CLICKHOUSE_PASSWORD=.*/CLICKHOUSE_PASSWORD=ci-only-password/' .env
           sed -i "s#^APP_KEY=.*#APP_KEY=base64:$(openssl rand -base64 32)#" .env
+          sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 16)/" .env
       - name: Start the app
         run: docker compose up -d --build --wait app
       - name: Fill the demo shop

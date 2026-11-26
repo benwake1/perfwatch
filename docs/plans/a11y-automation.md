@@ -147,4 +147,13 @@ Still for a person, with no plan to automate: 1.3.6, 2.2.3, 2.2.5, 2.2.6, 2.5.6,
   - Focus hidden: buttons inside web components (MDN), because the page only sees the component's host. And elements inside the sticky box that "covers" them.
   - Text spacing: a logo drawn as a picture with its text pushed out of sight (Wikipedia).
   - Focus hidden now names what covers the element, so many links behind one cookie pop-up (Screwfix, Patagonia) read as one cause.
-  - Left as they are: AAA target size and line spacing fail almost everywhere, as expected for AAA. Wikipedia's 2.37:1 search border is a real 1.4.11 failure. Whether Allbirds' carousel buttons are really hidden is unconfirmed (a probe didn't reproduce it).
+  - Left as they are: AAA target size and line spacing fail almost everywhere, as expected for AAA. Wikipedia's 2.37:1 search border is a real 1.4.11 failure. Whether Allbirds' carousel buttons are really hidden is unconfirmed (a probe didn't reproduce it); the focus check now looks only at the part of an element its scrolling box lets show, which covers the likely cause.
+
+## Second round of follow-ups (2026-11-26)
+
+- **Marks follow an issue whose ID changed:** when a scan finishes, a "not a real problem", "accepted" or other mark on an issue that's gone moves to the new issue with the same rule, page, device and HTML, if there's exactly one and it has no mark of its own.
+- **Scrolling boxes:** focus hidden behind a fixed or sticky element is judged only on the part of the element its scrolling box or carousel lets show.
+- **Calibration kept:** `make a11y-calibrate [urls=…]` scans a list of public sites with every check, to compare before and after a change.
+- **Noise in the app:** the System status page lists the rules people most often mark "not a real problem".
+- **Self-scan:** rules that are only AAA (not PerfWatch's target) are summed up on one line; `flags=--aaa` lists them.
+- **Faster scans:** hover, key shortcuts and reduced motion run on one page of each page type, not every page. They look at what a template does; on PerfWatch's own pages they took a quarter to two thirds of a desktop page's scan time.

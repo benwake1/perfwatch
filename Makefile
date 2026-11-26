@@ -1,4 +1,4 @@
-.PHONY: install demo up down logs ps shell artisan crux lab flush backup test deploy rollback a11y-self a11y-self-all
+.PHONY: install demo up down logs ps shell artisan crux lab flush backup test deploy rollback a11y-self a11y-self-all a11y-calibrate
 
 install:        ## Create .env, build and start everything
 	./install.sh
@@ -37,12 +37,15 @@ backup:         ## Back up Postgres and ClickHouse (server)
 	./deploy/backup.sh
 
 a11y-self:      ## Scan PerfWatch's own pages for accessibility: make a11y-self url="http://app:8080/share/<token>?to=/sites/1/accessibility"
-	docker compose run --rm --no-deps -e LAB_ALLOW_PRIVATE_HOSTS=app lab-worker node self-scan.js $(url)
+	docker compose run --rm --no-deps -e LAB_ALLOW_PRIVATE_HOSTS=app lab-worker node self-scan.js $(flags) $(url)
 
-a11y-self-all:  ## Scan PerfWatch's main pages for accessibility through a temporary share link (the demo shop, else the first site); fails on serious A/AA problems
+a11y-self-all:  ## Scan PerfWatch's main pages for accessibility through a temporary share link (the demo shop, else the first site); fails on serious A/AA problems (flags=--aaa lists AAA-only ones too)
 	@urls="$$(docker compose exec -T app php artisan a11y:self-urls | tail -n 1)"; \
-	docker compose run --rm --no-deps -e LAB_ALLOW_PRIVATE_HOSTS=app lab-worker node self-scan.js $$urls; status=$$?; \
+	docker compose run --rm --no-deps -e LAB_ALLOW_PRIVATE_HOSTS=app lab-worker node self-scan.js $(flags) $$urls; status=$$?; \
 	docker compose exec -T app php artisan a11y:self-urls --clean; exit $$status
+
+a11y-calibrate: ## Scan a list of public sites with every accessibility check, to compare before and after a change: make a11y-calibrate [urls="https://…"] > before.txt
+	docker compose run --rm --no-deps lab-worker node calibrate.js $(urls)
 
 test:           ## Run the feature tests (own ClickHouse database, in-memory SQLite)
 	docker compose --profile test run --rm --build test

@@ -203,6 +203,11 @@ class AccessibilityTest extends TestCase
         $this->assertSame('perf:a11y_jobs', $this->queued[0]['queue']);
         $this->assertSame(['desktop', 'mobile'], array_values(array_unique(array_column($this->queued, 'device'))));
         $this->assertSame('Product', collect($this->queued)->firstWhere('url', 'https://www.shop.example/p/1')['page_type']);
+        // The slow checks run on one page of each type.
+        $heavy = collect($this->queued)->where('device', 'desktop')->mapWithKeys(fn ($j) => [$j['url'] => $j['heavy']])->all();
+        $this->assertTrue($heavy['https://www.shop.example/p/1']);
+        $this->assertFalse($heavy['https://www.shop.example/p/2']);
+        $this->assertTrue($heavy['https://www.shop.example/']);
         // Staging login goes only with staging pages.
         $this->assertNull(collect($this->queued)->firstWhere('url', 'https://www.shop.example/')['auth']);
         $this->assertSame('team', collect($this->queued)->firstWhere('url', 'https://staging.shop.example/about')['auth']['username']);
@@ -1146,5 +1151,33 @@ class AccessibilityTest extends TestCase
         \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('b', 20), 'status' => 'false_positive']);
         \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('a', 20), 'status' => 'accepted']);
         $this->artisan('a11y:noisy')->expectsTable(['Rule', 'Marked not a real problem', 'Failing issues in the latest scans'], [['pw-reflow', 1, 2]])->assertSuccessful();
+        $this->actingAs($this->admin())->get('/status')->assertOk()->assertInertia(fn ($p) => $p->where('noisy', [['rule' => 'pw-reflow', 'marked' => 1, 'found' => 2]])->etc());
+    }
+
+    public function test_marks_follow_an_issue_whose_id_changed(): void
+    {
+        $site = $this->site();
+        $old = $this->task($site, 'done', 1);
+        $old->forceFill(['created_at' => now()->subDay()])->save();
+        $this->scanRow($old, '/', 'desktop', [self::IMAGE_ALT], [
+            ['fp' => str_repeat('a', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="wide">'],
+            ['fp' => str_repeat('b', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="twin">'],
+        ]);
+        \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('a', 20), 'status' => 'false_positive']);
+        \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('b', 20), 'status' => 'accepted']);
+
+        // The same elements under longer paths: new ids. The twin now matches two elements, so its mark can't be placed.
+        $new = $this->task($site, 'running', 1);
+        $this->scanRow($new, '/', 'desktop', [self::IMAGE_ALT], [
+            ['fp' => str_repeat('c', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="wide">', 'selector' => 'main > div.wide'],
+            ['fp' => str_repeat('d', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="twin">', 'selector' => 'main > div.twin:nth-of-type(1)'],
+            ['fp' => str_repeat('e', 20), 'rule' => 'pw-reflow', 'impact' => 'serious', 'criteria' => ['1.4.10'], 'html' => '<div class="twin">', 'selector' => 'main > div.twin:nth-of-type(2)'],
+        ]);
+        Scans::refresh($new);
+        $this->assertSame('done', $new->fresh()->status);
+        $keys = \App\Models\A11yIssueStatus::pluck('status', 'issue_key')->all();
+        $this->assertSame('false_positive', $keys[str_repeat('c', 20)] ?? null, 'moved to the new id');
+        $this->assertSame('accepted', $keys[str_repeat('b', 20)] ?? null, 'ambiguous: left where it was');
+        $this->assertCount(2, $keys);
     }
 }

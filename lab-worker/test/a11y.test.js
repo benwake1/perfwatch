@@ -137,6 +137,10 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
         assert.match(failing['pw-focus-visible'].nodes[0].target[0], /a\.nofocus$/);
         assert.equal(failing['pw-text-spacing'].nodes.length, 1, `only the tight box, not the logo: ${failing['pw-text-spacing'].nodes.map((n) => n.target[0]).join(', ')}`);
         assert.ok(extras.results.passes.some((p) => p.id === 'pw-keyboard-trap'));
+        assert.ok(['hover', 'key shortcuts', 'reduced motion'].every((k) => k in extras.results.signals.steps), 'slow checks run by default');
+        const light = await scanPage(`${base}/extras`, device, { guard: guard(), heavy: false });
+        assert.deepEqual(['hover', 'key shortcuts', 'reduced motion'].filter((k) => k in light.results.signals.steps), [], 'and are left out on other pages of a type');
+        assert.ok('keyboard' in light.results.signals.steps);
         assert.match(failing['image-alt'].nodes[0].shot ?? 'none', /none/, 'no pictures of elements only seen in a page state');
         const shot = broken.results.violations.flatMap((v) => v.nodes).find((n) => n.shot);
         assert.match(shot?.shot ?? '', /^data:image\/jpeg;base64,/, 'pictures of failing elements');
