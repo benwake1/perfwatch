@@ -1,15 +1,47 @@
 name: perfwatch
 
+# Settings come from .env (./install.sh writes it). With no .env, as on Coolify
+# or Portainer, the variables set in the platform fill in the ${...} below, and
+# everything else falls back to these defaults.
+x-env: &env
+  APP_ENV: ${APP_ENV:-production}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  APP_KEY: ${APP_KEY:-}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  LOG_CHANNEL: ${LOG_CHANNEL:-stderr}
+  LOG_LEVEL: ${LOG_LEVEL:-warning}
+  DB_CONNECTION: ${DB_CONNECTION:-pgsql}
+  DB_HOST: ${DB_HOST:-postgres}
+  DB_PORT: ${DB_PORT:-5432}
+  DB_DATABASE: ${DB_DATABASE:-perfwatch}
+  DB_USERNAME: ${DB_USERNAME:-perfwatch}
+  DB_PASSWORD: ${DB_PASSWORD:-}
+  REDIS_HOST: ${REDIS_HOST:-redis}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  REDIS_CLIENT: ${REDIS_CLIENT:-phpredis}
+  CACHE_STORE: ${CACHE_STORE:-redis}
+  SESSION_DRIVER: ${SESSION_DRIVER:-redis}
+  QUEUE_CONNECTION: ${QUEUE_CONNECTION:-redis}
+  CLICKHOUSE_URL: ${CLICKHOUSE_URL:-http://clickhouse:8123}
+  CLICKHOUSE_DB: ${CLICKHOUSE_DB:-perf}
+  CLICKHOUSE_USER: ${CLICKHOUSE_USER:-perf}
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-}
+  LAB_THROTTLING: ${LAB_THROTTLING:-simulate}
+
 x-app: &app
   build:
     context: .
     dockerfile: docker/app/Dockerfile
   image: perfwatch-app:latest
-  env_file: .env
+  # Optional: every other setting (mail, alerts, SSO...) is read from it when it's there.
+  env_file:
+    - path: .env
+      required: false
+  environment: *env
   restart: unless-stopped
-  # Backups are written here, so they're on the server's disk, not in a container.
   volumes:
-    - ./backups:/backups
+    # Backups are written here, so they're on the server's disk, not in a container.
+    - ${BACKUP_PATH:-./backups}:/backups
     # DB-IP's country database: downloaded by the scheduler, read by the app.
     - geo:/app/storage/geo
   depends_on:
@@ -22,6 +54,7 @@ services:
   app:
     <<: *app
     environment:
+      <<: *env
       RUN_MIGRATIONS: "1"
     ports:
       - "${APP_PORT:-8080}:8080"
@@ -59,7 +92,7 @@ services:
       CLICKHOUSE_URL: "http://clickhouse:8123"
       CLICKHOUSE_DB: "${CLICKHOUSE_DB:-perf}"
       CLICKHOUSE_USER: "${CLICKHOUSE_USER:-perf}"
-      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD:-}"
     depends_on:
       redis: { condition: service_healthy }
       clickhouse: { condition: service_healthy }
@@ -78,7 +111,7 @@ services:
     environment:
       CLICKHOUSE_URL: "http://clickhouse:8123"
       CLICKHOUSE_USER: "${CLICKHOUSE_USER:-perf}"
-      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD:-}"
     depends_on:
       clickhouse: { condition: service_healthy }
 
@@ -88,7 +121,7 @@ services:
     environment:
       POSTGRES_DB: "${DB_DATABASE:-perfwatch}"
       POSTGRES_USER: "${DB_USERNAME:-perfwatch}"
-      POSTGRES_PASSWORD: "${DB_PASSWORD}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:-}"
     volumes:
       - postgres:/var/lib/postgresql/data
     healthcheck:
@@ -115,11 +148,11 @@ services:
     environment:
       CLICKHOUSE_DB: "${CLICKHOUSE_DB:-perf}"
       CLICKHOUSE_USER: "${CLICKHOUSE_USER:-perf}"
-      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD}"
+      CLICKHOUSE_PASSWORD: "${CLICKHOUSE_PASSWORD:-}"
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     volumes:
+      # The app creates the tables when it starts (php artisan perf:schema).
       - clickhouse:/var/lib/clickhouse
-      - ./docker/clickhouse/init.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     ulimits:
       nofile: { soft: 262144, hard: 262144 }
     healthcheck:

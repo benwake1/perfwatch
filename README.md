@@ -18,7 +18,7 @@ On your first visit, PerfWatch asks you to create the admin account.
 
 See [DEPLOY.md](DEPLOY.md). In short, copy the folder to a Linux server with Docker and run `./deploy/setup-server.sh perf.yourcompany.com`. You get HTTPS automatically, plus backups with `./deploy/backup.sh`.
 
-Already running Docker with nginx, Caddy or Traefik in front? See [docs/self-hosting.md](docs/self-hosting.md): `./install.sh --url https://perf.yourcompany.com`, then point your proxy at the port it prints.
+Already running Docker with nginx, Caddy or Traefik in front? See [docs/self-hosting.md](docs/self-hosting.md): `./install.sh --url https://perf.yourcompany.com`, then point your proxy at the port it prints. On Portainer or Coolify, the same guide has a [section for each](docs/self-hosting.md#portainer-coolify-and-other-platforms).
 
 ## Users and sign-in
 

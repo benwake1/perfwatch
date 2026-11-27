@@ -2,7 +2,7 @@
 
 This guide is for a server that already runs other containers, usually behind nginx, Caddy or Traefik, which already holds ports 80 and 443. PerfWatch runs as one more Compose project next to them. Your existing proxy handles HTTPS and forwards one hostname, such as `perf.example.com`, to PerfWatch.
 
-For a fresh server with nothing on ports 80 and 443, [DEPLOY.md](../DEPLOY.md) is quicker: `deploy/setup-server.sh` gets the certificate itself.
+For a fresh server with nothing on ports 80 and 443, [DEPLOY.md](../DEPLOY.md) is quicker: `deploy/setup-server.sh` gets the certificate itself. On [Portainer](#portainer) or [Coolify](#coolify), skip to their sections.
 
 ## What gets installed
 
@@ -23,7 +23,7 @@ Postgres, Redis and ClickHouse are reachable only inside the project's own Docke
 
 - **Resources:** at least 2 CPUs and 4 GB of RAM free for PerfWatch, on top of what your other containers use. ClickHouse and Chromium are the heavy parts. The lab worker gives Chromium 1 GB of shared memory.
 - **Disk:** about 6 GB for the images and build cache, plus data, which grows with traffic. Page views are kept for 13 months. Start with 20 GB free. Nightly backups go in `backups/`, the last 7 of them.
-- **Docker Compose v2**: check with `docker compose version`. The older `docker-compose` v1 won't work.
+- **Docker Compose 2.24 or later**: check with `docker compose version`. The older `docker-compose` v1 won't work.
 - **A hostname** pointing at the server, e.g. `perf.example.com`, with HTTPS on your proxy. This matters: sites served over HTTPS can only load `rum.js` and send data to an HTTPS address.
 - **Outbound internet** from the containers, for lab tests, CrUX, email, webhooks and the monthly IP-to-country database.
 - **No other Compose project called `perfwatch`** on the server. The project name is fixed in `docker-compose.yml`, so one server runs one PerfWatch.
@@ -226,6 +226,68 @@ Your name then replaces "PerfWatch" in the sidebar, on the sign-in page, in page
 **Deeper changes:** PerfWatch is MIT-licensed, so you can change anything. The theme lives in [`frontend/src/styles.css`](../frontend/src/styles.css): the `:root` block is the light theme and `.dark` is the dark one, as [shadcn/ui](https://ui.shadcn.com/docs/theming) colour tokens. `--brand` is the accent. The rating colours (`--good`, `--ni`, `--poor`) and metric colours (`--s-lcp` and so on) are chosen to stay apart for colour-blind people and to reach 3:1 against the cards, so check contrast if you change them. The default mark is in [`frontend/src/components/brand.tsx`](../frontend/src/components/brand.tsx). Rebuild with `docker compose up -d --build` after editing. Keep your changes on a Git branch, so `git pull` can merge updates into them.
 
 The Help page and some explanations still say "PerfWatch" by name, as do a few things that aren't branding: the `PerfWatch.timing()` and `PerfWatch.dimension()` calls in the RUM script, the lab browser's user agent, and the MCP server's name.
+
+## Portainer, Coolify and other platforms
+
+PerfWatch doesn't need `.env` or the installer. Every setting can come from the platform's environment variables instead, and anything left out falls back to the same defaults as `.env.example`. The app creates its own ClickHouse tables when it starts, so nothing has to be mounted from the repository.
+
+Four variables are required. Generate them once and keep a copy: the databases keep the passwords they were first started with.
+
+| Variable | Value |
+| --- | --- |
+| `APP_KEY` | `base64:` followed by the output of `openssl rand -base64 32` |
+| `DB_PASSWORD` | `openssl rand -hex 24` |
+| `CLICKHOUSE_PASSWORD` | `openssl rand -hex 24` |
+| `APP_URL` | The public address, e.g. `https://perf.example.com`. With `https://`, secure cookies turn on by themselves. |
+
+If one is missing, the app's log says which, and the container stops.
+
+Useful extras:
+
+| Variable | What it does |
+| --- | --- |
+| `APP_PORT` | The published port, default `8080`. Use `127.0.0.1:8081` when a proxy on the same server forwards to it. |
+| `BACKUP_PATH` | Where nightly backups go. An absolute folder on the server, e.g. `/srv/perfwatch-backups`. |
+| `APP_NAME` | Renames the app (see [Your own name, logo and colours](#your-own-name-logo-and-colours)). |
+| `PERFWATCH_VERSION` | Prebuilt images only: the release to run, e.g. `1.2.0`. Default `latest`. |
+
+Any other setting in `.env.example` (`TRUSTED_PROXIES`, `CRUX_API_KEY`, SSO, alerts...) works the same way as a variable. Mail is set up in the dashboard, under **Settings**.
+
+### Portainer
+
+Portainer can't build images from a Git stack, and it doesn't get the repository's files for relative mounts. So use [`docker-compose.images.yml`](../docker-compose.images.yml): the same stack, from prebuilt images on GitHub's container registry, with no files from the repository.
+
+1. While the images are private, add the registry first: **Registries → Add registry → Custom registry**, URL `ghcr.io`, your GitHub username, and a [personal access token](https://github.com/settings/tokens) with `read:packages`. Skip this once the packages are public.
+2. **Stacks → Add stack**, name it `perfwatch`, and either:
+   - **Repository**: the repository URL, reference `refs/heads/main`, compose path `docker-compose.images.yml` (plus credentials while the repository is private), or
+   - **Web editor**: paste in `docker-compose.images.yml`.
+3. Under **Environment variables**, add the four required ones, plus `APP_PORT` and `BACKUP_PATH` if you want them. Without `BACKUP_PATH`, backups go in a volume called `perfwatch_backups`.
+4. **Deploy the stack.** The first start takes a minute or two while the databases are created. Then open `APP_URL` and create the first admin account.
+
+To update, open the stack and use **Pull and redeploy** with **Re-pull image** turned on. A Repository stack can also do it by itself with **GitOps updates**, but that only follows the compose file; the images change under `latest` without a commit, so Re-pull is still what picks up a new release. Pin a version with `PERFWATCH_VERSION` to update only when you choose.
+
+For commands such as `php artisan perf:user you@example.com --admin`, open the `app` container's **Console** in Portainer, with `/bin/sh`.
+
+### Coolify
+
+Coolify builds from the repository, using the normal `docker-compose.yml`.
+
+1. **New resource → Private repository** (with Coolify's GitHub App) or **Public repository**, branch `main`, build pack **Docker Compose**, compose file `/docker-compose.yml`.
+2. Coolify lists the variables it found in the compose file. Fill in the four required ones. Add `APP_PORT=127.0.0.1:18080`, or any free port: Coolify's proxy reaches the app over its own network, and its dashboard may already be using 8080. Set `BACKUP_PATH` to an absolute folder, or backups end up inside Coolify's copy of the repository and are lost on the next deploy.
+3. On the **app** service, set the domain to `https://perf.example.com:8080`. The `:8080` is the container's port, so the proxy knows where to send requests; the public address has no port. Leave the other services without a domain.
+4. **Deploy.** The first build takes 5 to 10 minutes.
+
+Coolify's proxy runs in Docker, on a private network, so PerfWatch already trusts its `X-Forwarded-For` and visitor countries work. Coolify redeploys on every push to the branch, or with **Redeploy**; migrations run when the app starts.
+
+Coolify writes the variables you add to a `.env` file next to the compose file, which the stack reads, so settings the compose file doesn't name still reach the app. To check one did: `docker exec <app container> printenv TRUSTED_PROXIES`.
+
+### Prebuilt images without a platform
+
+`docker-compose.images.yml` also works on its own, with no checkout and no build. Put it in a folder with a `.env` holding the same variables, then:
+
+```bash
+docker compose -f docker-compose.images.yml up -d
+```
 
 ## Updating
 

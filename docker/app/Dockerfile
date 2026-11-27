@@ -52,6 +52,8 @@ RUN composer require "laravel/socialite:^5.0" "inertiajs/inertia-laravel:^3.0" "
 COPY src/ /app/
 COPY --from=rum /rum/dist/rum.js /app/public/rum.js
 COPY --from=frontend /frontend/dist /app/public/build
+# The ClickHouse tables, created by "php artisan perf:schema" when the app starts.
+COPY docker/clickhouse/init.sql /app/database/clickhouse/schema.sql
 
 RUN composer dump-autoload --optimize --no-dev \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
