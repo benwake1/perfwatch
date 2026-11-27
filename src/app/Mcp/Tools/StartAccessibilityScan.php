@@ -13,7 +13,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 #[Name('start-accessibility-scan')]
-#[Description('Start an accessibility scan of the site now, the same as "Scan now" on the Accessibility page: its lab pages, imported pages and busiest pages per page type, each at desktop and mobile. It runs after any waiting lab tests, about 5 to 10 seconds per page and viewport. Poll get-task-result with the task_id, then read accessibility.')]
+#[Description('Start an accessibility scan of the site now, the same as "Scan now" on the Accessibility page: its lab pages, imported pages and busiest pages per page type, each at desktop and mobile. It runs after any waiting lab tests, about 5 to 15 seconds per page and viewport, with a few pages scanned at once. Poll get-task-result with the task_id, then read accessibility.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 class StartAccessibilityScan extends ActionTool

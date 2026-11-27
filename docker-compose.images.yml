@@ -87,6 +87,8 @@ services:
       LAB_THROTTLING: "${LAB_THROTTLING:-simulate}"
       # Private hosts (comma separated) the lab may reach, e.g. a staging server on your network. Empty = none.
       LAB_ALLOW_PRIVATE_HOSTS: "${LAB_ALLOW_PRIVATE_HOSTS:-}"
+      # Accessibility scans at once (1 to 8), each its own Chrome. Lab tests always run alone.
+      A11Y_CONCURRENCY: "${A11Y_CONCURRENCY:-2}"
       CLICKHOUSE_URL: "http://clickhouse:8123"
       CLICKHOUSE_DB: "${CLICKHOUSE_DB:-perf}"
       CLICKHOUSE_USER: "${CLICKHOUSE_USER:-perf}"

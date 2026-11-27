@@ -7,9 +7,81 @@ import { createClient } from 'redis';
 import { randomUUID } from 'node:crypto';
 import { debugData, slimReport, weightByType } from './extract.js';
 import { renderPdf, runFlow, runOnPage } from './tasks.js';
-import { handleA11y } from './a11y.js';
+import { handleA11y, tierOf } from './a11y.js';
 
 const env = (k, d) => process.env[k] ?? d;
+/**
+ * Accessibility scans at once (1 to 8). Each is its own Chrome, about 300 to 500 MB
+ * and most of a CPU while a page loads; scans spend much of their time waiting on the
+ * site, so a few at once go nearly that many times faster. 2 suits the smallest server
+ * PerfWatch asks for (2 CPUs, 4 GB); a bigger one can take about one per CPU.
+ */
+export const A11Y_CONCURRENCY = concurrencyOf(env('A11Y_CONCURRENCY', '2'));
+
+export function concurrencyOf(value) {
+  const n = Math.floor(Number(value));
+  return Number.isFinite(n) && n >= 1 ? Math.min(8, n) : 1;
+}
+
+/** A scan that runs with no other: recording flashes needs every frame, which other Chromes on the host could cost it. */
+export function runsAlone(job) {
+  return job?.flashes === true && tierOf(job) !== 'light';
+}
+
+/**
+ * The job loop. Lab tests and PDFs run one at a time with nothing else
+ * running: Lighthouse's timings would move with other Chromes on the host.
+ * Accessibility scans run up to `concurrency` at once. While any run, no lab
+ * test or PDF starts; once one is waiting, no more scans start, so it waits
+ * only for the scans in hand. `handle(queue, job)` does one job.
+ */
+export async function runLoop({ redis, queues, handle, concurrency = 1, stopping, beat = async () => {}, idleMs = 500, blockSec = 5, log = () => {} }) {
+  const { pdf, lab, a11y } = queues;
+  const running = new Set();
+  const start = (job) => {
+    const p = Promise.resolve().then(() => handle(a11y, job)).catch((e) => log('a11y job failed', e.message)).finally(() => running.delete(p));
+    running.add(p);
+  };
+  const settle = () => Promise.all([...running]);
+  const parse = (element) => {
+    try { return JSON.parse(element); } catch { log('bad job', element); return null; }
+  };
+  const startScan = async (job) => {
+    if (!runsAlone(job)) return start(job);
+    await settle();
+    start(job);
+    await settle();
+  };
+  while (!stopping()) {
+    await beat();
+    if (!running.size) {
+      const item = await redis.blPop([pdf, lab, a11y], blockSec);
+      if (!item) continue;
+      const job = parse(item.element);
+      if (!job) continue;
+      if (item.key === a11y) await startScan(job);
+      else await handle(item.key, job);
+      continue;
+    }
+    // Scans in hand: a lab test or PDF waiting goes next, once they finish.
+    if ((await redis.lLen(pdf)) + (await redis.lLen(lab)) > 0) {
+      await settle();
+      continue;
+    }
+    if (running.size < concurrency) {
+      const element = await redis.lPop(a11y);
+      if (element) {
+        const job = parse(element);
+        if (job) await startScan(job);
+        continue;
+      }
+    }
+    let timer;
+    await Promise.race([...running, new Promise((r) => { timer = setTimeout(r, idleMs); })]);
+    clearTimeout(timer);
+  }
+  await settle();
+}
 const QUEUE = env('LAB_QUEUE', 'perf:lab_jobs');
 // Client report PDFs: someone is waiting on these, so they go before lab tests.
 const PDF_QUEUE = env('PDF_QUEUE', 'perf:pdf_jobs');
@@ -334,56 +406,49 @@ async function main() {
   const redis = createClient({ url: env('REDIS_URL', 'redis://redis:6379') });
   redis.on('error', (e) => log('redis error', e.message));
   await redis.connect();
-  log(`lab worker ready; waiting on ${QUEUE} and ${A11Y_QUEUE} (default throttling: ${THROTTLING})`);
+  log(`lab worker ready; waiting on ${QUEUE} and ${A11Y_QUEUE} (default throttling: ${THROTTLING}, ${A11Y_CONCURRENCY} accessibility scans at once)`);
 
   let stopping = false;
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopping = true; log('stopping after current job'); });
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { stopping = true; log('stopping after the jobs in hand'); });
 
   // The status page reads this to tell a worker that's waiting from one that's gone.
   const beat = () => redis.set('perf:heartbeat:lab-worker', String(Math.floor(Date.now() / 1000))).catch(() => {});
-  while (!stopping) {
-    await beat();
-    const item = await redis.blPop([PDF_QUEUE, QUEUE, A11Y_QUEUE], 5);
-    if (!item) continue;
-    let job;
-    try { job = JSON.parse(item.element); } catch { log('bad job', item.element); continue; }
-    if (item.key === PDF_QUEUE) {
-      await handlePdf(redis, job);
-      continue;
-    }
-    if (item.key === A11Y_QUEUE) {
-      await handleA11yJob(job);
-      continue;
-    }
-    const t0 = Date.now();
-    log('testing', job.task_kind ?? 'page', job.device, job.url ?? job.task_id);
-    const { multiplier } = job.device === 'desktop' ? { multiplier: 1 } : await calibration(redis);
-    if (job.task_id) {
-      const { rows, debugs, benchmarks } = await handleTask(job, multiplier);
-      await recordBenchmarks(redis, benchmarks, multiplier).catch((e) => log('calibration not saved', e.message));
-      for (const d of debugs) {
-        try { await insert(d, 'lab_debug'); } catch (e) { log('timeline not saved', e.message); for (const r of rows) if (r.run_id === d.run_id) r.run_id = ''; }
-      }
-      for (const r of rows) {
-        try { await insert(r, 'lab_task_runs'); } catch (e) { log(e.message); }
-      }
-      log('task done', job.task_kind, job.task_id, job.url ?? '', `${rows.length} results in ${Math.round((Date.now() - t0) / 1000)}s`);
-      continue;
-    }
-    const { row, debug, benchmarks } = await handle(job, multiplier);
-    await recordBenchmarks(redis, benchmarks, multiplier).catch((e) => log('calibration not saved', e.message));
-    try {
-      // The timeline first, so a run never links to one that isn't there.
-      if (debug) {
-        try { await insert(debug, 'lab_debug'); } catch (e) { log('timeline not saved', e.message); row.run_id = ''; }
-      }
-      await insert(row);
-      log('done', job.url, `cpu=${multiplier}x score=${row.score} lcp=${Math.round(row.lcp ?? 0)}ms in ${Math.round((Date.now() - t0) / 1000)}s`, row.error);
-    } catch (e) {
-      log(e.message);
-    }
-  }
+  await runLoop({
+    redis, queues: { pdf: PDF_QUEUE, lab: QUEUE, a11y: A11Y_QUEUE }, concurrency: A11Y_CONCURRENCY, stopping: () => stopping, beat, log,
+    handle: (queue, job) => (queue === PDF_QUEUE ? handlePdf(redis, job) : queue === A11Y_QUEUE ? handleA11yJob(job) : handleLab(redis, job)),
+  });
   await redis.quit();
+}
+
+/** One lab test (a page or a task), on its own. */
+async function handleLab(redis, job) {
+  const t0 = Date.now();
+  log('testing', job.task_kind ?? 'page', job.device, job.url ?? job.task_id);
+  const { multiplier } = job.device === 'desktop' ? { multiplier: 1 } : await calibration(redis);
+  if (job.task_id) {
+    const { rows, debugs, benchmarks } = await handleTask(job, multiplier);
+    await recordBenchmarks(redis, benchmarks, multiplier).catch((e) => log('calibration not saved', e.message));
+    for (const d of debugs) {
+      try { await insert(d, 'lab_debug'); } catch (e) { log('timeline not saved', e.message); for (const r of rows) if (r.run_id === d.run_id) r.run_id = ''; }
+    }
+    for (const r of rows) {
+      try { await insert(r, 'lab_task_runs'); } catch (e) { log(e.message); }
+    }
+    log('task done', job.task_kind, job.task_id, job.url ?? '', `${rows.length} results in ${Math.round((Date.now() - t0) / 1000)}s`);
+    return;
+  }
+  const { row, debug, benchmarks } = await handle(job, multiplier);
+  await recordBenchmarks(redis, benchmarks, multiplier).catch((e) => log('calibration not saved', e.message));
+  try {
+    // The timeline first, so a run never links to one that isn't there.
+    if (debug) {
+      try { await insert(debug, 'lab_debug'); } catch (e) { log('timeline not saved', e.message); row.run_id = ''; }
+    }
+    await insert(row);
+    log('done', job.url, `cpu=${multiplier}x score=${row.score} lcp=${Math.round(row.lcp ?? 0)}ms in ${Math.round((Date.now() - t0) / 1000)}s`, row.error);
+  } catch (e) {
+    log(e.message);
+  }
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

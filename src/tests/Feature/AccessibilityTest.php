@@ -204,14 +204,41 @@ class AccessibilityTest extends TestCase
         $this->assertSame(['desktop', 'mobile'], array_values(array_unique(array_column($this->queued, 'device'))));
         $this->assertSame('Product', collect($this->queued)->firstWhere('url', 'https://www.shop.example/p/1')['page_type']);
         // The slow checks run on two pages of each type (one more in case the first fails).
-        $heavy = collect($this->queued)->where('device', 'desktop')->mapWithKeys(fn ($j) => [$j['url'] => $j['heavy']])->all();
-        $this->assertTrue($heavy['https://www.shop.example/p/1']);
-        $this->assertTrue($heavy['https://www.shop.example/p/2']);
-        $this->assertTrue($heavy['https://www.shop.example/']);
+        $tiers = collect($this->queued)->where('device', 'desktop')->mapWithKeys(fn ($j) => [$j['url'] => $j['tier']])->all();
+        $this->assertSame('full', $tiers['https://www.shop.example/p/1']);
+        $this->assertSame('full', $tiers['https://www.shop.example/p/2']);
+        $this->assertSame('full', $tiers['https://www.shop.example/']);
+        $this->assertTrue(collect($this->queued)->firstWhere('url', 'https://www.shop.example/p/1')['heavy'], 'heavy too, for a worker from before tiers');
         // Staging login goes only with staging pages.
         $this->assertNull(collect($this->queued)->firstWhere('url', 'https://www.shop.example/')['auth']);
         $this->assertSame('team', collect($this->queued)->firstWhere('url', 'https://staging.shop.example/about')['auth']['username']);
         $this->assertNotNull($site->fresh()->a11y_last_queued_at);
+    }
+
+    public function test_later_pages_of_a_type_are_checked_more_lightly_and_a_release_scan_checks_them_as_before(): void
+    {
+        $site = $this->site(['a11y_sample' => 0]);
+        $site->templates()->create(['name' => 'Product', 'pattern' => '/p/*']);
+        $site->forceFill(['a11y_urls' => array_map(fn ($i) => "https://www.shop.example/p/$i", range(1, 7))])->save();
+
+        Scans::queue($site->fresh());
+        $tiers = collect($this->queued)->where('device', 'mobile')->mapWithKeys(fn ($j) => [$j['url'] => $j['tier']])->all();
+        $this->assertSame(['full', 'full', 'standard', 'standard', 'standard', 'light', 'light'],
+            array_map(fn ($i) => $tiers["https://www.shop.example/p/$i"], range(1, 7)));
+        $this->assertFalse(collect($this->queued)->firstWhere('url', 'https://www.shop.example/p/6')['heavy']);
+        $this->assertSame('full', Scans::tierFor('', 40), 'pages with no type get every check');
+
+        // The next release scan keeps each page's tier, even where its place among the pages has moved.
+        $task = $this->task($site);
+        $this->scanRow($task, '/p/7', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'light']);
+        $this->scanRow($task, '/p/1', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'full']);
+        $this->scanRow($task, '/p/3', 'desktop', [], [], 'Product', error: 'The page answered 500');
+        $this->queued = [];
+        Scans::queue($site->fresh(), null, 'release');
+        $tiers = collect($this->queued)->where('device', 'desktop')->mapWithKeys(fn ($j) => [$j['url'] => $j['tier']])->all();
+        $this->assertSame('light', $tiers['https://www.shop.example/p/7']);
+        $this->assertSame('full', $tiers['https://www.shop.example/p/1']);
+        $this->assertSame('full', $tiers['https://www.shop.example/p/3'], 'a page that failed gets one by its place');
     }
 
     public function test_a_scan_finishes_when_every_page_has_reported_and_is_graded(): void
@@ -1162,6 +1189,17 @@ class AccessibilityTest extends TestCase
             ['fp' => str_repeat('d', 20), 'rule' => 'list', 'impact' => 'serious', 'criteria' => ['1.3.1'], 'help' => 'Lists must be lists'],
         ]);
         $page()->assertInertia(fn (Assert $p) => $p->where('a11y.newCount', 1)->where('a11y.compared', 1)->where('a11y.reachedOnlyOnce', 1)->etc());
+
+        // So is one checked fully before and lightly after: what only the full checks found isn't fixed.
+        $this->scanRow($before, '/p/1', 'desktop', [self::IMAGE_ALT], [
+            ['fp' => str_repeat('e', 20), 'rule' => 'pw-focus-visible', 'impact' => 'serious', 'criteria' => ['2.4.7'], 'help' => 'Focus must be visible'],
+        ], signals: ['tier' => 'full']);
+        $this->scanRow($after, '/p/1', 'desktop', [self::IMAGE_ALT], [], signals: ['tier' => 'light']);
+        $page()->assertInertia(fn (Assert $p) => $p->where('a11y.fixedCount', 1)->where('a11y.compared', 1)->where('a11y.checkedDifferently', 1)->where('a11y.reachedOnlyOnce', 1)->etc());
+        // Rows from before tiers: heavy false is standard, nothing said is full.
+        $this->scanRow($before, '/p/2', 'desktop', [self::IMAGE_ALT], [], signals: ['heavy' => false]);
+        $this->scanRow($after, '/p/2', 'desktop', [self::IMAGE_ALT], [], signals: ['tier' => 'standard']);
+        $page()->assertInertia(fn (Assert $p) => $p->where('a11y.compared', 2)->where('a11y.checkedDifferently', 1)->etc());
 
         // A later release before the after-scan is pointed out.
         $site->deploys()->create(['kind' => 'release', 'release' => 'v4', 'deployed_at' => now()->subMinutes(45)]);

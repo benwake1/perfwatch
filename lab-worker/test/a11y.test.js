@@ -4,8 +4,20 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { createGuard } from '../ipguard.js';
 import {
-  criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, toA11yRows,
+  criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, tierOf, toA11yRows,
 } from '../a11y.js';
+
+test('tierOf reads a job\'s tier, and heavy from jobs queued before tiers', async () => {
+  assert.equal(tierOf({ tier: 'light' }), 'light');
+  assert.equal(tierOf({ tier: 'light', heavy: true }), 'light');
+  assert.equal(tierOf({ heavy: false }), 'standard');
+  assert.equal(tierOf({ heavy: true }), 'full');
+  assert.equal(tierOf({}), 'full');
+  assert.equal(tierOf({ tier: 'bogus', heavy: false }), 'standard');
+  let asked;
+  await handleA11y({ url: 'https://x.example/', device: 'mobile', tier: 'light' }, async (url, device, opts) => { asked = opts.tier; throw new Error('stop'); });
+  assert.equal(asked, 'light');
+});
 
 test('criterionOf reads WCAG success criteria from axe tags', () => {
   assert.equal(criterionOf('wcag143'), '1.4.3');
@@ -148,6 +160,16 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
         assert.match(failing['pw-reflow'].nodes[0].target[0], /div\.wide(:nth-of-type\(1\))?$/);
         assert.equal(failing['pw-reflow'].nodes.length, 1, `only the wide box, not what's clipped: ${failing['pw-reflow'].nodes.map((n) => n.target[0]).join(', ')}`);
       }
+      // Light: the page's own content is checked, but no menus or drawers are opened and nothing is pictured.
+      const lite = await scanPage(`${base}/extras`, device, { guard: guard(), tier: 'light' });
+      const liteFailing = new Set(lite.results.violations.map((v) => v.id));
+      assert.equal(lite.results.signals.tier, 'light');
+      assert.equal(lite.results.signals.heavy, false);
+      assert.ok(!liteFailing.has('label'), 'the basket drawer is not opened');
+      assert.ok(lite.results.violations.flatMap((v) => v.nodes).every((n) => !n.state && !n.shot), 'no page states and no pictures');
+      assert.deepEqual(['hover', 'screenshots', 'changing controls', 'form errors', 'orientation', 'flashes'].filter((k) => k in lite.results.signals.steps), [], device);
+      assert.ok(['page summary', 'screen reader', 'status messages (what appeared)', device === 'desktop' ? 'keyboard' : 'reflow'].every((k) => k in lite.results.signals.steps), device);
+      assert.ok(liteFailing.has(device === 'desktop' ? 'pw-focus-visible' : 'pw-reflow'), `${device}: its own checks still run`);
       const rows = toA11yRows({ ...job, url: `${base}/broken` }, broken.results);
       assert.ok(rows.instances.every((i) => i.fingerprint && i.criteria.length), 'every element has a fingerprint and a criterion');
       // What a screen reader says: the unnamed image and button are read out with no name.

@@ -252,7 +252,7 @@ async function inPage({ tags, maxNodes }) {
 /* c8 ignore stop */
 
 /** Scan one page at one viewport. Returns axe's (trimmed) results and the address the page ended on. */
-export async function scanPage(url, device, { auth = null, guard = createGuard(), userAgentMarker = 'PerfWatch-Lab', extras = true, interact = true, flashes: recordFlashes = false, heavy = true, log = () => {} } = {}) {
+export async function scanPage(url, device, { auth = null, guard = createGuard(), userAgentMarker = 'PerfWatch-Lab', extras = true, interact = true, flashes: recordFlashes = false, heavy = true, tier = null, log = () => {} } = {}) {
   return withPage(async (page) => {
     await intercept(page, { auth, url, guard });
     await page.setViewport(VIEWPORTS[device] ?? VIEWPORTS.desktop);
@@ -273,9 +273,26 @@ export async function scanPage(url, device, { auth = null, guard = createGuard()
     const runAxe = () => page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE });
     const results = await runAxe();
     const finalUrl = page.url();
-    if (extras) await runExtras(page, device, results, runAxe, log, { interact, flashes: recordFlashes, heavy, url: finalUrl });
+    if (extras) await runExtras(page, device, results, runAxe, log, { interact, flashes: recordFlashes, tier: tierOf({ tier, heavy }), url: finalUrl });
     return { results, finalUrl };
   }, { guard });
+}
+
+/**
+ * How much of a page a scan checks. The app picks one per page from its place
+ * among the pages of its type (Scans::tierFor):
+ * - full: everything, on the first two pages of each type.
+ * - standard: not hover, key shortcuts or reduced motion (slow, and the same on every page of a template).
+ * - light: also not page states (menus and drawers opened), changing controls, form errors,
+ *   pictures of failing elements, orientation or flashes. What's left checks the page's own
+ *   content (axe, text, headings, keyboard, contrast, reflow, the screen reader view)
+ *   and still records the page summary the checks across pages use. About half a standard page's time.
+ */
+export const TIERS = ['full', 'standard', 'light'];
+
+/** A job's tier; jobs queued before tiers had only `heavy`. */
+export function tierOf({ tier, heavy } = {}) {
+  return TIERS.includes(tier) ? tier : heavy === false ? 'standard' : 'full';
 }
 
 /** Each check's time limit; one that runs over is logged as skipped and the rest go on. */
@@ -298,12 +315,15 @@ export const STEP_MS = 20000;
  * gestures (both devices) and non-text contrast. Last, flashes, when the
  * site has asked for them and something moved or there's media.
  * Mobile: orientation, then reflow at 320px.
- * Hover, key shortcuts and reduced motion are the slow ones and look at what a
- * template does, so a scan asks for them (`heavy`) on two pages of each type.
+ * How much of that runs is the page's `tier` (see TIERS): the slow checks look
+ * at what a template does, so a scan doesn't repeat them on every page of a type.
  */
-export async function runExtras(page, device, results, runAxe, log = () => {}, { interact = true, flashes: recordFlashes = false, heavy = true, url = page.url(), stepMs = STEP_MS } = {}) {
+export async function runExtras(page, device, results, runAxe, log = () => {}, { interact = true, flashes: recordFlashes = false, heavy = true, tier = null, url = page.url(), stepMs = STEP_MS } = {}) {
   const ctx = { url };
-  const slow = (step) => (heavy ? [step] : []);
+  tier = tierOf({ tier, heavy });
+  const slow = (step) => (tier === 'full' ? [step] : []);
+  // Not on light pages: what a template does when it's used, which earlier pages of the type have shown.
+  const used = (...s) => (tier === 'light' ? [] : s);
   results.looked ??= [];
   const first = [
     ['screen reader', async () => { results.readout = await screenReader(page); }],
@@ -312,25 +332,26 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
     ['target size (enhanced)', () => targetSizeEnhanced(page, results)],
     ['page summary', () => pageSummary(page, results)],
   ];
-  const states = ['page states', async () => { await startRecorder(page); return pageStates(page, results, runAxe); }];
+  // On light pages only the recorder starts (status messages need it): no menus or drawers opened.
+  const states = ['page states', async () => { await startRecorder(page); if (tier !== 'light') await pageStates(page, results, runAxe); }];
   const collect = ['status messages (what appeared)', () => statusCollect(page, results, ctx)];
   // After forms were submitted (empty, nothing sent), start again from the page as it loads.
   const reload = ['reload', async () => { if (ctx.reload) await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 }); }];
   const swipes = ['gestures', () => gestures(page, results)];
   const steps = device === 'mobile'
-    ? [...first, states, collect, swipes, ['orientation', () => orientation(page, results, VIEWPORTS.mobile)], ['reflow', () => reflow(page, results)]]
+    ? [...first, states, collect, swipes, ...used(['orientation', () => orientation(page, results, VIEWPORTS.mobile)]), ['reflow', () => reflow(page, results)]]
     : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results, ctx)], ...slow(['hover', () => hoverContent(page, results)]),
-      ['text', () => textChecks(page, results)], ['text spacing', () => textSpacing(page, results)], ['screenshots', () => screenshots(page, results)], states,
-      ...(interact ? [['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]] : []), collect, reload,
+      ['text', () => textChecks(page, results)], ['text spacing', () => textSpacing(page, results)], ...used(['screenshots', () => screenshots(page, results)]), states,
+      ...(interact ? used(['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]) : []), collect, ...used(reload),
       ...slow(['key shortcuts', () => keyShortcuts(page, results)]), ['pointer and motion', () => pointerAndMotion(page, results)], swipes,
       ['non-text contrast', () => nonText(page, results, ctx)], ...slow(['reduced motion', () => reducedMotion(page, results, ctx)]),
-      ...(recordFlashes ? [['flashes', async () => {
+      ...(recordFlashes && tier !== 'light' ? [['flashes', async () => {
         // Only where something moved or there's video or audio: it's the slowest check.
         const media = (results.incomplete ?? []).some((r) => r.id === 'pw-media');
         if (results.signals.motion || media) await flashes(page, results, ctx);
         else results.signals.flashes = 'nothing moved and no media: not recorded';
       }]] : [])];
-  results.signals = { ...results.signals, interact, flashes: recordFlashes, heavy, steps: {} };
+  results.signals = { ...results.signals, interact, flashes: recordFlashes, heavy: tier === 'full', tier, steps: {} };
   for (const [name, fn] of steps) {
     const t0 = Date.now();
     let timer;
@@ -349,7 +370,7 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
 export async function handleA11y(job, scan = scanPage, { log = () => {} } = {}) {
   const t0 = Date.now();
   try {
-    const { results, finalUrl } = await scan(job.url, job.device, { auth: job.auth ?? null, interact: job.interact !== false, flashes: job.flashes === true, heavy: job.heavy !== false, log });
+    const { results, finalUrl } = await scan(job.url, job.device, { auth: job.auth ?? null, interact: job.interact !== false, flashes: job.flashes === true, tier: tierOf(job), log });
     return toA11yRows(job, results, { ms: Date.now() - t0, finalUrl });
   } catch (e) {
     return toA11yRows(job, null, { error: e.message || 'Scan failed', ms: Date.now() - t0 });
