@@ -450,7 +450,7 @@ function SettingsForm({
           id="s-conv"
           checked={form.data.conversions_enabled}
           onChange={(v) => form.setData("conversions_enabled", v)}
-          hint="Links each visit's pages together so the Conversions page can compare how fast pages were for visitors who bought or signed up with those who didn't. It uses a random ID kept in the browser tab's session storage, deleted when the tab closes. No cookies, and nothing that identifies a person. The snippet changes when you turn this on, so update it on the site."
+          hint="Links each visit's pages together so the Conversions page can compare how fast pages were for visitors who bought or signed up with those who didn't. It uses a random ID kept in the browser tab's session storage, deleted when the tab closes. No cookies, and nothing that identifies a person. The snippet stays the same: sites pick this up within about five minutes."
         >
           Track conversions
         </CheckField>
@@ -458,7 +458,7 @@ function SettingsForm({
           id="s-console"
           checked={form.data.capture_console}
           onChange={(v) => form.setData("capture_console", v)}
-          hint="Also records console.error and console.warn calls on the Errors page, not just uncaught errors. Messages are cleaned of emails, long numbers and tokens before they're stored, but check your own logging doesn't print personal data. The snippet changes when you turn this on, so update it on the site."
+          hint="Also records console.error and console.warn calls on the Errors page, not just uncaught errors. Messages are cleaned of emails, long numbers and tokens before they're stored, but check your own logging doesn't print personal data. The snippet stays the same: sites pick this up within about five minutes."
         >
           Capture console errors and warnings
         </CheckField>
@@ -466,7 +466,7 @@ function SettingsForm({
           id="s-spa"
           checked={form.data.spa_enabled}
           onChange={(v) => form.setData("spa_enabled", v)}
-          hint="For sites that change pages without a full reload (Hyvä checkout, PWA Studio, Next.js, Vue or React storefronts). Each route change becomes a page view of its own, marked “soft-navigation” in the Navigation filter, with its own LCP, INP and CLS and no TTFB. Chrome 151 and later report these; other browsers keep counting only full page loads. The first page's CLS and INP stop at the first route change instead of when the tab closes. The snippet changes when you turn this on, so update it on the site."
+          hint="For sites that change pages without a full reload (Hyvä checkout, PWA Studio, Next.js, Vue or React storefronts). Each route change becomes a page view of its own, marked “soft-navigation” in the Navigation filter, with its own LCP, INP and CLS and no TTFB. Chrome 151 and later report these; other browsers keep counting only full page loads. The first page's CLS and INP stop at the first route change instead of when the tab closes. The snippet stays the same: sites pick this up within about five minutes."
         >
           Track single-page-app navigations
         </CheckField>

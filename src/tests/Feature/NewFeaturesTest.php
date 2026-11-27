@@ -25,12 +25,13 @@ class NewFeaturesTest extends TestCase
 
     // ----- Single-page apps -------------------------------------------------
 
-    public function test_the_snippet_asks_for_route_changes_when_spa_tracking_is_on(): void
+    public function test_rum_js_asks_for_route_changes_when_spa_tracking_is_on(): void
     {
         $site = $this->shop();
-        $this->assertStringNotContainsString('spa=1', $site->snippet('https://perf.example'));
+        $this->assertSame(0, $site->rumSettings()['spa']);
         $site->update(['spa_enabled' => true]);
-        $this->assertStringContainsString('&spa=1', $site->snippet('https://perf.example'));
+        $this->assertSame(1, $site->rumSettings()['spa']);
+        $this->assertStringNotContainsString('spa=1', $site->snippet('https://perf.example'));
     }
 
     public function test_a_route_change_is_stored_as_a_soft_navigation_without_ttfb(): void

@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Support\Exclude;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
 class Site extends Model
@@ -110,23 +112,50 @@ class Site extends Model
         return (string) parse_url($this->origin, PHP_URL_HOST);
     }
 
-    /** The one-line install snippet. Works pasted into HTML, a tag manager or a CMS. */
+    /**
+     * The one-line install snippet. Works pasted into HTML, a tag manager or a CMS.
+     * It only carries the key: rum.js is served with the site's settings (sampling,
+     * conversions, console messages, single-page app) in front of it, so changing
+     * them never means pasting the snippet again.
+     */
     public function snippet(string $baseUrl): string
     {
-        $query = 'key='.$this->public_key;
-        if ($this->sample_rate < 1) {
-            $query .= '&sample='.rtrim(rtrim(number_format($this->sample_rate, 3, '.', ''), '0'), '.');
-        }
-        if ($this->conversions_enabled) {
-            $query .= '&conv=1';
-        }
-        if ($this->capture_console) {
-            $query .= '&console=1';
-        }
-        if ($this->spa_enabled) {
-            $query .= '&spa=1';
+        return sprintf('<script async src="%s/rum.js?key=%s"></script>', rtrim($baseUrl, '/'), $this->public_key);
+    }
+
+    /** What rum.js needs to know about the site, served with the script (see RumScriptController). */
+    public function rumSettings(): array
+    {
+        return [
+            'sample' => round((float) $this->sample_rate, 3),
+            'conv' => $this->conversions_enabled ? 1 : 0,
+            'console' => $this->capture_console ? 1 : 0,
+            'spa' => $this->spa_enabled ? 1 : 0,
+        ];
+    }
+
+    /**
+     * A site by its public key, as ingest and rum.js need it, cached for a minute so
+     * neither touches Postgres. Saving the site's settings clears it (SiteController).
+     */
+    public static function lookup(string $key): ?array
+    {
+        if ($key === '' || strlen($key) > 64) {
+            return null;
         }
 
-        return sprintf('<script async src="%s/rum.js?%s"></script>', rtrim($baseUrl, '/'), $query);
+        return Cache::remember("perf:site:$key", 60, function () use ($key) {
+            $site = self::with('templates')->where('public_key', $key)->first();
+
+            return $site ? [
+                'id' => $site->id,
+                'host' => preg_replace('/^www\./', '', $site->host()),
+                'templates' => $site->templates->map->only(['name', 'pattern'])->all(),
+                'keep_params' => $site->query_params ?? [],
+                'conversions' => (bool) $site->conversions_enabled,
+                'exclude' => Exclude::compile($site->exclude ?? []),
+                'rum' => $site->rumSettings(),
+            ] : null;
+        });
     }
 }

@@ -5,7 +5,8 @@
 FROM node:22-bookworm-slim AS rum
 WORKDIR /rum
 COPY rum/package.json rum/package-lock.json ./
-RUN npm ci
+# Without the browser-test tools (devDependencies).
+RUN npm ci --omit=dev
 COPY rum/src ./src
 RUN npm run build
 
@@ -50,7 +51,8 @@ RUN composer require "laravel/socialite:^5.0" "inertiajs/inertia-laravel:^3.0" "
 
 # Our application code overlays the skeleton (routes, bootstrap, app/, views, migrations).
 COPY src/ /app/
-COPY --from=rum /rum/dist/rum.js /app/public/rum.js
+# Not in public/: /rum.js is a route that puts the site's settings in front of it.
+COPY --from=rum /rum/dist/rum.js /app/resources/rum/rum.js
 COPY --from=frontend /frontend/dist /app/public/build
 # The ClickHouse tables, created by "php artisan perf:schema" when the app starts.
 COPY docker/clickhouse/init.sql /app/database/clickhouse/schema.sql

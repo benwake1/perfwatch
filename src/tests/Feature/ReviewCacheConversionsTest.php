@@ -165,7 +165,7 @@ class ReviewCacheConversionsTest extends TestCase
         $site->refresh();
         $this->assertSame(['utm_*', 'page', 'sort'], $site->query_params);
         $this->assertTrue($site->conversions_enabled);
-        $this->assertStringContainsString('conv=1', $site->snippet('https://perf.example'));
+        $this->assertSame(1, $site->rumSettings()['conv']);
 
         $this->put(route('site.update', $site), $form + ['query_params' => 'email=x'])->assertSessionHasErrors('query_params');
     }

@@ -183,16 +183,18 @@ class ErrorsDebugTest extends TestCase
         $this->get(route('site.lab.report', [$other, $id]))->assertNotFound();
     }
 
-    public function test_console_capture_setting_changes_the_snippet(): void
+    public function test_console_capture_setting_reaches_rum_js(): void
     {
         $site = Site::create(['name' => 'Shop', 'origin' => 'https://shop.example']);
-        $this->assertStringNotContainsString('console=1', $site->snippet('https://perf.example'));
+        $this->assertSame(0, $site->rumSettings()['console']);
         $this->actingAs($this->admin());
         $form = ['name' => 'Shop', 'origin' => 'https://shop.example', 'sample_rate' => 100, 'lab_interval_minutes' => 360];
 
         $this->put(route('site.update', $site), $form + ['capture_console' => true])->assertSessionHasNoErrors();
         $this->assertTrue($site->refresh()->capture_console);
-        $this->assertStringContainsString('console=1', $site->snippet('https://perf.example'));
+        $this->assertSame(1, $site->rumSettings()['console']);
+        // Saving clears the cached lookup, so rum.js carries it straight away.
+        $this->assertSame(1, Site::lookup($site->public_key)['rum']['console']);
 
         $this->put(route('site.update', $site), $form)->assertSessionHasNoErrors();
         $this->assertFalse($site->refresh()->capture_console);

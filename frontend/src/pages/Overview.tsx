@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
-import { ArrowDownRight, ArrowUpRight, Check, CircleCheck, CircleHelp, CircleX, Minus, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Check, CircleCheck, CircleHelp, CircleX, Minus, Wrench, X } from "lucide-react";
 import { AppShell } from "@/layouts/AppShell";
 import { AppLink, visit } from "@/components/app-link";
 import { GoodShareChart } from "@/components/good-share-chart";
@@ -21,6 +21,8 @@ import { cn } from "@/lib/utils";
 type Target = { type: string; metric: Metric; value: number; p75: number | null; n: number; met: boolean | null; over: number | null };
 type Insight = { level: "good" | "ni" | "poor"; title: string; detail: string; metric: Metric | null; filter: Record<string, string>; page: string | null };
 
+type SetupCheck = { id: string; title: string; detail: string; href: string | null; action: string | null };
+
 type Setup = { status: Status; statusUrl: string; snippet: string; src: string; host: string };
 
 type Props = ShellProps & {
@@ -36,6 +38,8 @@ type Props = ShellProps & {
   countries: Row[];
   insights: Insight[];
   notices: Notice[];
+  /** Install problems seen in the data, for signed-in people. */
+  setupChecks?: SetupCheck[];
   accessibility: { grade: string; score: number; failing: number; review: number; label: string; pages: number; ago: string; href: string } | null;
 };
 
@@ -43,6 +47,64 @@ const PREV_KEY = "pw.showprev";
 
 export default function Overview(props: Props) {
   return props.setup ? <SetupScreen shell={props} setup={props.setup} /> : <Dashboard {...props} />;
+}
+
+const HIDDEN_KEY = "pw.setup.hidden";
+
+/** Ids of setup checks this browser has hidden, per site. Browser storage can be missing or blocked. */
+function useHiddenChecks(site: string | number) {
+  const read = (): string[] => {
+    try {
+      return JSON.parse(localStorage.getItem(`${HIDDEN_KEY}.${site}`) || "[]");
+    } catch {
+      return [];
+    }
+  };
+  const [hidden, setHidden] = useState<string[]>(read);
+  const hide = (id: string) => {
+    const next = [...new Set([...hidden, id])];
+    setHidden(next);
+    try {
+      localStorage.setItem(`${HIDDEN_KEY}.${site}`, JSON.stringify(next));
+    } catch {
+      /* kept for this visit only */
+    }
+  };
+  return [hidden, hide] as const;
+}
+
+/** Install problems PerfWatch can see in the data, each with what to do. */
+function SetupChecks({ checks, site }: { checks: SetupCheck[]; site: string | number }) {
+  const [hidden, hide] = useHiddenChecks(site);
+  const shown = checks.filter((c) => !hidden.includes(c.id));
+  if (shown.length === 0) return null;
+  return (
+    <section aria-labelledby="setup-checks" className="grid gap-2 rounded-lg border border-ni/40 bg-ni/5 px-4 py-3 text-sm">
+      <h2 id="setup-checks" className="flex items-center gap-2 font-semibold">
+        <Wrench className="size-4 text-ni" aria-hidden /> Setup {shown.length === 1 ? "check" : "checks"}
+      </h2>
+      <ul className="grid gap-2">
+        {shown.map((c) => (
+          <li key={c.id} className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+            <div className="min-w-0 flex-1 basis-72">
+              <div className="font-medium">{c.title}</div>
+              <div className="text-muted-foreground">{c.detail}</div>
+            </div>
+            <div className="flex items-center gap-2">
+              {c.href && (
+                <AppLink href={c.href} className="text-primary underline-offset-2 hover:underline">
+                  {c.action ?? "Fix it"}
+                </AppLink>
+              )}
+              <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => hide(c.id)} aria-label={`Hide “${c.title}”`}>
+                Hide
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 /** One line on the latest accessibility scan, linked to the full page. */
@@ -158,6 +220,8 @@ function Dashboard(props: Props) {
           ))}
         </div>
       </section>
+
+      {props.setupChecks && props.setupChecks.length > 0 && <SetupChecks checks={props.setupChecks} site={props.site.id} />}
 
       {props.accessibility && <AccessibilityStrip a={props.accessibility} />}
 

@@ -2,6 +2,9 @@
 // Collects Core Web Vitals with attribution for one page view and sends a
 // single beacon when the page is hidden. Usage (works in HTML, GTM, any CMS):
 //   <script async src="https://perf.example.com/rum.js?key=SITE_KEY"></script>
+// The server serves this script with the site's settings (sampling,
+// conversions, console messages, single-page app) in front of it, so the
+// snippet only needs the key. Copies served elsewhere fall back to the URL.
 // Options can go in the URL (&sample=0.25&release=v1.42.0), as data-*
 // attributes (data-key, data-sample, data-release, data-page-type,
 // data-endpoint), or in window.PERFWATCH = { key, sample, release, pageType }.
@@ -61,10 +64,19 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
   if (window.__perfwatchLoaded) return;
   window.__perfwatchLoaded = true;
 
-  const sample = parseFloat(opt('sample') || '1');
-  const conv = opt('conv') === '1';
-  const captureConsole = opt('console') === '1';
-  const spa = opt('spa') === '1';
+  // The site's settings, which the server puts in front of this script. They win
+  // over the URL, so an old snippet that still says &conv=1 follows the site's
+  // current settings; data-* attributes and window.PERFWATCH still win over them.
+  const site = (window.__perfwatchSites || {})[key];
+  const setting = (name) => {
+    const own = (script && script.dataset[name]) || cfg[name];
+    if (own != null && own !== '') return String(own);
+    return site && site[name] != null ? String(site[name]) : opt(name);
+  };
+  const sample = parseFloat(setting('sample') || '1');
+  const conv = setting('conv') === '1';
+  const captureConsole = setting('console') === '1';
+  const spa = setting('spa') === '1';
   let data;
   // Custom timings and dimensions (see the header). Dimensions belong to the
   // visit and carry over to later page views of a single-page app; timings

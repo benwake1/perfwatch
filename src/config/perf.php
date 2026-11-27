@@ -2,6 +2,9 @@
 
 return [
 
+    // The built rum.js, served by RumScriptController with each site's settings in front of it.
+    'rum_script' => env('RUM_SCRIPT', resource_path('rum/rum.js')),
+
     // Who may tell us a visitor's IP (X-Forwarded-For): "cloudflare" and "private" (the
     // default), any IPs/CIDRs, or "*" for anyone, only if the server is unreachable except via the proxy.
     'trusted_proxies' => env('TRUSTED_PROXIES', 'cloudflare,private'),
