@@ -18,6 +18,8 @@ On your first visit, PerfWatch asks you to create the admin account.
 
 See [DEPLOY.md](DEPLOY.md). In short, copy the folder to a Linux server with Docker and run `./deploy/setup-server.sh perf.yourcompany.com`. You get HTTPS automatically, plus backups with `./deploy/backup.sh`.
 
+Already running Docker with nginx, Caddy or Traefik in front? See [docs/self-hosting.md](docs/self-hosting.md): `./install.sh --url https://perf.yourcompany.com`, then point your proxy at the port it prints.
+
 ## Users and sign-in
 
 - **Admins** add sites, change settings and manage users. **Viewers** see dashboards and can run lab tests, staging checks, experiments and user flows. Each viewer sees every site, or only the sites ticked for them on the **Users** page (useful for client logins).

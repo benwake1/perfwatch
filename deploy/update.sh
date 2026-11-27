@@ -10,7 +10,7 @@
 #
 # Only committed files are shipped (git archive), so local edits, node_modules
 # and your own .env never reach the server. The server keeps its .env and
-# backups/. The previous release is kept in .release-prev/ for --rollback.
+# backups/ (and docker-compose.override.yml, if any). The previous release is kept in .release-prev/ for --rollback.
 # Database migrations run on start-up and aren't reversed by a rollback.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -56,12 +56,12 @@ dir="$1"; rollback="$2"; label="$3"
 cd "$dir"
 
 # Server-only files that a sync must never touch.
-protect=(--filter='P /.env' --filter='P /backups/' --filter='P /REVISION' --filter='P /.deploy-history'
+protect=(--filter='P /.env' --filter='P /docker-compose.override.yml' --filter='P /backups/' --filter='P /REVISION' --filter='P /.deploy-history'
   --filter='P /.release-new/' --filter='P /.release-prev/' --filter='P /.release-failed/')
 
 snapshot() { # copy the live code into $1
   mkdir -p "$1"
-  rsync -a --delete --exclude=/.env --exclude=/backups/ --exclude=/.release-new/ --exclude=/.release-prev/ \
+  rsync -a --delete --exclude=/.env --exclude=/docker-compose.override.yml --exclude=/backups/ --exclude=/.release-new/ --exclude=/.release-prev/ \
     --exclude=/.release-failed/ --exclude=/.deploy-history --exclude=/REVISION ./ "$1/"
 }
 

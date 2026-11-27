@@ -5,3 +5,4 @@ backups/
 .DS_Store
 deploy/target
 .idea/
+docker-compose.override.yml

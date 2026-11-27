@@ -113,7 +113,7 @@ Locked out of the only admin account, with two-factor on and no recovery codes? 
 
 ## Already running a web server on 80/443?
 
-If nginx, Traefik or another proxy already owns ports 80 and 443, don't use the production override's ports. Run the local setup with an internal port instead (`APP_PORT=127.0.0.1:8090` in `.env`, then `docker compose up -d --build`). Include the `127.0.0.1:` part. A bare `8090` publishes the port to the internet, and Docker bypasses `ufw`. Create `.env` from `.env.example` with new secrets, as `setup-server.sh` does; that script itself refuses to run while 80/443 are taken. Point your proxy at `127.0.0.1:8090` with TLS on the proxy. Set `APP_URL=https://your-domain` so snippets use the public address.
+If nginx, Caddy, Traefik or another proxy already owns ports 80 and 443, `setup-server.sh` refuses to run. Use `./install.sh --url https://your-domain` instead, and point your proxy at the port it prints. [docs/self-hosting.md](docs/self-hosting.md) has the whole walkthrough, with proxy configs for nginx, Caddy and Traefik.
 
 ## Checklist after installing
 

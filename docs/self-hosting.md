@@ -1,0 +1,273 @@
+# Running PerfWatch on a server that already runs Docker
+
+This guide is for a server that already runs other containers, usually behind nginx, Caddy or Traefik, which already holds ports 80 and 443. PerfWatch runs as one more Compose project next to them. Your existing proxy handles HTTPS and forwards one hostname, such as `perf.example.com`, to PerfWatch.
+
+For a fresh server with nothing on ports 80 and 443, [DEPLOY.md](../DEPLOY.md) is quicker: `deploy/setup-server.sh` gets the certificate itself.
+
+## What gets installed
+
+Six containers in a Compose project called `perfwatch`:
+
+| Container | What it does | Published port |
+| --- | --- | --- |
+| `app` | Dashboard, `rum.js`, the beacon API, the MCP server | `APP_PORT`, the only one |
+| `scheduler` | Scheduled jobs: CrUX pulls, lab test queue, uptime, alerts, emails, backups | none |
+| `lab-worker` | Lighthouse and Chromium for lab tests, accessibility scans and PDFs | none |
+| `postgres` | Sites, users and settings | none |
+| `redis` | Beacon buffer, job queues, sessions | none |
+| `clickhouse` | Page views, lab runs, uptime and CrUX history | none |
+
+Postgres, Redis and ClickHouse are reachable only inside the project's own Docker network. They never clash with databases your other containers use, even on the same default ports.
+
+## Before you start
+
+- **Resources:** at least 2 CPUs and 4 GB of RAM free for PerfWatch, on top of what your other containers use. ClickHouse and Chromium are the heavy parts. The lab worker gives Chromium 1 GB of shared memory.
+- **Disk:** about 6 GB for the images and build cache, plus data, which grows with traffic. Page views are kept for 13 months. Start with 20 GB free. Nightly backups go in `backups/`, the last 7 of them.
+- **Docker Compose v2**: check with `docker compose version`. The older `docker-compose` v1 won't work.
+- **A hostname** pointing at the server, e.g. `perf.example.com`, with HTTPS on your proxy. This matters: sites served over HTTPS can only load `rum.js` and send data to an HTTPS address.
+- **Outbound internet** from the containers, for lab tests, CrUX, email, webhooks and the monthly IP-to-country database.
+- **No other Compose project called `perfwatch`** on the server. The project name is fixed in `docker-compose.yml`, so one server runs one PerfWatch.
+
+## 1. Get the code
+
+```bash
+sudo mkdir -p /opt/perfwatch && sudo chown "$USER" /opt/perfwatch
+git clone <your PerfWatch repository> /opt/perfwatch
+cd /opt/perfwatch
+```
+
+If you have a copy rather than a Git checkout, copy the folder over without `node_modules`, `.env` or `backups`:
+
+```bash
+rsync -az --exclude node_modules --exclude .env --exclude backups ./ you@server:/opt/perfwatch/
+```
+
+## 2. Install
+
+Run the installer with the public address PerfWatch will have:
+
+```bash
+./install.sh --url https://perf.example.com
+```
+
+It:
+
+1. creates `.env` with generated secrets (the app key and the database passwords),
+2. picks the first free port from 8080 up and binds it to **127.0.0.1 only**, e.g. `APP_PORT=127.0.0.1:8081`,
+3. sets `APP_URL` to your address and turns on secure cookies,
+4. builds the two images and starts everything (the first build takes 5 to 10 minutes),
+5. waits for the app to answer, and prints the port for your proxy.
+
+Note the port it prints. The rest of this guide uses `8081`.
+
+Binding to `127.0.0.1` matters. A bare `APP_PORT=8081` publishes the port on every interface. Docker's published ports go around `ufw` and most host firewalls, so anyone could reach PerfWatch without your proxy's HTTPS.
+
+<details>
+<summary>Setting up <code>.env</code> by hand instead</summary>
+
+```bash
+cp .env.example .env
+```
+
+Then set these lines in `.env`:
+
+```ini
+APP_KEY=base64:<output of: openssl rand -base64 32>
+DB_PASSWORD=<output of: openssl rand -hex 16>
+CLICKHOUSE_PASSWORD=<output of: openssl rand -hex 16>
+APP_URL=https://perf.example.com
+APP_PORT=127.0.0.1:8081
+SESSION_SECURE_COOKIE=true
+```
+
+Leave `APP_DOMAIN` empty. It's only for the production override, which gets its own certificate. Then start it:
+
+```bash
+docker compose up -d --build
+curl -fsS http://127.0.0.1:8081/up && echo ok
+```
+
+Don't change `DB_PASSWORD` or `CLICKHOUSE_PASSWORD` after the first start. The databases keep the password they were created with.
+
+</details>
+
+## 3. Point your proxy at it
+
+The proxy forwards everything for `perf.example.com` to `http://127.0.0.1:8081`, and passes on the usual forwarded headers. PerfWatch trusts `X-Forwarded-For` and `X-Forwarded-Proto` from private addresses and Cloudflare by default, which covers a proxy on the same machine or in a Docker network. If your proxy is somewhere else, see [Visitor IPs and countries](#visitor-ips-and-countries).
+
+### nginx on the host
+
+```nginx
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name perf.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/perf.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/perf.example.com/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_read_timeout 120s;          # PDF reports and the MCP server can take a while
+        client_max_body_size 10m;
+    }
+}
+
+server {
+    listen 80;
+    server_name perf.example.com;
+    return 301 https://$host$request_uri;
+}
+```
+
+With certbot: create the file with only the port 80 block, run `sudo certbot --nginx -d perf.example.com`, and let it add the HTTPS parts. Then `sudo nginx -t && sudo systemctl reload nginx`.
+
+### Caddy on the host
+
+```caddy
+perf.example.com {
+    reverse_proxy 127.0.0.1:8081
+}
+```
+
+Caddy gets the certificate itself and sends the forwarded headers by default. Run `sudo systemctl reload caddy`.
+
+### Traefik, or Caddy or nginx running in a container
+
+A proxy inside a container can't reach the host's `127.0.0.1`. Instead, put the PerfWatch app on the proxy's Docker network. Create `docker-compose.override.yml` next to `docker-compose.yml`. Compose reads it automatically, Git ignores it, and `make deploy` leaves it alone on the server.
+
+```yaml
+# docker-compose.override.yml
+services:
+  app:
+    networks:
+      default: {}
+      proxy:
+        aliases: [perfwatch]   # your proxy reaches the app as perfwatch:8080
+    labels:                    # Traefik only; leave these out for Caddy or nginx
+      - traefik.enable=true
+      - traefik.docker.network=proxy
+      - traefik.http.routers.perfwatch.rule=Host(`perf.example.com`)
+      - traefik.http.routers.perfwatch.entrypoints=websecure
+      - traefik.http.routers.perfwatch.tls.certresolver=letsencrypt
+      - traefik.http.services.perfwatch.loadbalancer.server.port=8080
+
+networks:
+  proxy:
+    external: true             # the name of your proxy's existing network
+```
+
+Change `proxy`, `websecure` and `letsencrypt` to the network, entry point and certificate resolver names your Traefik uses: `docker network ls` lists the networks. The app stays on `default` too, which is how it reaches its own databases.
+
+For Caddy in a container, use `reverse_proxy perfwatch:8080`. For nginx in a container, use `proxy_pass http://perfwatch:8080;` with the headers shown above.
+
+Apply it:
+
+```bash
+docker compose up -d
+```
+
+`APP_PORT` still publishes on `127.0.0.1`, which is handy for health checks from the host and does no harm.
+
+### Cloudflare in front
+
+Cloudflare is trusted by default, so countries come from its `CF-IPCountry` header. Use SSL mode **Full (strict)** with a real certificate on your proxy, so the last hop is HTTPS too.
+
+## 4. Check it works
+
+```bash
+curl -fsS https://perf.example.com/up && echo ok             # the app answers through the proxy
+curl -fsSI https://perf.example.com/rum.js | head -1         # the RUM script loads
+docker compose ps                                            # every service is "running" or "healthy"
+```
+
+Then in a browser:
+
+1. Open `https://perf.example.com`. The first visit asks you to create the **admin account**.
+2. Click **Add site**, enter its name and address, and copy the one-line snippet from the Install page into the site's `<head>`. Guides cover HTML, Google Tag Manager, WordPress, Shopify, Magento and Next.js.
+3. Open a page of that site, then switch tabs. Within about 20 seconds, the Install page says **Receiving data**.
+4. On the site's **Lab tests** page, click **Run tests now**. A result shows within a few minutes.
+5. Look at **System status** in the sidebar (admins only). It shows ingest, the lab worker, scheduled jobs, databases, disk, backups and email at a glance.
+
+If the snippet shows `http://localhost:...` instead of your address, `APP_URL` is wrong: fix it in `.env` and run `docker compose up -d`.
+
+## 5. Settings worth doing on day one
+
+All of these are in the dashboard, under the admin **Settings** page, unless stated otherwise.
+
+- **Email**: an SMTP server (Postmark, Mailgun, SES, Microsoft 365 and so on), with a test send. Alerts, weekly summaries, monthly reports and **Forgot password** all need it.
+- **CrUX API key**: a free Google key for field data from Chrome users. Create one at [developer.chrome.com/docs/crux/api](https://developer.chrome.com/docs/crux/api).
+- **Off-server backups**: S3-compatible storage (R2, B2, S3, Wasabi) or Google Drive. A backup on the same disk doesn't survive losing the server. See [DEPLOY.md, Backups](../DEPLOY.md#backups).
+- **Two-factor**: require it for everyone, under Settings.
+- **Alert webhook**: Slack, Teams, Discord or anything that takes a webhook.
+- **Users**: add people on the **Users** page. Viewers can be limited to some sites, which is useful for client logins.
+- **Google or GitHub sign-in** (optional): set the client ID and secret in `.env`. See the README.
+- **External uptime monitor**: point UptimeRobot or Better Stack at `https://perf.example.com/health`. It's the only warning you get if the scheduler itself stops.
+
+## Updating
+
+From the server, in `/opt/perfwatch`:
+
+```bash
+git pull
+docker compose up -d --build
+docker image prune -f
+```
+
+Migrations run when the app starts, and data in the Docker volumes is kept. `.env`, `backups/` and `docker-compose.override.yml` aren't in Git, so a pull never touches them.
+
+From a development machine with the repository, `make deploy` does the same over SSH. It ships only committed code, checks `/up`, and puts the previous release back by itself if the new one isn't healthy. See [DEPLOY.md, Update](../DEPLOY.md#update).
+
+## Day to day
+
+```bash
+docker compose logs -f --tail=100 app lab-worker    # follow logs
+docker compose exec app php artisan perf:demo       # add a demo site with synthetic data
+docker compose exec app php artisan perf:user you@example.com --admin   # locked out: prints a temporary password
+./deploy/backup.sh                                  # back up now (it also runs nightly)
+docker compose down                                 # stop; data stays in the volumes
+```
+
+The volumes are `perfwatch_postgres`, `perfwatch_redis`, `perfwatch_clickhouse` and `perfwatch_geo`. `docker compose down -v` deletes them and **all data** with them.
+
+Restoring a backup is described in [DEPLOY.md, Backups](../DEPLOY.md#backups). That section uses both compose files; on this setup, use `c="docker compose"` instead.
+
+## Visitor IPs and countries
+
+PerfWatch uses the visitor's IP for two things: the country of each page view, and the sign-in rate limits. Only the country is stored, never the IP.
+
+It believes `X-Forwarded-For` only from trusted proxies: Cloudflare and private networks by default. That covers a proxy on the same machine or in a Docker network. If your proxy or load balancer has a public address, add it in `.env`:
+
+```ini
+TRUSTED_PROXIES=cloudflare,private,203.0.113.7
+```
+
+Use `TRUSTED_PROXIES=*` only if PerfWatch can't be reached at all except through the proxy.
+
+## Lab tests on a private network
+
+The lab refuses private and internal addresses, such as `10.x`, `192.168.x`, `localhost`, Docker service names and cloud metadata, for every page and file it loads. This stops a lab test being used to probe your network. If a staging site really lives on your private network, list its hostnames:
+
+```ini
+LAB_ALLOW_PRIVATE_HOSTS=staging.internal.example.com
+```
+
+## Troubleshooting
+
+| What you see | Likely cause and fix |
+| --- | --- |
+| `502 Bad Gateway` from the proxy | The app isn't up yet, or the proxy points at the wrong port. Check `curl http://127.0.0.1:8081/up` on the server and `docker compose logs app`. |
+| The dashboard loads without styles, or redirects go to `http://` | The proxy doesn't send `X-Forwarded-Proto: https`, so PerfWatch thinks the request is plain HTTP. Send the header (see the nginx example), and check [`TRUSTED_PROXIES`](#visitor-ips-and-countries) if the proxy has a public address. |
+| The snippet or links use `http://` or the wrong host | `APP_URL` in `.env`. Change it, then run `docker compose up -d`. |
+| **Receiving data** never turns on | Open the site's page with the browser's dev tools. A blocked `rum.js` usually means mixed content (PerfWatch on `http://`) or an ad blocker. A failed `POST /api/beacon` means the proxy or Cloudflare is blocking or caching it. |
+| Every page view's country is the same | The proxy isn't trusted, so PerfWatch sees the proxy's IP. See [Visitor IPs and countries](#visitor-ips-and-countries). |
+| Lab tests stay queued | `docker compose logs lab-worker`. Chromium needs the 1 GB of shared memory and about 1 GB of RAM per test. **System status** shows the worker's last heartbeat. |
+| Lab test says the address is private | See [Lab tests on a private network](#lab-tests-on-a-private-network). |
+| `port is already allocated` | Another container holds that port. Pick another in `APP_PORT`, keeping the `127.0.0.1:` part, and change the proxy to match. |
+| ClickHouse restarts with `too many open files` | The compose file already raises the limit for ClickHouse. If your Docker daemon caps it lower, raise `LimitNOFILE` for the Docker service. |
+| Disk filling up | `docker system df`. Old images pile up after updates: `docker image prune -f`. `backups/` keeps 7 nights. |

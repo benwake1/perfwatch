@@ -9,7 +9,9 @@ if [ -n "$compose_files" ]; then
   IFS=',' read -r -a _files <<< "$compose_files"
   for _f in "${_files[@]}"; do compose+=(-f "$_f"); done
 elif grep -qE '^APP_PORT=127\.0\.0\.1:' .env 2>/dev/null; then
-  compose+=(-f docker-compose.yml)  # behind your own proxy (DEPLOY.md, "Already running a web server")
+  compose+=(-f docker-compose.yml)  # behind your own proxy (docs/self-hosting.md)
+  # A plain "docker compose" also reads the override file (Traefik labels, a shared network), so keep it.
+  if [ -f docker-compose.override.yml ]; then compose+=(-f docker-compose.override.yml); fi
 else
   compose+=(-f docker-compose.yml -f docker-compose.prod.yml)
 fi
