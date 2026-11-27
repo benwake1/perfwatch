@@ -33,6 +33,32 @@ class Scans
     public const WEEK_DAYS = 7;
 
     /**
+     * How much of each page is checked, by its place among the pages of its type
+     * (the worker's TIERS say what each leaves out): every check on the first two
+     * (the second in case the first fails), all but the three slowest up to the
+     * fifth, then light. Most of what's left out looks at what a template does,
+     * which the earlier pages have shown; measured on 10 public sites, a light page
+     * takes about half the time of a standard one.
+     */
+    public const FULL_PER_TYPE = 2;
+
+    public const STANDARD_PER_TYPE = 5;
+
+    /** A scan row's tier; rows from before tiers had only `heavy` (and before that, every check ran). */
+    public const TIER_SQL = "if(JSONExtractString(signals, 'tier') != '', JSONExtractString(signals, 'tier'),
+        if(JSONHas(signals, 'heavy') AND NOT JSONExtractBool(signals, 'heavy'), 'standard', 'full'))";
+
+    /** The tier for the nth page (from 0) of a page type. Pages with no type can't be compared, so they get every check. */
+    public static function tierFor(string $pageType, int $nth): string
+    {
+        return match (true) {
+            $pageType === '', $nth < self::FULL_PER_TYPE => 'full',
+            $nth < self::STANDARD_PER_TYPE => 'standard',
+            default => 'light',
+        };
+    }
+
+    /**
      * An issue's id: the component id (the same bug in the same component on
      * any page type, so a shared header is one issue), or the per-page-type
      * fingerprint for rows from before components were recorded.
@@ -102,19 +128,21 @@ class Scans
     }
 
     /**
-     * The pages the latest finished scan reached, with their page types: what
-     * a release scan compares against. Empty when there's no such scan.
+     * The pages the latest finished scan reached, with their page types and
+     * tiers: what a release scan compares against, checked the same way. Empty
+     * when there's no such scan. A page whose scan failed has no tier ('').
      *
-     * @return list<array{url: string, page_type: string, source: string}>
+     * @return list<array{url: string, page_type: string, source: string, tier: string}>
      */
     public static function pagesOf(Site $site, ?ClickHouse $ch = null): array
     {
         if (! $task = self::latestDone($site)) {
             return [];
         }
+        $tier = self::TIER_SQL;
         try {
-            $rows = ($ch ?? ClickHouse::make())->select('SELECT url, any(page_type) AS page_type FROM a11y_scans
-                WHERE site_id = {site:UInt32} AND task_id = {task:String} GROUP BY url ORDER BY min(run_at), url LIMIT {n:UInt32}',
+            $rows = ($ch ?? ClickHouse::make())->select("SELECT url, any(page_type) AS page_type, anyIf($tier, error = '') AS tier FROM a11y_scans
+                WHERE site_id = {site:UInt32} AND task_id = {task:String} GROUP BY url ORDER BY min(run_at), url LIMIT {n:UInt32}",
                 ['site' => $site->id, 'task' => $task->id, 'n' => self::MAX_PAGES]);
         } catch (Throwable $e) {
             report($e);
@@ -122,7 +150,7 @@ class Scans
             return [];
         }
 
-        return array_values(array_filter(array_map(fn ($r) => ['url' => (string) $r['url'], 'page_type' => (string) $r['page_type'], 'source' => 'previous'], $rows),
+        return array_values(array_filter(array_map(fn ($r) => ['url' => (string) $r['url'], 'page_type' => (string) $r['page_type'], 'source' => 'previous', 'tier' => (string) ($r['tier'] ?? '')], $rows),
             fn ($p) => LabTasks::allowed($site, $p['url'])));
     }
 
@@ -143,13 +171,12 @@ class Scans
         $jobs = [];
         $typed = [];
         foreach ($pages as $p) {
-            // The slowest checks (hover, key shortcuts, reduced motion) look at what a template does: two pages of each type
-            // is enough, the second in case the first fails to load.
-            $heavy = $p['page_type'] === '' || ($typed[$p['page_type']] ?? 0) < 2;
+            // A release scan checks each page as the scan it's compared with did.
+            $tier = in_array($p['tier'] ?? '', ['full', 'standard', 'light'], true) ? $p['tier'] : self::tierFor($p['page_type'], $typed[$p['page_type']] ?? 0);
             $typed[$p['page_type']] = ($typed[$p['page_type']] ?? 0) + 1;
             foreach (self::DEVICES as $device) {
                 $jobs[] = json_encode(['task_id' => $task->id, 'site_id' => $site->id, 'url' => $p['url'], 'device' => $device,
-                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'interact' => $site->a11y_interact !== false, 'flashes' => (bool) $site->a11y_flashes, 'heavy' => $heavy, 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
+                    'page_type' => $p['page_type'], 'auth' => LabTasks::authFor($site, $p['url']), 'interact' => $site->a11y_interact !== false, 'flashes' => (bool) $site->a11y_flashes, 'tier' => $tier, 'heavy' => $tier === 'full', 'queued_at' => now()->toIso8601String()], JSON_UNESCAPED_SLASHES);
             }
         }
         foreach (array_chunk($jobs, 200) as $chunk) {
@@ -446,9 +473,13 @@ class Scans
         }
         $key = self::KEY;
         $skip = Statuses::keys($site->id, Statuses::NOT_GRADED);
-        // Only pages both scans reached: a page one scan didn't get to (a different sample, or a scan that stopped early) isn't new or fixed.
-        $reached = fn (string $p) => "(url, device) IN (SELECT url, device FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {".$p.":String} AND error = '')";
-        $both = $reached('before').' AND '.$reached('after');
+        // Only pages both scans reached, checked the same way: a page one scan didn't get to (a different sample, or a scan that
+        // stopped early), or checked more lightly in one (its tier), isn't new or fixed.
+        $tier = self::TIER_SQL;
+        $both = "(url, device) IN (SELECT url, device FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id IN ({before:String}, {after:String}) AND error = ''
+            GROUP BY url, device HAVING uniqExact(task_id) = 2 AND uniqExact($tier) = 1)";
+        $inBoth = "(url, device) IN (SELECT url, device FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id IN ({before:String}, {after:String}) AND error = ''
+            GROUP BY url, device HAVING uniqExact(task_id) = 2)";
         $ids = ['site' => $site->id, 'before' => $before->id, 'after' => $after->id];
         $diff = fn (string $in, string $notIn) => array_values(array_filter($ch->select("
             SELECT $key AS issue_key, any(help) AS help_text, any(criteria) AS wcag, uniqExact(url) AS pages,
@@ -459,7 +490,9 @@ class Scans
             $ids + ['in' => $in, 'not' => $notIn]), fn ($r) => ! in_array($r['issue_key'], $skip, true)));
         $pairs = fn (string $p) => (int) ($ch->select("SELECT uniqExact(url, device) AS n FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {".$p.":String} AND error = ''", $ids)[0]['n'] ?? 0);
         $out['compared'] = (int) ($ch->select("SELECT uniqExact(url, device) AS n FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {after:String} AND error = '' AND $both", $ids)[0]['n'] ?? 0);
-        $out['reachedOnlyOnce'] = $pairs('before') + $pairs('after') - 2 * $out['compared'];
+        $reachedBoth = (int) ($ch->select("SELECT uniqExact(url, device) AS n FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {after:String} AND error = '' AND $inBoth", $ids)[0]['n'] ?? 0);
+        $out['reachedOnlyOnce'] = $pairs('before') + $pairs('after') - 2 * $reachedBoth;
+        $out['checkedDifferently'] = $reachedBoth - $out['compared'];
         $new = $diff($after->id, $before->id);
         $fixed = $diff($before->id, $after->id);
         $row = fn ($r) => ['fingerprint' => $r['issue_key'], 'help' => $r['help_text'], 'criteria' => $r['wcag'], 'impact' => $r['worst'], 'pages' => (int) $r['pages']];

@@ -21,7 +21,7 @@ Postgres, Redis and ClickHouse are reachable only inside the project's own Docke
 
 ## Before you start
 
-- **Resources:** at least 2 CPUs and 4 GB of RAM free for PerfWatch, on top of what your other containers use. ClickHouse and Chromium are the heavy parts. The lab worker gives Chromium 1 GB of shared memory.
+- **Resources:** at least 2 CPUs and 4 GB of RAM free for PerfWatch, on top of what your other containers use. ClickHouse and Chromium are the heavy parts. The lab worker gives Chromium 1 GB of shared memory, and runs 2 accessibility scans at once (`A11Y_CONCURRENCY`, below).
 - **Disk:** about 6 GB for the images and build cache, plus data, which grows with traffic. Page views are kept for 13 months. Start with 20 GB free. Nightly backups go in `backups/`, the last 7 of them.
 - **Docker Compose 2.24 or later**: check with `docker compose version`. The older `docker-compose` v1 won't work.
 - **A hostname** pointing at the server, e.g. `perf.example.com`, with HTTPS on your proxy. This matters: sites served over HTTPS can only load `rum.js` and send data to an HTTPS address.
@@ -207,6 +207,7 @@ All of these are in the dashboard, under the admin **Settings** page, unless sta
 - **Alert webhook**: Slack, Teams, Discord or anything that takes a webhook.
 - **Users**: add people on the **Users** page. Viewers can be limited to some sites, which is useful for client logins.
 - **Google or GitHub sign-in** (optional): set the client ID and secret in `.env`. See the README.
+- **Accessibility scans at once** (in `.env`): `A11Y_CONCURRENCY=2` by default. Each scan is its own Chrome, about 300 to 500 MB of RAM. A server with spare CPUs can take about one per CPU, which makes a scan of hundreds of pages that many times quicker. Lab tests and report PDFs still run on their own: no scan starts while one is waiting, so their timings aren't affected. Restart the lab worker after changing it.
 - **External uptime monitor**: point UptimeRobot or Better Stack at `https://perf.example.com/health`. It's the only warning you get if the scheduler itself stops.
 
 ## Your own name, logo and colours
