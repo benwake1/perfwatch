@@ -1,6 +1,6 @@
 # PerfWatch
 
-An internal web-performance tool that combines real-user monitoring (RUM), scheduled Lighthouse lab tests and Google CrUX data in one dashboard. It is built for frontend teams: one script tag per site, results broken down by page template and owning team.
+A self-hosted web-performance tool that combines real-user monitoring (RUM), scheduled Lighthouse lab tests and Google CrUX data in one dashboard. It is built for frontend teams: one script tag per site, results broken down by page template and owning team.
 
 ## Quick start
 
@@ -156,5 +156,11 @@ For Magento stores, the companion module in the `benwake1/magento2-perfwatch-met
 
 ## Licence
 
-Copyright (c) 2026 Ben Wake. Free to use and modify for your own internal purposes under the [PolyForm Internal Use License 1.0.0](LICENSE.md): you can't redistribute or sell it, and the copyright notice must be kept. This is not an open-source licence.
+Copyright (c) 2026 Ben Wake. Open source under the [MIT licence](LICENSE.md): use, change, share or sell it, as long as the copyright notice comes with it.
+
+Parts that come with their own licences:
+
+- [axe-core](https://github.com/dequelabs/axe-core) (MPL-2.0), used unchanged by the accessibility scanner.
+- [Lighthouse](https://github.com/GoogleChrome/lighthouse) and [web-vitals](https://github.com/GoogleChrome/web-vitals) (Apache-2.0).
+- The IP-to-country data from [DB-IP](https://db-ip.com) (CC BY 4.0), which needs the credit the dashboard already shows.
 
