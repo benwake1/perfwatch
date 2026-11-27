@@ -8,7 +8,11 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 const pages = import.meta.glob<{ default: ComponentType }>('./pages/**/*.tsx')
 
 createInertiaApp({
-  title: (title) => (title ? `${title} · PerfWatch` : 'PerfWatch'),
+  title: (title) => {
+    // The server puts the app's name (PerfWatch, or the agency's) in the page head.
+    const name = document.querySelector<HTMLMetaElement>('meta[name="application-name"]')?.content || 'PerfWatch'
+    return title ? `${title} · ${name}` : name
+  },
   resolve: async (name) => {
     const page = pages[`./pages/${name}.tsx`]
     if (!page) throw new Error(`Unknown page: ${name}`)

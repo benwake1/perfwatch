@@ -18,7 +18,7 @@ import {
   SidebarRail,
 } from "@/components/ui/sidebar";
 import { PageBody, TopBar, UserMenu } from "@/layouts/AppShell";
-import { BrandMark } from "@/components/brand";
+import { BrandMark, useBrandName } from "@/components/brand";
 import type { SharedProps } from "@/lib/types";
 
 /** Shell for pages that belong to the whole app rather than one site: sites list, users, account, settings. */
@@ -52,6 +52,7 @@ export function PlainShell({
         { key: "account", label: "Your account", href: nav.account, icon: UserRound },
       ]
     : [];
+  const brandName = useBrandName();
 
   return (
     <SidebarProvider>
@@ -64,7 +65,7 @@ export function PlainShell({
                 <AppLink href={nav?.sites ?? "/"}>
                   <BrandMark />
                   <span className="grid flex-1 text-left text-sm leading-tight">
-                    <span className="truncate font-semibold">PerfWatch</span>
+                    <span className="truncate font-semibold">{brandName}</span>
                     <span className="truncate text-xs text-muted-foreground">All sites</span>
                   </span>
                 </AppLink>

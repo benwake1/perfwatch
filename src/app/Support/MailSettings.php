@@ -73,7 +73,7 @@ class MailSettings
             'mail.mailers.smtp.username' => $s['username'] ?: null,
             'mail.mailers.smtp.password' => $s['password'] ?: null,
             'mail.from.address' => $s['from_address'] ?: config('mail.from.address'),
-            'mail.from.name' => $s['from_name'] ?: 'PerfWatch',
+            'mail.from.name' => $s['from_name'] ?: Brand::name(),
         ]);
     }
 

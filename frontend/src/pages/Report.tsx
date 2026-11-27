@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { ShellProps } from "@/lib/types";
 
-type Brand = { agency: string; accent: string; contact: string; intro: string; logo: string | null; url: string };
+type Brand = { agency: string; accent: string; contact: string; intro: string; logo: string | null; icon: string | null; dashboard: boolean; url: string };
 
 type Props = ShellProps & {
   months: { value: string; label: string }[];
@@ -107,21 +107,42 @@ export default function Report(props: Props) {
 }
 
 function BrandForm({ brand }: { brand: Brand }) {
-  const form = useForm<{ agency: string; accent: string; contact: string; intro: string; logo: File | null; remove_logo: boolean }>({
+  const form = useForm<{
+    agency: string;
+    accent: string;
+    contact: string;
+    intro: string;
+    logo: File | null;
+    remove_logo: boolean;
+    icon: File | null;
+    remove_icon: boolean;
+    dashboard: boolean;
+  }>({
     agency: brand.agency,
     accent: brand.accent,
     contact: brand.contact,
     intro: brand.intro,
     logo: null,
     remove_logo: false,
+    icon: null,
+    remove_icon: false,
+    dashboard: brand.dashboard,
   });
   return (
-    <Section title="Branding" description="Your agency’s name, colour and logo on every site’s report. Admins only.">
+    <Section title="Branding" description="Your agency’s name, colour and logo on every site’s report, and if you like on the dashboard, emails and alerts too. Admins only.">
       <form
         className="grid gap-4 sm:grid-cols-2"
         onSubmit={(e) => {
           e.preventDefault();
-          form.post(brand.url, { forceFormData: true, preserveScroll: true, onSuccess: () => form.setData("logo", null) });
+          form.post(brand.url, {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+              form.setData({ ...form.data, logo: null, icon: null });
+              // The name, icon and colours are in the page head, so load it again to show them.
+              if (form.data.dashboard || brand.dashboard) window.location.reload();
+            },
+          });
         }}
       >
         <Field label="Agency name" htmlFor="b-agency" error={form.errors.agency} hint="Shown on the cover and in the footer when there’s no logo.">
@@ -147,6 +168,26 @@ function BrandForm({ brand }: { brand: Brand }) {
             </CheckField>
           )}
         </Field>
+        <Field label="Square icon" htmlFor="b-icon" error={form.errors.icon} hint="For the dashboard’s sidebar, the sign-in page and the browser tab. PNG, WebP or SVG, square, up to 100 KB. Without one, the standard mark is shown in your accent colour.">
+          <div className="flex items-center gap-3">
+            {brand.icon && !form.data.remove_icon && <img src={brand.icon} alt="Current icon" className="size-9 rounded-lg border object-contain" />}
+            <Input id="b-icon" type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" onChange={(e) => form.setData("icon", e.target.files?.[0] ?? null)} />
+          </div>
+          {brand.icon && (
+            <CheckField id="b-remove-icon" checked={form.data.remove_icon} onChange={(v) => form.setData("remove_icon", v)}>
+              Remove the icon
+            </CheckField>
+          )}
+        </Field>
+        <div className="sm:col-span-2">
+          <CheckField id="b-dashboard" checked={form.data.dashboard} onChange={(v) => form.setData("dashboard", v)}>
+            Use this branding for the dashboard too
+          </CheckField>
+          <Hint>
+            Replaces the PerfWatch name, mark and blue accent everywhere people see them: the sidebar, the sign-in page, the browser tab, emails and alerts.
+            The accent is made lighter or darker where needed so it stays visible in light and dark mode.
+          </Hint>
+        </div>
         <Field label="Introduction" htmlFor="b-intro" error={form.errors.intro} className="sm:col-span-2" hint="Replaces the standard paragraph at the top of the summary page. Leave empty for the standard one.">
           <Textarea id="b-intro" rows={3} value={form.data.intro} onChange={(e) => form.setData("intro", e.target.value)} />
         </Field>

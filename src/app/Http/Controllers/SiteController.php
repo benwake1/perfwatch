@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Brand;
 use App\Http\Controllers\Concerns\SiteShell;
 use App\Support\Audit;
 use App\Models\Site;
@@ -258,7 +259,7 @@ YAML;
         }
         if ($url !== '') {
             // Post a hello first, so a wrong URL is caught now rather than when something breaks.
-            if ($error = AlertWebhook::send('PerfWatch is connected', "Alerts about {$site->name} will be posted here. ".route('site', $site), $url)) {
+            if ($error = AlertWebhook::send(Brand::name().' is connected', "Alerts about {$site->name} will be posted here. ".route('site', $site), $url)) {
                 throw ValidationException::withMessages(['url' => "Couldn't post to that address: $error"]);
             }
             $site->alert_webhook = $url;
@@ -273,7 +274,7 @@ YAML;
     public function testWebhook(Site $site)
     {
         abort_unless($site->alert_webhook, 404);
-        if ($error = AlertWebhook::send('PerfWatch test message', "If you can read this, alerts about {$site->name} reach this channel. ".route('site', $site), $site->alert_webhook)) {
+        if ($error = AlertWebhook::send(Brand::name().' test message', "If you can read this, alerts about {$site->name} reach this channel. ".route('site', $site), $site->alert_webhook)) {
             return back()->withErrors(['webhook' => "Posting failed: $error"]);
         }
 

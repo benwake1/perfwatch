@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Brand;
 use App\Support\Audit;
 use App\Models\Setting;
 use App\Models\Site;
@@ -194,7 +195,7 @@ class SettingsController extends Controller
 
         return back()->with('status', $data['dest'] === ''
             ? 'Saved. Backups stay on this server only.'
-            : 'Saved and checked: PerfWatch could write to '.Backup::describe().'. Each nightly backup is copied there.');
+            : 'Saved and checked: '.Brand::name().' could write to '.Backup::describe().'. Each nightly backup is copied there.');
     }
 
     public function runBackup()
@@ -233,8 +234,8 @@ class SettingsController extends Controller
     {
         MailSettings::apply();
         try {
-            Mail::raw("This is a test from PerfWatch. If you can read it, email is working and the weekly summary can go out.\n\n".url('/'),
-                fn ($m) => $m->to($request->user()->email)->subject('PerfWatch test email'));
+            Mail::raw("This is a test from ".Brand::name().". If you can read it, email is working and the weekly summary can go out.\n\n".url('/'),
+                fn ($m) => $m->to($request->user()->email)->subject(Brand::name().' test email'));
         } catch (\Throwable $e) {
             return back()->withErrors(['mail' => 'Sending failed: '.mb_substr($e->getMessage(), 0, 300)]);
         }
@@ -254,7 +255,7 @@ class SettingsController extends Controller
 
         // Post a hello first, so a wrong URL is caught now rather than when something breaks.
         $kind = AlertWebhook::kind($data['url']);
-        if ($error = AlertWebhook::send('PerfWatch is connected', 'Alerts about slower sites and outages will be posted here. '.url('/'), $data['url'])) {
+        if ($error = AlertWebhook::send(Brand::name().' is connected', 'Alerts about slower sites and outages will be posted here. '.url('/'), $data['url'])) {
             throw ValidationException::withMessages(['url' => "Couldn't post to that address: $error"]);
         }
         AlertWebhook::save($data['url']);
@@ -265,7 +266,7 @@ class SettingsController extends Controller
 
     public function testWebhook()
     {
-        if ($error = AlertWebhook::send('PerfWatch test message', 'If you can read this, alerts reach this channel. '.url('/'))) {
+        if ($error = AlertWebhook::send(Brand::name().' test message', 'If you can read this, alerts reach this channel. '.url('/'))) {
             return back()->withErrors(['webhook' => "Posting failed: $error"]);
         }
 

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\Brand;
 use App\Models\User;
 use App\Support\AlertWebhook;
 use App\Support\SystemStatus;
@@ -56,7 +57,7 @@ class HealthAlert extends Command
 
         if (! $down) {
             $mail = $state && ($state['sent'] ?? false)
-                ? ['PerfWatch is collecting data again', "Everything on the status page is working again.\n\n".url('/status')]
+                ? [Brand::name().' is collecting data again', "Everything on the status page is working again.\n\n".url('/status')]
                 : null;
 
             return ['state' => null, 'mail' => $mail];
@@ -74,9 +75,9 @@ class HealthAlert extends Command
         }
 
         $lines = array_map(fn ($c) => "- {$c['label']}: {$c['summary']}", $down);
-        $subject = count($down) === 1 ? "PerfWatch problem: {$down[0]['label']}" : 'PerfWatch problems: '.count($down).' checks down';
+        $subject = count($down) === 1 ? Brand::name()." problem: {$down[0]['label']}" : Brand::name().' problems: '.count($down).' checks down';
 
-        return ['state' => $state, 'mail' => [$subject, "PerfWatch has a problem that stops it collecting data:\n\n".implode("\n", $lines)
+        return ['state' => $state, 'mail' => [$subject, Brand::name()." has a problem that stops it collecting data:\n\n".implode("\n", $lines)
             ."\n\nThe status page shows the details and has buttons for the usual fixes:\n".url('/status')]];
     }
 

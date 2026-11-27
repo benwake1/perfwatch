@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Brand;
 use App\Mail\WeeklyDigest;
 use App\Support\Audit;
 use App\Models\Site;
@@ -91,7 +92,7 @@ class UserController extends Controller
         $data = $request->validate(['role' => ['required', Rule::in(array_keys(User::ROLES))]]);
 
         if ($user->isAdmin() && $data['role'] !== 'admin' && User::where('role', 'admin')->count() === 1) {
-            return back()->withErrors(['role' => 'PerfWatch needs at least one admin.']);
+            return back()->withErrors(['role' => Brand::name().' needs at least one admin.']);
         }
 
         $before = $user->role;
@@ -186,7 +187,7 @@ class UserController extends Controller
         return [
             'on' => $u->hasTwoFactor(),
             'required' => TwoFactor::mustSetUp($u),
-            'setup' => $setup ? ['secret' => $u->two_factor_secret, 'uri' => Totp::uri($u->two_factor_secret, $u->email)] : null,
+            'setup' => $setup ? ['secret' => $u->two_factor_secret, 'uri' => Totp::uri($u->two_factor_secret, $u->email, Brand::name())] : null,
             // Shown once, straight after they're made.
             'recoveryCodes' => $request->session()->get('recovery_codes'),
             'recoveryLeft' => TwoFactor::recoveryLeft($u),

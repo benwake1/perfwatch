@@ -149,7 +149,7 @@ class ReportMail
     public static function send(Site $site, string $month, string $pdf): int
     {
         $r = Report::build($site, $month);
-        $agency = trim((string) ($r['brand']['agency'] ?? '')) ?: 'PerfWatch';
+        $agency = trim((string) ($r['brand']['agency'] ?? '')) ?: Brand::name();
         $subject = "{$site->name}: website performance report, {$r['monthLabel']}";
         $lines = array_map(fn ($h) => '- '.$h['text'], $r['highlights']);
         $text = "Hello,\n\nHere is the website performance report for {$site->name} ({$r['site']['host']}) for {$r['monthLabel']}, attached as a PDF."

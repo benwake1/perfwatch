@@ -3,7 +3,7 @@
     use App\Support\ReportCharts as C;
     $b = $r['brand'];
     $accent = preg_match('/^#[0-9a-f]{6}$/i', $b['accent'] ?? '') ? $b['accent'] : '#2563eb';
-    $agency = trim($b['agency'] ?? '') ?: 'PerfWatch';
+    $agency = trim($b['agency'] ?? '') ?: \App\Support\Brand::name();
     $ratingWord = ['good' => 'Good', 'ni' => 'Needs improvement', 'poor' => 'Poor', 'none' => 'No data'];
     // $short drops "vs last month" for tight cards, which say it on a line of their own.
     $chg = function ($c, $lowerBetter = true, $short = false) {

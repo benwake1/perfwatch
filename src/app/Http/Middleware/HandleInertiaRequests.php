@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Support\Brand;
 use App\Support\Ingest;
 use App\Support\SystemStatus;
 use Illuminate\Http\Request;
@@ -23,6 +24,8 @@ class HandleInertiaRequests extends Middleware
     {
         // Closures: resolved when the page renders, after route middleware (the share-link check) has run.
         return array_merge(parent::share($request), [
+            // The name and icon in the sidebar and on the sign-in page: PerfWatch, or the agency's (see Brand).
+            'appBrand' => fn () => Brand::shared(),
             'auth' => fn () => ($u = $request->user()) ? ['id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'admin' => $u->isAdmin()] : null,
             'shareLink' => fn () => ($l = $request->attributes->get('share')) ? ['label' => $l->label, 'site' => $l->site_id] : null,
             'flash' => fn () => ['status' => $request->session()->get('status')],

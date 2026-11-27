@@ -1,14 +1,16 @@
 import { useForm } from "@inertiajs/react";
 import { AuthLayout } from "@/layouts/AuthLayout";
+import { useBrandName } from "@/components/brand";
 import { Field } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 export default function Setup() {
   const form = useForm({ name: "", email: "", password: "", password_confirmation: "" });
+  const brandName = useBrandName();
   const set = (k: keyof typeof form.data) => (e: { target: { value: string } }) => form.setData(k, e.target.value);
   return (
-    <AuthLayout title="Welcome to PerfWatch" description="Create the first admin account. You can add your team from the Users page afterwards.">
+    <AuthLayout title={`Welcome to ${brandName}`} description="Create the first admin account. You can add your team from the Users page afterwards.">
       <form
         className="grid gap-4"
         onSubmit={(e) => {

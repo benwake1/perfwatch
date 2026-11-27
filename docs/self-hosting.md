@@ -209,6 +209,24 @@ All of these are in the dashboard, under the admin **Settings** page, unless sta
 - **Google or GitHub sign-in** (optional): set the client ID and secret in `.env`. See the README.
 - **External uptime monitor**: point UptimeRobot or Better Stack at `https://perf.example.com/health`. It's the only warning you get if the scheduler itself stops.
 
+## Your own name, logo and colours
+
+PerfWatch can carry your name instead of its own, for example when clients sign in to it.
+
+**From the dashboard:** open any site's **Client report** page. Under **Branding**, as an admin:
+
+1. Enter your name, pick an accent colour, and upload a wide logo for the PDF report.
+2. Upload a **square icon** (PNG, WebP or SVG, up to 100 KB). It's used in the sidebar, on the sign-in page and as the browser tab's icon.
+3. Tick **Use this branding for the dashboard too**, then save.
+
+Your name then replaces "PerfWatch" in the sidebar, on the sign-in page, in page titles, and in emails, alerts and the authenticator app entry for two-factor. The accent colour replaces the blue in the mark and in the sidebar's current page. Where your colour would be hard to see against the light or the dark theme, PerfWatch makes it a little darker or lighter, so it always reaches 3:1 contrast. Untick the box to go back to PerfWatch's own look; the report keeps your branding either way.
+
+**Just the name, from `.env`:** `APP_NAME="Acme Performance"`, then `docker compose up -d`. This renames the app without touching the report or the colours. A name set in the dashboard wins over it.
+
+**Deeper changes:** PerfWatch is MIT-licensed, so you can change anything. The theme lives in [`frontend/src/styles.css`](../frontend/src/styles.css): the `:root` block is the light theme and `.dark` is the dark one, as [shadcn/ui](https://ui.shadcn.com/docs/theming) colour tokens. `--brand` is the accent. The rating colours (`--good`, `--ni`, `--poor`) and metric colours (`--s-lcp` and so on) are chosen to stay apart for colour-blind people and to reach 3:1 against the cards, so check contrast if you change them. The default mark is in [`frontend/src/components/brand.tsx`](../frontend/src/components/brand.tsx). Rebuild with `docker compose up -d --build` after editing. Keep your changes on a Git branch, so `git pull` can merge updates into them.
+
+The Help page and some explanations still say "PerfWatch" by name, as do a few things that aren't branding: the `PerfWatch.timing()` and `PerfWatch.dimension()` calls in the RUM script, the lab browser's user agent, and the MCP server's name.
+
 ## Updating
 
 From the server, in `/opt/perfwatch`:

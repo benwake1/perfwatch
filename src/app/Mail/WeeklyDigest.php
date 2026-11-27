@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Support\Brand;
 use App\Models\User;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -17,7 +18,7 @@ class WeeklyDigest extends Mailable
     {
         $failing = count(array_filter($this->sites, fn ($s) => self::assessment($s['summary']) === 'poor'));
 
-        return new Envelope(subject: 'PerfWatch weekly: '.($failing
+        return new Envelope(subject: Brand::name().' weekly: '.($failing
             ? "$failing of ".count($this->sites).' '.(count($this->sites) === 1 ? 'site fails' : 'sites fail').' Core Web Vitals'
             : (count($this->sites) === 1 ? $this->sites[0]['site']->name.' passes Core Web Vitals' : 'all sites pass Core Web Vitals')));
     }

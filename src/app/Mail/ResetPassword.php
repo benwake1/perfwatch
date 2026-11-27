@@ -2,6 +2,7 @@
 
 namespace App\Mail;
 
+use App\Support\Brand;
 use App\Models\User;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
@@ -14,7 +15,7 @@ class ResetPassword extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Reset your PerfWatch password');
+        return new Envelope(subject: 'Reset your '.Brand::name().' password');
     }
 
     public function content(): Content

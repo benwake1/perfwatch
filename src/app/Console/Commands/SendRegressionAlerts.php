@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\Brand;
 use App\Models\Site;
 use App\Models\User;
 use App\Support\AlertWebhook;
@@ -174,7 +175,7 @@ class SendRegressionAlerts extends Command
         }
         $parts[] = "See what changed:\n".route('site', $site);
         if ($forEmail) {
-            $parts[] = 'You get this because regression alerts are on in your PerfWatch account. Change which sites, or turn them off: '.route('account');
+            $parts[] = 'You get this because regression alerts are on in your '.Brand::name().' account. Change which sites, or turn them off: '.route('account');
         }
 
         return [$subject, implode("\n\n", $parts)];

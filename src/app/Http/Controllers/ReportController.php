@@ -59,7 +59,7 @@ class ReportController extends Controller
             'filename' => $this->filename($site, $month),
             'brand' => $admin ? [
                 'agency' => $b['agency'], 'accent' => $b['accent'], 'contact' => $b['contact'], 'intro' => $b['intro'],
-                'logo' => $b['logo'], 'url' => route('settings.report', [], false),
+                'logo' => $b['logo'], 'icon' => $b['icon'], 'dashboard' => (bool) $b['dashboard'], 'url' => route('settings.report', [], false),
             ] : null,
         ]);
     }
@@ -73,6 +73,9 @@ class ReportController extends Controller
             'intro' => ['nullable', 'string', 'max:800'],
             'logo' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp,svg', 'max:200'],
             'remove_logo' => ['boolean'],
+            'icon' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp,svg', 'max:100'],
+            'remove_icon' => ['boolean'],
+            'dashboard' => ['boolean'],
         ]);
         $old = Report::brand();
         $logo = $old['logo'];
@@ -80,10 +83,11 @@ class ReportController extends Controller
             $logo = null;
         }
         if ($file = $request->file('logo')) {
-            $mime = $file->getMimeType() === 'image/svg' ? 'image/svg+xml' : $file->getMimeType();
-            abort_unless(in_array($mime, ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'], true), 422);
-            // Shown only through <img>, where an SVG's scripts never run.
-            $logo = 'data:'.$mime.';base64,'.base64_encode($file->get());
+            $logo = $this->dataUri($file);
+        }
+        $icon = $request->boolean('remove_icon') ? null : ($old['icon'] ?? null);
+        if ($file = $request->file('icon')) {
+            $icon = $this->dataUri($file);
         }
         $new = [
             'agency' => trim($data['agency'] ?? ''),
@@ -91,11 +95,22 @@ class ReportController extends Controller
             'contact' => trim($data['contact'] ?? ''),
             'intro' => trim($data['intro'] ?? ''),
             'logo' => $logo,
+            'icon' => $icon,
+            'dashboard' => $request->boolean('dashboard'),
         ];
         Report::saveBrand($new);
         Audit::record('report.brand_updated', null, Audit::diff($old, $new));
 
         return back()->with('status', 'Report branding saved.');
+    }
+
+    /** An uploaded image as a data: URI. Shown only through <img> (and as the tab icon), where an SVG's scripts never run. */
+    private function dataUri(\Illuminate\Http\UploadedFile $file): string
+    {
+        $mime = $file->getMimeType() === 'image/svg' ? 'image/svg+xml' : $file->getMimeType();
+        abort_unless(in_array($mime, ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'], true), 422);
+
+        return 'data:'.$mime.';base64,'.base64_encode($file->get());
     }
 
     /** Who gets the monthly report by email: one address per line (or comma separated), up to 10. Empty turns it off. */

@@ -6,7 +6,7 @@
 <!doctype html>
 <html><body style="margin:0;padding:24px;background:#f6f6f3;font-family:-apple-system,system-ui,Segoe UI,Roboto,sans-serif;color:#1d1d1b;font-size:14px;line-height:1.5">
 <div style="max-width:620px;margin:0 auto">
-  <p style="margin:0 0 4px;font-weight:700;font-size:16px">PerfWatch</p>
+  <p style="margin:0 0 4px;font-weight:700;font-size:16px">{{ \App\Support\Brand::name() }}</p>
   <p style="margin:0 0 20px;color:#6f6f69">Hi {{ $user->name }}, here's how your sites did for real visitors over the last 7 days, compared with the 7 days before. Values are the 75th percentile, the measure Google uses.</p>
 
   @foreach ($sites as $s)
@@ -53,6 +53,6 @@
     </div>
   @endforeach
 
-  <p style="color:#6f6f69;font-size:12px">You get this because you turned on the weekly email in PerfWatch. Turn it off on your <a href="{{ route('account') }}" style="color:#6f6f69">account page</a>.</p>
+  <p style="color:#6f6f69;font-size:12px">You get this because you turned on the weekly email in {{ \App\Support\Brand::name() }}. Turn it off on your <a href="{{ route('account') }}" style="color:#6f6f69">account page</a>.</p>
 </div>
 </body></html>

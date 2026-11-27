@@ -144,7 +144,7 @@ class Uptime
         $page = route('site.uptime', $site);
         if ($event === 'down') {
             $subject = "{$site->name} is down";
-            $text = "$url failed ".self::FAILS_TO_ALERT." checks in a row: {$site->uptime_error}.\nChecked from PerfWatch at {$now->format('H:i')} UTC. You'll get another message when it's back.\n\n$page";
+            $text = "$url failed ".self::FAILS_TO_ALERT." checks in a row: {$site->uptime_error}.\nChecked from ".Brand::name()." at {$now->format('H:i')} UTC. You'll get another message when it's back.\n\n$page";
         } else {
             $length = $since ? Fmt::duration($since->diffInSeconds($now)) : null;
             $subject = "{$site->name} is back up";

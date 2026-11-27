@@ -71,6 +71,8 @@ export type Silence = { lastSeen: string; hours: number; expected: number };
 
 /** Shared by HandleInertiaRequests on every page. */
 export type SharedProps = {
+  /** The name and square icon to show: PerfWatch, or the agency's when it brands the dashboard. */
+  appBrand: { name: string; icon: string | null };
   auth: { id: number; name: string; email: string; admin: boolean } | null;
   shareLink: { label: string; site: number } | null;
   flash: { status: string | null };

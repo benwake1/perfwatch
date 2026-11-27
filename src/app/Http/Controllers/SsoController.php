@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\Brand;
 use App\Models\User;
 use App\Support\Sso;
 use Illuminate\Http\Request;
@@ -46,7 +47,7 @@ class SsoController extends Controller
 
         if (! $user) {
             if (! Sso::domainAllowed($email)) {
-                return $this->fail("There's no PerfWatch account for $email. Ask an admin to add you.");
+                return $this->fail("There's no ".Brand::name()." account for $email. Ask an admin to add you.");
             }
 
             // Allowed domain: create a viewer account on first sign-in.

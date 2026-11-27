@@ -1,6 +1,7 @@
 import { useForm, usePage } from "@inertiajs/react";
 import type { SharedProps } from "@/lib/types";
 import { AuthLayout } from "@/layouts/AuthLayout";
+import { useBrandName } from "@/components/brand";
 import { ErrorBox, Flash } from "@/components/flash";
 import { CheckField, Field, Hint } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ export default function Login({ providers, canReset }: Props) {
   // Page errors, not just the form's: a failed SSO sign-in lands here with one too.
   const { errors, flash } = usePage<SharedProps>().props;
   const form = useForm({ email: "", password: "", remember: true });
+  const brandName = useBrandName();
   return (
     <AuthLayout title="Sign in" description="Real-user, lab and CrUX performance for your sites.">
       <div className="grid gap-5">
@@ -64,7 +66,7 @@ export default function Login({ providers, canReset }: Props) {
             Sign in
           </Button>
         </form>
-        <Hint className="text-center">No account? Ask a PerfWatch admin to add you.</Hint>
+        <Hint className="text-center">No account? Ask a {brandName} admin to add you.</Hint>
       </div>
     </AuthLayout>
   );

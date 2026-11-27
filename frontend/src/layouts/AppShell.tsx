@@ -66,7 +66,7 @@ import { Separator } from "@/components/ui/separator";
 import { FilterBar } from "@/components/filter-bar";
 import { Flash, IngestWarning, SilenceWarning } from "@/components/flash";
 import { HealthLink } from "@/components/health";
-import { BrandMark } from "@/components/brand";
+import { BrandMark, useBrandName } from "@/components/brand";
 import { cn } from "@/lib/utils";
 import { metricPath, withFilters } from "@/lib/filters";
 import { PLAIN } from "@/lib/fmt";
@@ -356,10 +356,11 @@ export function PageBody({
 
 function SiteSwitcher({ site, sites, shared }: { site: ShellProps["site"]; sites: ShellProps["sites"]; shared: boolean }) {
   const logo = <BrandMark />;
+  const brandName = useBrandName();
   const text = (
     <span className="grid flex-1 text-left text-sm leading-tight">
       <span className="truncate font-semibold">{site.name}</span>
-      <span className="truncate text-xs text-muted-foreground">PerfWatch</span>
+      <span className="truncate text-xs text-muted-foreground">{brandName}</span>
     </span>
   );
 

@@ -22,12 +22,12 @@ class Report
 
     public const METRICS = ['lcp', 'inp', 'cls', 'fcp', 'ttfb'];
 
-    /** Agency branding, app-wide: name, accent colour, logo (a data: URI), contact line. */
+    /** Agency branding, app-wide: name, accent colour, logo and square icon (data: URIs), contact line, and whether it brands the dashboard too (see Brand). */
     public static function brand(): array
     {
         $b = json_decode(Setting::get(self::SETTING) ?? '', true);
 
-        return (is_array($b) ? $b : []) + ['agency' => '', 'accent' => '#2563eb', 'logo' => null, 'contact' => '', 'intro' => ''];
+        return (is_array($b) ? $b : []) + ['agency' => '', 'accent' => '#2563eb', 'logo' => null, 'contact' => '', 'intro' => '', 'icon' => null, 'dashboard' => false];
     }
 
     public static function saveBrand(array $brand): void
