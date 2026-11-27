@@ -122,13 +122,15 @@ export function SnippetSteps({ snippet, src }: { snippet: string; src: string })
         </TabsContent>
         <TabsContent value="magento" className="grid gap-2">
           <P>
-            In the admin, go to <strong>Content → Design → Configuration</strong>, edit your store view, open <strong>HTML Head → Scripts and Style Sheets</strong>, paste
-            the snippet and save. Then flush the cache. With Hyvä or a custom theme you can add it to your <Code>default_head_blocks.xml</Code> instead.
+            Recommended: install the <strong>PerfWatch_Meta</strong> module (<Code>perfwatch/module-meta</Code>). In the admin, go to{" "}
+            <strong>Stores → Configuration → PerfWatch → Tracking</strong>, paste the snippet into <strong>Tracking Snippet</strong>, set <strong>Add the Snippet</strong>{" "}
+            to Yes and flush the cache. It also lets PerfWatch through the Content Security Policy that Magento 2.4.7+ enforces on checkout, and tags every page with
+            its type, currency and whether it can be served from the full-page cache, plus the order on the success page for <strong>Conversions</strong>.
           </P>
           <P>
-            Optional: install the <strong>PerfWatch_Meta</strong> module (<Code>perfwatch/module-meta</Code>). It tags every page with its type (product, category,
-            checkout…) and whether it can be served from the full-page cache, so you can filter by <strong>Full-page cache</strong> and see what{" "}
-            <Code>cacheable="false"</Code> blocks cost you.
+            Without the module: go to <strong>Content → Design → Configuration</strong>, edit your store view, open <strong>HTML Head → Scripts and Style Sheets</strong>,
+            paste the snippet and save, then flush the cache. On Magento 2.4.7+ also add this server to <Code>script-src</Code> and <Code>connect-src</Code> in a{" "}
+            <Code>csp_whitelist.xml</Code>, or checkout page views are blocked.
           </P>
         </TabsContent>
         <TabsContent value="next" className="grid gap-2">

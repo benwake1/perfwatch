@@ -35,6 +35,7 @@
 // dashboard can be filtered by them. At most 10 timings and 5 dimensions a page
 // view; names are lower-cased to [a-z0-9_.-], values are cut at 100 characters.
 // `perfwatch` is the same object as `PerfWatch`.
+// The snippet can safely end up on a page twice: only the first copy runs.
 // Single-page apps (when the site turns it on, the snippet carries &spa=1):
 // each route change Chrome reports as a soft navigation becomes a page view of
 // its own, with nav "soft-navigation", its own URL, metrics and errors. The
@@ -53,6 +54,12 @@ import { onCLS, onFCP, onINP, onLCP, onTTFB } from 'web-vitals/attribution';
 
   const key = opt('key');
   if (!key || !navigator.sendBeacon) return;
+  // Loaded twice (say pasted into a CMS and a theme), the second copy would send
+  // every page view again and roll the sampling dice a second time. Only the
+  // first copy with a key runs; it's marked before sampling so the second one
+  // stays out even when the first wasn't sampled.
+  if (window.__perfwatchLoaded) return;
+  window.__perfwatchLoaded = true;
 
   const sample = parseFloat(opt('sample') || '1');
   const conv = opt('conv') === '1';

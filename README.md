@@ -152,7 +152,7 @@ docker compose exec app php artisan perf:demo   # add a demo site with synthetic
 
 ## Magento
 
-For Magento stores, the companion module in the `benwake1/magento2-perfwatch-meta` repository adds the `page-type` meta tag on every page, plus a `page-cacheable` tag showing whether any layout block sets `cacheable="false"`.
+For Magento stores, the companion module in the `benwake1/magento2-perfwatch-meta` repository can add the snippet from the admin (Stores > Configuration > PerfWatch > Tracking, with a switch per store view) and lets PerfWatch through the Content Security Policy that Magento 2.4.7+ enforces on checkout. It also adds the `page-type`, `page-cacheable` and `perfwatch-currency` meta tags on every page, and a `perfwatch-conversion` tag on the order success page.
 
 ## Licence
 
