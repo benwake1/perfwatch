@@ -44,6 +44,27 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  rum:
+    name: rum.js browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: rum
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: rum/package-lock.json
+      - run: npm ci
+      # The runner image has Google Chrome; the tests skip rather than fail without one, so insist on it here.
+      - run: test -x /usr/bin/google-chrome
+      - run: npm test
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
+
   lab-worker:
     name: Lab worker tests
     runs-on: ubuntu-latest

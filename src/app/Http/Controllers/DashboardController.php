@@ -89,6 +89,8 @@ class DashboardController extends Controller
             'insights' => $data['insights'],
             'notices' => $data['notices']->map(fn (Notice $n) => $n->props($site))->values(),
             'accessibility' => \App\Support\A11y\Scans::headline($site),
+            // Install problems, for people who can fix them (not share links).
+            'setupChecks' => auth()->check() ? \App\Support\SetupChecks::for($site) : [],
         ]);
     }
 

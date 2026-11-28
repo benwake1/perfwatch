@@ -10,6 +10,11 @@ return Application::configure(basePath: dirname(__DIR__))
         api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        // rum.js with the site's settings, outside the web group so it never starts a session or sets a cookie.
+        then: function () {
+            \Illuminate\Support\Facades\Route::get('/rum.js', \App\Http\Controllers\RumScriptController::class)
+                ->middleware('throttle:600,1');
+        },
     )
     ->withMiddleware(function (Middleware $middleware) {
         // Only Cloudflare and private networks may set the visitor's IP (see the class).

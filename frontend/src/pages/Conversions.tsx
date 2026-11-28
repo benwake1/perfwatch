@@ -67,14 +67,14 @@ export default function Conversions(props: Props) {
               <AppLink className="text-primary hover:underline" href={`${settingsUrl}#s-conv`}>
                 Site settings
               </AppLink>
-              , update the snippet on the site, then mark the pages that convert (below).
+              , then mark the pages that convert (below). The snippet stays the same.
             </Hint>
           ) : (
             <Hint>Ask an admin to turn on “Track conversions” in this site's settings.</Hint>
           )}
         </Section>
       ) : !has ? (
-        <Section title="Waiting for visits" description="Tracking is on. Visits show here once the updated snippet is live and someone lands on the site. Make sure the converting pages are marked (below)." />
+        <Section title="Waiting for visits" description="Tracking is on. Visits show here once someone lands on the site, within about five minutes. Make sure the converting pages are marked (below)." />
       ) : (
         <Results {...props} />
       )}

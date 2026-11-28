@@ -2,12 +2,16 @@
   "name": "perfwatch-rum",
   "version": "1.0.0",
   "scripts": {
-    "build": "esbuild src/index.js --bundle --minify --format=iife --target=es2019 --outfile=dist/rum.js"
+    "build": "esbuild src/index.js --bundle --minify --format=iife --target=es2019 --outfile=dist/rum.js",
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
     "esbuild": "^0.28.2",
     "web-vitals": "^6.2.3"
   },
   "private": true,
-  "license": "MIT"
+  "license": "MIT",
+  "devDependencies": {
+    "puppeteer-core": "^25.16.0"
+  }
 }

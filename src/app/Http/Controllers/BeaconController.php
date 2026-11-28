@@ -8,7 +8,6 @@ use App\Support\ClientIp;
 use App\Support\Exclude;
 use App\Support\Geo;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Redis;
 
@@ -54,7 +53,7 @@ class BeaconController extends Controller
             return $done;
         }
 
-        $site = $this->site((string) $b['key']);
+        $site = Site::lookup((string) $b['key']);
         if (! $site) {
             return $done;
         }
@@ -101,22 +100,5 @@ class BeaconController extends Controller
     public static function isTestBrowser(string $userAgent): bool
     {
         return (bool) preg_match('/PerfWatch-Lab|Chrome-Lighthouse|HeadlessChrome|\bPTST\//i', $userAgent);
-    }
-
-    /** Site lookup by public key, cached for a minute so ingest skips Postgres. */
-    private function site(string $key): ?array
-    {
-        return Cache::remember("perf:site:$key", 60, function () use ($key) {
-            $site = Site::with('templates')->where('public_key', $key)->first();
-
-            return $site ? [
-                'id' => $site->id,
-                'host' => preg_replace('/^www\./', '', $site->host()),
-                'templates' => $site->templates->map->only(['name', 'pattern'])->all(),
-                'keep_params' => $site->query_params ?? [],
-                'conversions' => (bool) $site->conversions_enabled,
-                'exclude' => Exclude::compile($site->exclude ?? []),
-            ] : null;
-        });
     }
 }

@@ -128,6 +128,10 @@ export function SnippetSteps({ snippet, src }: { snippet: string; src: string })
             its type, currency and whether it can be served from the full-page cache, plus the order on the success page for <strong>Conversions</strong>.
           </P>
           <P>
+            The same page shows whether page views are arriving. To mark releases, save the deploy token under <strong>Releases</strong> and run{" "}
+            <Code>bin/magento perfwatch:release</Code> at the end of each deploy.
+          </P>
+          <P>
             Without the module: go to <strong>Content → Design → Configuration</strong>, edit your store view, open <strong>HTML Head → Scripts and Style Sheets</strong>,
             paste the snippet and save, then flush the cache. On Magento 2.4.7+ also add this server to <Code>script-src</Code> and <Code>connect-src</Code> in a{" "}
             <Code>csp_whitelist.xml</Code>, or checkout page views are blocked.
