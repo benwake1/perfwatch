@@ -49,6 +49,7 @@ class Site extends Model
             'lab_last_queued_at' => 'datetime',
             'lab_budgets' => 'array',
             'staging_hosts' => 'array',
+            'live_hosts' => 'array',
             'staging_auth' => 'encrypted:array',
             'a11y_laws' => 'array',
             'a11y_urls' => 'array',
@@ -149,7 +150,10 @@ class Site extends Model
 
             return $site ? [
                 'id' => $site->id,
-                'host' => preg_replace('/^www\./', '', $site->host()),
+                'host' => strtolower(preg_replace('/^www\./', '', $site->host())),
+                // Which hosts count (App\Support\Hosts): staging copies of a live database keep its key.
+                'live_hosts' => $site->live_hosts ?? [],
+                'staging_hosts' => $site->staging_hosts ?? [],
                 'templates' => $site->templates->map->only(['name', 'pattern'])->all(),
                 'keep_params' => $site->query_params ?? [],
                 'conversions' => (bool) $site->conversions_enabled,

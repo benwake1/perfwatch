@@ -21,7 +21,7 @@ class SetupChecks
     {
         $stats = Cache::remember("perf:setup:{$site->id}", 600, fn () => self::stats($site, ClickHouse::make()));
 
-        return self::evaluate($stats, [
+        $checks = self::evaluate($stats, [
             'templates' => $site->templates()->count(),
             'sample_rate' => (float) $site->sample_rate,
             'conversions' => (bool) $site->conversions_enabled,
@@ -31,6 +31,32 @@ class SetupChecks
             'conversions' => route('site.conversions', $site, false),
             'cache' => route('site.cache', $site, false),
         ]);
+
+        return array_merge($checks, self::leftOut(
+            Hosts::recentlyLeftOut($site->id, Site::lookup((string) $site->public_key) ?? []),
+            route('site.settings', $site, false),
+        ));
+    }
+
+    /**
+     * Page views left out because their host looks like a staging copy. Usually that's
+     * right, but a demo or preview site someone wants counted should be added to the list.
+     *
+     * @param  list<array{host:string, views:int}>  $hosts  from Hosts::recentlyLeftOut()
+     */
+    public static function leftOut(array $hosts, string $settings): array
+    {
+        $out = [];
+        foreach (array_slice(array_filter($hosts, fn ($h) => $h['views'] >= 20), 0, 2) as $h) {
+            $out[] = [
+                'id' => 'left-out:'.$h['host'],
+                'title' => sprintf('Page views from %s are left out', $h['host']),
+                'detail' => sprintf('%s this week. Its name looks like a staging or demo copy, so they aren\'t counted with the live site. If it is a site you want measured, add it to "Count page views from" in Site settings; if it is a copy of the live database, nothing needs doing.', number_format($h['views'])),
+                'href' => $settings.'#s-live-hosts', 'action' => 'Site settings',
+            ];
+        }
+
+        return $out;
     }
 
     /** The counts the checks need, in two small queries. */

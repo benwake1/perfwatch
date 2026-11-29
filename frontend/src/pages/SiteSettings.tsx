@@ -50,6 +50,7 @@ type Form = {
   uptime_interval: number;
   lab_auto: number;
   exclude: string;
+  live_hosts: string;
 };
 
 type LabPick = { type: string; url: string; views: number };
@@ -62,6 +63,7 @@ type Common = {
   defaultQueryParams: string;
   yourAddress: string;
   labPicks: LabPick[] | null;
+  leftOutHosts: { host: string; views: number }[];
 };
 type Create = Common & { exists: false; storeUrl: string };
 type Edit = Common &
@@ -256,6 +258,7 @@ function SettingsForm({
   defaultQueryParams,
   yourAddress,
   labPicks,
+  leftOutHosts,
   action,
 }: Common & { action: string }) {
   const { nav } = usePage<SharedProps>().props;
@@ -270,6 +273,7 @@ function SettingsForm({
         | "crux_key"
         | "query_params"
         | "exclude"
+        | "live_hosts"
         | "uptime_path",
     ) =>
     (e: { target: { value: string } }) =>
@@ -444,6 +448,63 @@ function SettingsForm({
             placeholder={"203.0.113.7\nUptimeRobot"}
             value={form.data.exclude}
             onChange={set("exclude")}
+          />
+        </Field>
+        <Field
+          label="Count page views from"
+          htmlFor="s-live-hosts"
+          error={form.errors.live_hosts}
+          hint={
+            <>
+              Page views are counted from the site's own address and its
+              subdomains, except subdomains named like a staging copy (
+              <Code>staging.</Code>, <Code>dev.</Code>, <Code>uat.</Code>,{" "}
+              <Code>test.</Code>, <Code>preview.</Code>, <Code>demo.</Code>)
+              and the staging hosts set for staging checks, so a copy of the
+              live database doesn't add to the live numbers. List hosts here
+              to count them anyway, one per line, or{" "}
+              <Code>*.example.com</Code> for all of a domain's subdomains.
+              Another domain can go here too. Applies within a minute, not to
+              page views already left out.
+              {leftOutHosts
+                .filter(
+                  (h) =>
+                    !form.data.live_hosts
+                      .split(/[\s,]+/)
+                      .includes(h.host),
+                )
+                .slice(0, 5)
+                .map((h) => (
+                  <span key={h.host} className="block">
+                    Left out this week: {h.host} (
+                    {h.views.toLocaleString()} page views).{" "}
+                    <button
+                      type="button"
+                      className="text-primary hover:underline"
+                      onClick={() =>
+                        form.setData(
+                          "live_hosts",
+                          [form.data.live_hosts.trimEnd(), h.host]
+                            .filter(Boolean)
+                            .join("\n"),
+                        )
+                      }
+                    >
+                      Count {h.host}
+                    </button>
+                  </span>
+                ))}
+            </>
+          }
+        >
+          <Textarea
+            id="s-live-hosts"
+            rows={2}
+            spellCheck={false}
+            className="font-mono text-sm"
+            placeholder="demo.example.com"
+            value={form.data.live_hosts}
+            onChange={set("live_hosts")}
           />
         </Field>
         <CheckField

@@ -164,6 +164,8 @@ class LabTaskController extends Controller
         $hadAuth = ! empty($site->staging_auth);
         $oldHosts = $site->staging_hosts ?? [];
         $site->update(['staging_hosts' => $hosts ?: null, 'staging_auth' => $auth]);
+        // Ingest leaves out page views from staging hosts, so it needs the new list.
+        \Illuminate\Support\Facades\Cache::forget("perf:site:{$site->public_key}");
         Audit::record('staging.updated', $site, Audit::diff(['hosts' => $oldHosts], ['hosts' => $hosts]) + ($hadAuth || $auth ? ['auth' => $request->boolean('remove_auth') ? 'removed' : ($auth ? Audit::REDACTED : null)] : []));
 
         return back()->with('status', 'Staging settings saved.'.($auth && ! $hosts ? ' Add a staging host too: the login is only ever sent to those.' : ''));

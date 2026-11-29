@@ -11,6 +11,7 @@ use App\Support\AlertWebhook;
 use App\Support\Crux;
 use App\Support\LabBudgets;
 use App\Support\Exclude;
+use App\Support\Hosts;
 use App\Support\Metrics;
 use App\Support\Psi;
 use App\Support\ReportMail;
@@ -171,7 +172,10 @@ YAML;
                 'uptime_interval' => (int) ($site->uptime_interval ?? 5),
                 'lab_auto' => (int) ($site->lab_auto ?? 0),
                 'exclude' => implode("\n", $site->exclude ?? []),
+                'live_hosts' => implode("\n", $site->live_hosts ?? []),
             ],
+            // Staging-looking hosts whose page views were left out this week, to offer counting them.
+            'leftOutHosts' => $site->exists ? Hosts::recentlyLeftOut($site->id, Site::lookup((string) $site->public_key) ?? []) : [],
             'yourAddress' => Exclude::suggest(Exclude::clientIp(request())),
             'defaultQueryParams' => implode(', ', Site::DEFAULT_QUERY_PARAMS),
             'exists' => $site->exists,
@@ -365,6 +369,7 @@ YAML;
             'uptime_interval' => ['nullable', 'integer', Rule::in(\App\Support\Uptime::INTERVALS)],
             'lab_auto' => ['nullable', 'integer', Rule::in(\App\Support\LabPages::CHOICES)],
             'exclude' => ['nullable', 'string', 'max:10000'],
+            'live_hosts' => ['nullable', 'string', 'max:5000'],
         ], ['uptime_path.regex' => 'Use a path on the site, starting with /, such as / or /health.']);
 
         // Parameter names to keep, separated by commas, spaces or new lines. * is a wildcard.
@@ -404,6 +409,7 @@ YAML;
             'uptime_interval' => (int) ($data['uptime_interval'] ?? 5),
             'lab_auto' => (int) ($data['lab_auto'] ?? 0),
             'exclude' => Exclude::parse((string) ($data['exclude'] ?? '')),
+            'live_hosts' => Hosts::parse((string) ($data['live_hosts'] ?? '')) ?: null,
         ];
 
         // CrUX key: an empty field keeps the current one; only a new key is checked and saved.

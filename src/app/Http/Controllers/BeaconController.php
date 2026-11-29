@@ -6,6 +6,7 @@ use App\Models\Site;
 use App\Support\BeaconRow;
 use App\Support\ClientIp;
 use App\Support\Exclude;
+use App\Support\Hosts;
 use App\Support\Geo;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -59,6 +60,15 @@ class BeaconController extends Controller
         }
         // The site's own exclusions: the owner's office, a monitoring service.
         if (isset($site['exclude']) && Exclude::matches($site['exclude'], $ip, (string) $request->userAgent())) {
+            return $done;
+        }
+
+        // A staging copy of the live database still sends with the live key: leave it out, and
+        // remember the host so Site settings can offer to count it (a demo store, say).
+        $host = strtolower((string) (parse_url((string) $b['url'], PHP_URL_HOST) ?? ''));
+        if (Hosts::leftOut($host, $site) === 'staging') {
+            Hosts::recordLeftOut($site['id'], $host);
+
             return $done;
         }
 
