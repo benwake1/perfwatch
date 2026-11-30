@@ -279,7 +279,7 @@ Reordered 2026-11-30: fewer questions for a person comes before more speed work.
 1. ~~`a11y:timings` plus the System status table~~ and ~~settle by quiet~~: done, live 2026-11-30 (`fc5f5d1`). After a week of live scans, read `a11y:timings` and check its order against the measurements in A.
 2. C1 rules that settle questions now left to a person, in this order, each with a broken and a fixed fixture and a calibration run before shipping:
    1. ~~`pw-contrast-pixels`~~: done, live 2026-11-30 (`2b3a869`, `0776f26`). See "How `pw-contrast-pixels` turned out" below.
-   2. `pw-link-purpose`, `pw-alt-quality`, `pw-page-title`.
+   2. ~~`pw-link-purpose`, `pw-alt-quality`, `pw-page-title`~~: built and calibrated 2026-11-30, not yet deployed. See "How the link, alt and title rules turned out" below.
    3. `pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`.
    4. `pw-dialog-focus`, then the rest of C1.
 3. Reliability: steady pages, scanning a page again when checks time out (and when two runs disagree), showing which checks didn't finish, weekly calibration. Calibration should note that Wikipedia shows its fundraising banner (`.frb-*`) on some loads and not others, so its counts vary.
@@ -298,6 +298,49 @@ Built 2026-11-30 in `lab-worker/a11y-contrast.js`, run as the step "contrast ove
 - **Moving backgrounds.** A video or slideshow behind the text goes to review with its own reason. It gets one second look after 400 ms first, so a page still loading images isn't mistaken for one.
 - **Calibration (light tier, 8 sites, desktop and mobile).** gov.uk: nothing to do. Gymshark: menu text over the hero video goes to review. Allbirds: small text over the hero photo fails at AA (half the letters under 4.01:1), and the h1 goes to review. BBC: a label over a photo fails at 3.13:1, three more go to review. Wikipedia, Patagonia, IKEA and Airbnb pass or leave the rest with axe. Before the fixes below, it gave a false 1:1 failure on an Allbirds button only drawn on hover, and moved clipped carousel text from axe's list to its own.
 - **Time.** 0.4 to 2.4 s a page, usually about 1 s; nothing when axe has nothing to review.
+
+### How the link, alt and title rules turned out
+
+Built 2026-11-30. The link and alt rules are in `lab-worker/a11y-text.js` (the text checks step, about 20 to 140 ms a page). The title rule is in `CrossPage.php`, which reads the title and first `h1` that the page summary now records.
+
+- **`pw-link-purpose` (2.4.4) and `pw-link-purpose-only` (2.4.9), English pages only.** These look at generic link text such as "read more", "learn more", "view all" or "here". Menus and toggles (`aria-expanded`, `aria-haspopup`, `aria-controls`, `role=button`) are skipped, so the BBC's "More" buttons are left alone.
+  - The name comes from `aria-label`/`labelledby` first.
+  - A generic link with a description, or a title of more than two words, goes to review.
+  - Otherwise a person reviews the context when there is some: a sentence, list item or cell with three or more other words, or the last heading before the link within four levels. With no context it fails.
+  - At AAA, every generic link fails.
+  - The same text going to different places goes to review. Names without two letters, such as footnote numbers, are left out.
+  - Pages in other languages record no outcome for either rule.
+- **`pw-alt-quality` (1.1.1), any language.**
+  - **Fail:** file names (extensions, `IMG_`/`DSC`/`PXL` with digits, hashes, UUIDs, `name_800x600`) and placeholders. That covers the whole alt being "image", "photo" and so on, `[...]`, `{{...}}`, lorem ipsum, "tbc" and "todo".
+  - **Review:** alt that starts "image of" and the like; alt that repeats the link text or caption next to it; the same alt on different images outside links.
+  - The planned review of alt over 150 characters was dropped: the BBC's long, careful alts gave 15 reviews on one page.
+- **`pw-page-title` (2.4.2), across pages.**
+  - **Fail** on a page other than the home page whose title is generic ("Home", "Untitled" and so on), is only the site's name, or is the home page's title over a different heading.
+  - **Review** when a title shares no word with the page's heading or address, or when two pages share a title but have different headings.
+  - Plurals match ("Sofa" and "Sofas"), and the home page is never compared with its heading, which is often a slogan.
+  - The home page is "/", typed Home, or else the shortest address (`/gb/en/`).
+  - The site's name is a title part repeated on most pages that is also seen beside something else, so blocked pages that all share one title aren't counted as "only the site's name".
+  - Error and bot-check titles (403, 404, "error", "access denied", "request could not be satisfied" and so on) are left out.
+  - Scans from before titles were recorded give no outcome.
+- **Calibration (8 sites, light tier, desktop).**
+  - gov.uk: nothing.
+  - IKEA:
+    - two `[unpopulated]` alts fail;
+    - "Learn more" links under headings go to review;
+    - the link "here." with only a heading for context goes to review.
+  - BBC:
+    - "View more" links go to review (they rely on the story's heading);
+    - "Image of…" alts go to review;
+    - repeated alts on different photos go to review.
+  - Gymshark:
+    - "View All" goes to review;
+    - image alts that repeat their link's text go to review;
+    - at AAA, colour variants share a product name (up to 15 reviews a page).
+  - Wikipedia: AAA reviews only (8 to 15 a page). Six "archive" links are real; image and caption pairs linking to the File and article pages are noise, but they are only reviews.
+  - Titles:
+    - every site gave "looked", except one review for Patagonia's bot-check page ("We're working on it.");
+    - before the fixes above, gov.uk's and IKEA's home pages, IKEA's "Sofa…" page and Allbirds' "Our Story" went to review;
+    - Patagonia's blocked pages and Screwfix's 403 page failed.
 
 ### Decisions needed
 
