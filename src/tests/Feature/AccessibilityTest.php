@@ -292,7 +292,7 @@ class AccessibilityTest extends TestCase
         $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT], [['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1'], 'html' => '=HYPERLINK("x")']]);
         $viewer = $this->viewer();
 
-        $this->actingAs($viewer)->get("/sites/{$site->id}/accessibility")->assertOk()->assertInertia(fn (Assert $p) => $p
+        $this->actingAs($viewer)->get("/sites/{$site->getRouteKey()}/accessibility")->assertOk()->assertInertia(fn (Assert $p) => $p
             ->component('Accessibility')
             ->where('target', '2.1-AA')
             ->where('report.id', $task->id)
@@ -306,38 +306,38 @@ class AccessibilityTest extends TestCase
             ->where('urls.settings', null)
             ->etc());
 
-        $csv = $this->actingAs($viewer)->get("/sites/{$site->id}/accessibility.csv?scan={$task->id}")->assertOk()->streamedContent();
+        $csv = $this->actingAs($viewer)->get("/sites/{$site->getRouteKey()}/accessibility.csv?scan={$task->id}")->assertOk()->streamedContent();
         $this->assertStringContainsString('Images must have alt text', $csv);
         $this->assertStringContainsString('EAA', $csv);
         $this->assertStringContainsString("'=HYPERLINK", $csv, 'formulas are defused');
 
-        $json = $this->actingAs($viewer)->getJson("/sites/{$site->id}/accessibility/elements?scan={$task->id}&fingerprint=".str_repeat('a', 20))->assertOk()->json('elements');
+        $json = $this->actingAs($viewer)->getJson("/sites/{$site->getRouteKey()}/accessibility/elements?scan={$task->id}&fingerprint=".str_repeat('a', 20))->assertOk()->json('elements');
         $this->assertCount(1, $json);
-        $this->actingAs($viewer)->getJson("/sites/{$site->id}/accessibility/elements?scan={$task->id}&fingerprint=nope")->assertStatus(422);
+        $this->actingAs($viewer)->getJson("/sites/{$site->getRouteKey()}/accessibility/elements?scan={$task->id}&fingerprint=nope")->assertStatus(422);
     }
 
     public function test_only_admins_import_pages_and_change_settings(): void
     {
         $site = $this->site();
         $viewer = $this->viewer();
-        $this->actingAs($viewer)->post("/sites/{$site->id}/accessibility/urls", ['text' => 'https://www.shop.example/x', 'mode' => 'replace'])->assertForbidden();
-        $this->actingAs($viewer)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AAA', 'sample' => 5])->assertForbidden();
+        $this->actingAs($viewer)->post("/sites/{$site->getRouteKey()}/accessibility/urls", ['text' => 'https://www.shop.example/x', 'mode' => 'replace'])->assertForbidden();
+        $this->actingAs($viewer)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AAA', 'sample' => 5])->assertForbidden();
 
         $admin = $this->admin();
-        $this->actingAs($admin)->post("/sites/{$site->id}/accessibility/urls", ['text' => "https://www.shop.example/x\nhttps://evil.example/", 'mode' => 'replace'])->assertRedirect();
+        $this->actingAs($admin)->post("/sites/{$site->getRouteKey()}/accessibility/urls", ['text' => "https://www.shop.example/x\nhttps://evil.example/", 'mode' => 'replace'])->assertRedirect();
         $this->assertSame(['https://www.shop.example/x'], $site->fresh()->a11y_urls);
         $file = UploadedFile::fake()->createWithContent('pages.csv', "url\nhttps://www.shop.example/y\n");
-        $this->actingAs($admin)->post("/sites/{$site->id}/accessibility/urls", ['file' => $file, 'mode' => 'add'])->assertRedirect();
+        $this->actingAs($admin)->post("/sites/{$site->getRouteKey()}/accessibility/urls", ['file' => $file, 'mode' => 'add'])->assertRedirect();
         $this->assertSame(['https://www.shop.example/x', 'https://www.shop.example/y'], $site->fresh()->a11y_urls);
-        $this->actingAs($admin)->post("/sites/{$site->id}/accessibility/urls", ['text' => 'https://evil.example/', 'mode' => 'replace'])->assertSessionHasErrors('text');
+        $this->actingAs($admin)->post("/sites/{$site->getRouteKey()}/accessibility/urls", ['text' => 'https://evil.example/', 'mode' => 'replace'])->assertSessionHasErrors('text');
         $this->assertCount(2, $site->fresh()->a11y_urls);
 
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AAA', 'laws' => ['ada-title-ii'], 'sample' => 10, 'weekly' => true])->assertRedirect();
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AAA', 'laws' => ['ada-title-ii'], 'sample' => 10, 'weekly' => true])->assertRedirect();
         $site->refresh();
         $this->assertSame(['2.2-AAA', ['ada-title-ii'], 10, true], [$site->a11y_target, $site->a11y_laws, (int) $site->a11y_sample, $site->a11y_weekly]);
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '3.0-AA', 'sample' => 7])->assertSessionHasErrors(['target', 'sample']);
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '3.0-AA', 'sample' => 7])->assertSessionHasErrors(['target', 'sample']);
 
-        $this->actingAs($admin)->delete("/sites/{$site->id}/accessibility/urls")->assertRedirect();
+        $this->actingAs($admin)->delete("/sites/{$site->getRouteKey()}/accessibility/urls")->assertRedirect();
         $this->assertNull($site->fresh()->a11y_urls);
     }
 
@@ -345,9 +345,9 @@ class AccessibilityTest extends TestCase
     {
         $site = $this->site(['a11y_weekly' => true]);
         $viewer = $this->viewer();
-        $this->actingAs($viewer)->post("/sites/{$site->id}/accessibility/scan")->assertRedirect("/sites/{$site->id}/accessibility");
+        $this->actingAs($viewer)->post("/sites/{$site->getRouteKey()}/accessibility/scan")->assertRedirect("/sites/{$site->getRouteKey()}/accessibility");
         $this->assertSame(1, LabTask::where('kind', 'a11y')->count());
-        $this->actingAs($viewer)->post("/sites/{$site->id}/accessibility/scan")->assertSessionHas('status', 'A scan is already running.');
+        $this->actingAs($viewer)->post("/sites/{$site->getRouteKey()}/accessibility/scan")->assertSessionHas('status', 'A scan is already running.');
         $this->artisan('perf:a11y')->assertSuccessful();
         $this->assertSame(1, LabTask::where('kind', 'a11y')->count(), 'queued today, so not due');
 
@@ -459,7 +459,7 @@ class AccessibilityTest extends TestCase
         $this->assertSame('failed', $check->fresh()->verdict);
         $this->assertSame('done', $gate->fresh()->status);
 
-        $this->actingAs($this->viewer())->get("/sites/{$site->id}/checks/{$check->id}")->assertOk()
+        $this->actingAs($this->viewer())->get("/sites/{$site->getRouteKey()}/checks/{$check->id}")->assertOk()
             ->assertInertia(fn (Assert $p) => $p->component('Check')->where('a11y.passed', false)->where('a11y.new.0.rule', 'link-name')->etc());
     }
     public function test_a_shared_component_is_one_issue_across_page_types(): void
@@ -482,7 +482,7 @@ class AccessibilityTest extends TestCase
         $this->assertArrayHasKey(str_repeat('4', 20), $issues->all());
 
         $viewer = $this->viewer();
-        $els = $this->actingAs($viewer)->getJson("/sites/{$site->id}/accessibility/elements?scan={$task->id}&fingerprint=$comp")->assertOk()->json('elements');
+        $els = $this->actingAs($viewer)->getJson("/sites/{$site->getRouteKey()}/accessibility/elements?scan={$task->id}&fingerprint=$comp")->assertOk()->json('elements');
         $this->assertSame(['/', '/p/1'], collect($els)->pluck('path')->sort()->values()->all());
         $this->assertSame($comp, $els[0]['fingerprint']);
     }
@@ -497,11 +497,11 @@ class AccessibilityTest extends TestCase
         $this->assertSame('fail', collect($before['criteria'])->firstWhere('id', '1.1.1')['status']);
 
         $viewer = $this->viewer();
-        $this->actingAs($viewer)->put("/sites/{$site->id}/accessibility/status", ['key' => $fp, 'status' => 'false_positive'])->assertForbidden();
+        $this->actingAs($viewer)->put("/sites/{$site->getRouteKey()}/accessibility/status", ['key' => $fp, 'status' => 'false_positive'])->assertForbidden();
 
         $admin = $this->admin();
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/status", ['key' => $fp, 'status' => 'nope'])->assertSessionHasErrors('status');
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/status", ['key' => $fp, 'status' => 'false_positive', 'note' => 'Decorative, alt="" on purpose', 'rule' => 'image-alt'])
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/status", ['key' => $fp, 'status' => 'nope'])->assertSessionHasErrors('status');
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/status", ['key' => $fp, 'status' => 'false_positive', 'note' => 'Decorative, alt="" on purpose', 'rule' => 'image-alt'])
             ->assertSessionHas('status', 'Issue marked “Not a real problem”.');
         $this->assertDatabaseHas('audit_logs', ['action' => 'a11y.issue_status']);
 
@@ -514,7 +514,7 @@ class AccessibilityTest extends TestCase
         $this->assertSame('false_positive', $issue['status']['status']);
         $this->assertSame('Admin', $issue['status']['by']);
 
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/status", ['key' => $fp, 'status' => null])->assertSessionHas('status', 'Issue status cleared.');
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/status", ['key' => $fp, 'status' => null])->assertSessionHas('status', 'Issue status cleared.');
         $this->assertSame(0, Scans::gradeInputs($task, ClickHouse::make())['excluded']);
     }
 
@@ -557,17 +557,18 @@ class AccessibilityTest extends TestCase
         $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT], [['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1']]]);
         [, $token] = ShareLink::issue($site, 'Client');
         $this->get(route('share.open', $token));
-        $this->get("/sites/{$site->id}/accessibility")->assertNotFound();
-        $this->get("/sites/{$site->id}/accessibility.csv?scan={$task->id}")->assertNotFound();
-        $this->get("/sites/{$site->id}")->assertOk()->assertInertia(fn (Assert $p) => $p->where('routes.accessibility', null)->etc());
+        $this->get("/sites/{$site->getRouteKey()}/accessibility")->assertNotFound();
+        $this->get("/sites/{$site->getRouteKey()}/accessibility.csv?scan={$task->id}")->assertNotFound();
+        $this->get("/sites/{$site->getRouteKey()}")->assertOk()->assertInertia(fn (Assert $p) => $p->where('routes.accessibility', null)->etc());
         $this->assertNull(Scans::headline($site));
 
         $site->forceFill(['a11y_shared' => true])->save();
-        $this->get("/sites/{$site->id}/accessibility")->assertOk();
-        $this->get("/sites/{$site->id}")->assertOk()->assertInertia(fn (Assert $p) => $p->where('routes.accessibility', "/sites/{$site->id}/accessibility")->etc());
+        $this->get("/sites/{$site->getRouteKey()}/accessibility")->assertOk();
+        $this->get("/sites/{$site->getRouteKey()}")->assertOk()->assertInertia(fn (Assert $p) => $p->where('routes.accessibility', "/sites/{$site->getRouteKey()}/accessibility")->etc());
         $this->assertSame(['C', 'WCAG 2.2 AA'], array_values(array_intersect_key(Scans::headline($site), ['grade' => 1, 'label' => 1])));
         // ?to= opens a page of the shared site, nothing else.
         $this->get(route('share.open', $token).'?to=/sites/'.$site->id.'/accessibility')->assertRedirect("/sites/{$site->id}/accessibility");
+        $this->get(route('share.open', $token).'?to=/sites/'.$site->getRouteKey().'/accessibility')->assertRedirect("/sites/{$site->getRouteKey()}/accessibility");
         $this->get(route('share.open', $token).'?to=//evil.example')->assertRedirect(route('site', $site));
     }
 
@@ -575,7 +576,7 @@ class AccessibilityTest extends TestCase
     {
         $site = $this->site();
         $admin = $this->admin();
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'laws' => [], 'sample' => 5, 'weekly' => false, 'shared' => true])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AA', 'laws' => [], 'sample' => 5, 'weekly' => false, 'shared' => true])->assertSessionHasNoErrors();
         $this->assertTrue($site->fresh()->a11y_shared);
 
         $old = $this->task($site);
@@ -588,12 +589,12 @@ class AccessibilityTest extends TestCase
         $jpeg = base64_encode("\xFF\xD8\xFF\xE0fake");
         self::clickhouse(sprintf("INSERT INTO a11y_shots (site_id, task_id, run_at, url, device, fingerprint, component, image) VALUES (%d, '%s', now(), 'https://www.shop.example/', 'desktop', '%s', '%s', 'data:image/jpeg;base64,%s')", $site->id, $task->id, str_repeat('a', 20), $comp, $jpeg));
 
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility")->assertOk()->assertInertia(fn (Assert $p) => $p
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility")->assertOk()->assertInertia(fn (Assert $p) => $p
             ->where('report.issues.0.shot', true)->where('report.releases.0.release', 'v7')->count('report.releases', 1)->where('setup.shared', true)->etc());
-        $img = $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/picture?scan={$task->id}&key=$comp")->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $img = $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility/picture?scan={$task->id}&key=$comp")->assertOk()->assertHeader('Content-Type', 'image/jpeg');
         $this->assertSame("\xFF\xD8\xFF\xE0fake", $img->getContent());
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/picture?scan={$task->id}&key=".str_repeat('9', 20))->assertNotFound();
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/picture?scan={$task->id}&key=x")->assertStatus(422);
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility/picture?scan={$task->id}&key=".str_repeat('9', 20))->assertNotFound();
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility/picture?scan={$task->id}&key=x")->assertStatus(422);
     }
 
     public function test_the_screen_reader_summary_finds_what_is_worth_a_look(): void
@@ -624,9 +625,9 @@ class AccessibilityTest extends TestCase
         $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT], []);
         self::clickhouse(sprintf("INSERT INTO a11y_readouts (site_id, task_id, run_at, url, device, lines) VALUES (%d, '%s', now(), 'https://www.shop.example/', 'desktop', ['main','heading, Shop, level 1','image','end of main'])", $site->id, $task->id));
 
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility")->assertOk()->assertInertia(fn (Assert $p) => $p
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility")->assertOk()->assertInertia(fn (Assert $p) => $p
             ->where('report.readoutPages', [['url' => 'https://www.shop.example/', 'devices' => ['desktop']]])->etc());
-        $base = "/sites/{$site->id}/accessibility/readout?scan={$task->id}&url=".urlencode('https://www.shop.example/');
+        $base = "/sites/{$site->getRouteKey()}/accessibility/readout?scan={$task->id}&url=".urlencode('https://www.shop.example/');
         $this->actingAs($admin)->getJson("$base&device=desktop")->assertOk()
             ->assertJsonPath('lines.2', 'image')->assertJsonPath('summary.counts.images', 1)->assertJsonPath('summary.headings.0.text', 'Shop');
         $txt = $this->actingAs($admin)->get("$base&device=desktop&format=txt")->assertOk()->assertHeader('Content-Type', 'text/plain; charset=utf-8');
@@ -690,7 +691,7 @@ class AccessibilityTest extends TestCase
         foreach ([$old, $task] as $t) {
             $this->scanRow($t, '/', 'desktop', [self::CONTRAST_PASS, ['id' => 'video-caption', 'outcome' => 'review', 'impact' => 'critical', 'criteria' => ['1.2.2']]]);
         }
-        $url = "/sites/{$site->id}/accessibility/manual";
+        $url = "/sites/{$site->getRouteKey()}/accessibility/manual";
         $this->actingAs($this->viewer())->put($url, ['criterion' => '1.2.2', 'result' => 'pass'])->assertForbidden();
         $admin = $this->admin();
         $this->actingAs($admin)->put($url, ['criterion' => '9.9.9', 'result' => 'pass'])->assertSessionHasErrors('criterion');
@@ -707,7 +708,7 @@ class AccessibilityTest extends TestCase
         $then = Scans::grades($site, Scans::gradeInputs($old, $ch))['wcag']['2.2-AA'];
         $this->assertSame('review', collect($then['criteria'])->firstWhere('id', '1.2.2')['status']);
 
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility")->assertInertia(fn (Assert $p) => $p
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility")->assertInertia(fn (Assert $p) => $p
             ->where('report.manual', fn ($m) => $m['1.2.2']['result'] === 'fail' && $m['1.2.2']['applies'] === true)->etc());
 
         $this->actingAs($admin)->put($url, ['criterion' => '1.2.2', 'result' => null])->assertSessionHasNoErrors();
@@ -722,16 +723,16 @@ class AccessibilityTest extends TestCase
         $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT], [['fp' => $fp, 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1']]]);
         $admin = $this->admin();
         $viewer = $this->viewer();
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/status", ['key' => $fp, 'assigned_to' => $viewer->id, 'rule' => 'image-alt'])
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/status", ['key' => $fp, 'assigned_to' => $viewer->id, 'rule' => 'image-alt'])
             ->assertSessionHas('status', "Issue marked “Being fixed” and given to {$viewer->name}.");
         $issue = collect(Scans::issues($task, ClickHouse::make()))->firstWhere('fingerprint', $fp);
         $this->assertSame(['in_progress', $viewer->id], [$issue['status']['status'], $issue['status']['assignee']['id']]);
 
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'github_repo' => 'not a repo'])->assertSessionHasErrors('github_repo');
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'github_repo' => 'https://github.com/acme/shop.git'])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'github_repo' => 'not a repo'])->assertSessionHasErrors('github_repo');
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'github_repo' => 'https://github.com/acme/shop.git'])->assertSessionHasNoErrors();
         $this->assertSame('acme/shop', $site->fresh()->a11y_github_repo);
 
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility")->assertInertia(fn (Assert $p) => $p
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility")->assertInertia(fn (Assert $p) => $p
             ->where('setup.githubRepo', 'acme/shop')
             ->has('report.fixes.image-alt.after')
             ->where('report.grades', fn ($g) => count($g['2.2-AA']['path']) === 1)
@@ -750,14 +751,14 @@ class AccessibilityTest extends TestCase
         $task = $this->task($site);
         $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS]);
         $tester = $this->tester();
-        $url = "/sites/{$site->id}/accessibility/manual";
+        $url = "/sites/{$site->getRouteKey()}/accessibility/manual";
         $this->actingAs($tester)->put($url, ['criterion' => '2.1.1', 'result' => 'fail', 'impact' => 'critical', 'note' => 'Menu can’t be opened with a keyboard',
             'scan' => $task->id, 'pages' => ['not a url']])->assertSessionHasErrors('pages.0');
         $this->actingAs($tester)->put($url, ['criterion' => '2.1.1', 'result' => 'fail', 'impact' => 'critical', 'note' => 'Menu can’t be opened with a keyboard',
             'scan' => $task->id, 'pages' => ['https://www.shop.example/', 'https://www.shop.example/'], 'tools' => 'Keyboard only'])
             ->assertSessionHas('status', fn ($s) => str_contains($s, 'in the issues list'));
         // Testers can't change the site's settings.
-        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3])->assertForbidden();
+        $this->actingAs($tester)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3])->assertForbidden();
 
         $ch = ClickHouse::make();
         $issue = collect(Scans::issues($task, $ch))->firstWhere('rule', 'by-hand');
@@ -766,10 +767,10 @@ class AccessibilityTest extends TestCase
         $this->assertSame('fail', collect(Scans::grades($site, Scans::gradeInputs($task, $ch))['wcag']['2.2-AA']['criteria'])->firstWhere('id', '2.1.1')['status']);
 
         // Given to someone like a scanned issue; marked not a real problem, it leaves the grade.
-        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/status", ['key' => $issue['fingerprint'], 'status' => 'false_positive', 'rule' => 'by-hand'])->assertSessionHasNoErrors();
+        $this->actingAs($tester)->put("/sites/{$site->getRouteKey()}/accessibility/status", ['key' => $issue['fingerprint'], 'status' => 'false_positive', 'rule' => 'by-hand'])->assertSessionHasNoErrors();
         $this->assertNotSame('fail', collect(Scans::grades($site, Scans::gradeInputs($task, $ch))['wcag']['2.2-AA']['criteria'])->firstWhere('id', '2.1.1')['status']);
 
-        $this->assertStringContainsString('found by hand', $this->actingAs($this->admin())->get('/sites/'.$site->id.'/accessibility.csv')->assertOk()->streamedContent());
+        $this->assertStringContainsString('found by hand', $this->actingAs($this->admin())->get('/sites/'.$site->getRouteKey().'/accessibility.csv')->assertOk()->streamedContent());
     }
 
     public function test_a_pass_by_hand_can_mark_the_flagged_elements_checked(): void
@@ -780,7 +781,7 @@ class AccessibilityTest extends TestCase
             ['fp' => str_repeat('c', 20), 'rule' => 'video-caption', 'kind' => 'review', 'impact' => 'critical', 'criteria' => ['1.2.2'], 'help' => 'Video needs captions'],
             ['fp' => str_repeat('d', 20), 'rule' => 'video-caption', 'kind' => 'review', 'impact' => 'critical', 'criteria' => ['1.2.2'], 'help' => 'Video needs captions', 'selector' => 'video.b'],
         ]);
-        $this->actingAs($this->tester())->put("/sites/{$site->id}/accessibility/manual", ['criterion' => '1.2.2', 'result' => 'pass', 'scan' => $task->id, 'mark_reviewed' => true])
+        $this->actingAs($this->tester())->put("/sites/{$site->getRouteKey()}/accessibility/manual", ['criterion' => '1.2.2', 'result' => 'pass', 'scan' => $task->id, 'mark_reviewed' => true])
             ->assertSessionHas('status', fn ($s) => str_contains($s, 'marked “Checked: passes”'));
         $this->assertSame(0, \App\Models\A11yIssueStatus::where('site_id', $site->id)->where('status', '!=', 'checked')->count());
         $this->assertGreaterThan(0, \App\Models\A11yIssueStatus::where('site_id', $site->id)->where('status', 'checked')->count());
@@ -793,10 +794,10 @@ class AccessibilityTest extends TestCase
         $site = $this->site();
         $task = $this->task($site);
         $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS]);
-        $this->actingAs($this->viewer())->put("/sites/{$site->id}/accessibility/features", ['absent' => ['media']])->assertForbidden();
+        $this->actingAs($this->viewer())->put("/sites/{$site->getRouteKey()}/accessibility/features", ['absent' => ['media']])->assertForbidden();
         $tester = $this->tester();
-        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/features", ['absent' => ['nope']])->assertSessionHasErrors('absent.0');
-        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/features", ['absent' => ['time']])->assertSessionHasNoErrors();
+        $this->actingAs($tester)->put("/sites/{$site->getRouteKey()}/accessibility/features", ['absent' => ['nope']])->assertSessionHasErrors('absent.0');
+        $this->actingAs($tester)->put("/sites/{$site->getRouteKey()}/accessibility/features", ['absent' => ['time']])->assertSessionHasNoErrors();
         $this->assertSame(['time'], $site->fresh()->a11y_absent);
         $criteria = collect(Scans::grades($site->fresh(), Scans::gradeInputs($task->fresh(), ClickHouse::make()))['wcag']['2.2-AAA']['criteria']);
         $this->assertSame(['na', 'na'], [$criteria->firstWhere('id', '2.2.1')['status'], $criteria->firstWhere('id', '2.2.6')['status']]);
@@ -811,7 +812,7 @@ class AccessibilityTest extends TestCase
         $this->scanRow($old, '/', 'desktop', [self::CONTRAST_PASS]);
         $admin = $this->admin();
         $this->travelTo(now()->subDays(19));
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $old->id])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $old->id])->assertSessionHasNoErrors();
         $this->travelBack();
         Deploy::create(['site_id' => $site->id, 'kind' => 'release', 'release' => 'v8', 'deployed_at' => now()->subDays(5)]);
         $task = $this->task($site);
@@ -841,9 +842,9 @@ class AccessibilityTest extends TestCase
         $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS]);
         $tester = $this->tester();
         $png = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
-        $url = "/sites/{$site->id}/accessibility/evidence";
+        $url = "/sites/{$site->getRouteKey()}/accessibility/evidence";
         $this->actingAs($tester)->post($url, ['criterion' => '2.1.1', 'file' => UploadedFile::fake()->createWithContent('a.png', $png)])->assertSessionHasErrors('file');
-        $this->actingAs($tester)->put("/sites/{$site->id}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $task->id]);
+        $this->actingAs($tester)->put("/sites/{$site->getRouteKey()}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $task->id]);
         $this->actingAs($tester)->post($url, ['criterion' => '2.1.1', 'file' => UploadedFile::fake()->createWithContent('fake.png', '<?php echo 1;')])->assertSessionHasErrors('file');
         foreach (range(1, 3) as $n) {
             $this->actingAs($tester)->post($url, ['criterion' => '2.1.1', 'file' => UploadedFile::fake()->createWithContent("menu $n.png", $png)])->assertSessionHasNoErrors();
@@ -851,14 +852,14 @@ class AccessibilityTest extends TestCase
         $this->actingAs($tester)->post($url, ['criterion' => '2.1.1', 'file' => UploadedFile::fake()->createWithContent('four.png', $png)])->assertSessionHasErrors('file');
         $e = \App\Models\A11yEvidence::first();
         $viewer = $this->viewer();
-        $this->actingAs($viewer)->get("/sites/{$site->id}/accessibility/evidence/{$e->id}")
+        $this->actingAs($viewer)->get("/sites/{$site->getRouteKey()}/accessibility/evidence/{$e->id}")
             ->assertOk()->assertHeader('Content-Type', 'image/png')->assertHeader('Content-Security-Policy', "default-src 'none'");
-        $this->assertSame($png, $this->actingAs($tester)->get("/sites/{$site->id}/accessibility/evidence/{$e->id}")->getContent());
+        $this->assertSame($png, $this->actingAs($tester)->get("/sites/{$site->getRouteKey()}/accessibility/evidence/{$e->id}")->getContent());
         // Another site's address doesn't reach it.
         $other = Site::create(['name' => 'Blog', 'origin' => 'https://blog.example']);
-        $this->actingAs($tester)->get("/sites/{$other->id}/accessibility/evidence/{$e->id}")->assertNotFound();
-        $this->actingAs($viewer)->delete("/sites/{$site->id}/accessibility/evidence/{$e->id}")->assertForbidden();
-        $this->actingAs($tester)->delete("/sites/{$site->id}/accessibility/evidence/{$e->id}")->assertSessionHasNoErrors();
+        $this->actingAs($tester)->get("/sites/{$other->getRouteKey()}/accessibility/evidence/{$e->id}")->assertNotFound();
+        $this->actingAs($viewer)->delete("/sites/{$site->getRouteKey()}/accessibility/evidence/{$e->id}")->assertForbidden();
+        $this->actingAs($tester)->delete("/sites/{$site->getRouteKey()}/accessibility/evidence/{$e->id}")->assertSessionHasNoErrors();
         $this->assertSame(2, \App\Models\A11yEvidence::count());
         $this->assertSame(2, count(ManualChecks::forSite($site->id, $task)['2.1.1']['evidence']));
     }
@@ -868,26 +869,26 @@ class AccessibilityTest extends TestCase
         $site = $this->site();
         $task = $this->task($site);
         $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS, self::IMAGE_ALT], [['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1'], 'help' => 'Images must have *alt* text']]);
-        $this->get("/sites/{$site->id}/accessibility/statement")->assertRedirect();
+        $this->get("/sites/{$site->getRouteKey()}/accessibility/statement")->assertRedirect();
         $admin = $this->admin();
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $task->id, 'tools' => 'Keyboard only']);
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/features", ['absent' => ['media']]);
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/manual", ['criterion' => '2.1.1', 'result' => 'pass', 'scan' => $task->id, 'tools' => 'Keyboard only']);
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/features", ['absent' => ['media']]);
 
-        $md = $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/statement?format=md")->assertOk()->getContent();
+        $md = $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility/statement?format=md")->assertOk()->getContent();
         $this->assertStringContainsString('# Accessibility statement for Shop', $md);
         $this->assertStringContainsString('Images must have \*alt\* text', $md);
         $this->assertStringContainsString('### Requirements not yet checked', $md);
-        $html = $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/statement")->assertOk()->getContent();
+        $html = $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility/statement")->assertOk()->getContent();
         $this->assertStringContainsString('<h1>Accessibility statement for Shop</h1>', $html);
         $this->assertStringNotContainsString('<em>alt</em>', $html);
 
-        $csv = $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/conformance?format=csv")->assertOk()->streamedContent();
+        $csv = $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility/conformance?format=csv")->assertOk()->streamedContent();
         $this->assertStringContainsString('Does Not Support', $csv);
         $d = \App\Support\A11y\Conformance::build($site->fresh(), $task, ClickHouse::make());
         $rows = collect($d['rows'])->keyBy('id');
         $this->assertSame(['not', 'supports', 'supports', 'na', 'none'], [$rows['1.1.1']['conformance'], $rows['1.4.3']['conformance'], $rows['2.1.1']['conformance'], $rows['1.2.2']['conformance'], $rows['2.4.7']['conformance'] ?? 'none']);
         $this->assertStringContainsString('Keyboard only', $rows['2.1.1']['remarks']);
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility/conformance?download=1")->assertOk()->assertHeader('Content-Disposition');
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility/conformance?download=1")->assertOk()->assertHeader('Content-Disposition');
         $this->assertDatabaseHas('audit_logs', ['action' => 'a11y.conformance']);
     }
 
@@ -928,14 +929,14 @@ class AccessibilityTest extends TestCase
         $this->assertTrue($this->queued[0]['interact']);
 
         $admin = $this->admin();
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'interact' => false])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'interact' => false])->assertSessionHasNoErrors();
         $this->assertFalse($site->fresh()->a11y_interact);
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility")->assertInertia(fn ($p) => $p->where('setup.interact', false)->etc());
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility")->assertInertia(fn ($p) => $p->where('setup.interact', false)->etc());
         $this->queued = [];
         LabTask::query()->delete();
         Scans::queue($site->fresh());
         $this->assertFalse($this->queued[0]['interact']);
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'interact' => 'yes'])->assertSessionHasErrors('interact');
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'interact' => 'yes'])->assertSessionHasErrors('interact');
     }
 
     public function test_every_perfwatch_check_has_a_fix_example_and_its_criteria_say_what_the_scan_flags(): void
@@ -1093,10 +1094,10 @@ class AccessibilityTest extends TestCase
         Scans::queue($site->fresh());
         $this->assertFalse($this->queued[0]['flashes']);
         $admin = $this->admin();
-        $this->actingAs($admin)->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'flashes' => true])->assertSessionHasNoErrors();
+        $this->actingAs($admin)->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'flashes' => true])->assertSessionHasNoErrors();
         $this->assertTrue($site->fresh()->a11y_flashes);
         $this->assertTrue($site->fresh()->a11y_interact, 'trying forms stays on');
-        $this->actingAs($admin)->get("/sites/{$site->id}/accessibility")->assertInertia(fn ($p) => $p->where('setup.flashes', true)->etc());
+        $this->actingAs($admin)->get("/sites/{$site->getRouteKey()}/accessibility")->assertInertia(fn ($p) => $p->where('setup.flashes', true)->etc());
         $this->queued = [];
         LabTask::query()->delete();
         Scans::queue($site->fresh());
@@ -1142,7 +1143,7 @@ class AccessibilityTest extends TestCase
         $this->postJson('/api/deploys', ['release' => 'v1'], $headers)->assertCreated()->assertJsonMissingPath('a11y_scan');
         $this->assertSame(0, LabTask::where('kind', 'a11y')->count(), 'off by default');
 
-        $this->actingAs($this->admin())->put("/sites/{$site->id}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'on_release' => true])->assertSessionHasNoErrors();
+        $this->actingAs($this->admin())->put("/sites/{$site->getRouteKey()}/accessibility/settings", ['target' => '2.2-AA', 'sample' => 3, 'on_release' => true])->assertSessionHasNoErrors();
         $this->assertTrue($site->fresh()->a11y_on_release);
         $res = $this->postJson('/api/deploys', ['release' => 'v2'], $headers)->assertCreated();
         $scan = LabTask::where('kind', 'a11y')->sole();
@@ -1154,7 +1155,7 @@ class AccessibilityTest extends TestCase
         $this->assertTrue($scan->fresh()->spec['then_scan'], 'but one starts when it finishes');
         $v21 = $site->deploys()->where('release', 'v2.1')->sole();
         $viewer = $this->viewer();
-        $this->actingAs($viewer)->get("/sites/{$site->id}/releases/{$v21->id}")->assertInertia(fn (Assert $p) => $p->where('a11y.state', 'running')->etc());
+        $this->actingAs($viewer)->get("/sites/{$site->getRouteKey()}/releases/{$v21->id}")->assertInertia(fn (Assert $p) => $p->where('a11y.state', 'running')->etc());
         $this->travel(1)->days();
         $this->artisan('perf:a11y')->assertSuccessful();
         $this->assertSame('timed_out', $scan->fresh()->status);
@@ -1171,7 +1172,7 @@ class AccessibilityTest extends TestCase
             ['fp' => str_repeat('a', 20), 'rule' => 'image-alt', 'impact' => 'critical', 'criteria' => ['1.1.1']],
             ['fp' => str_repeat('c', 20), 'rule' => 'label', 'impact' => 'critical', 'criteria' => ['4.1.2'], 'help' => 'Form elements must have labels'],
         ]);
-        $page = fn () => $this->actingAs($viewer)->get("/sites/{$site->id}/releases/{$deploy->id}");
+        $page = fn () => $this->actingAs($viewer)->get("/sites/{$site->getRouteKey()}/releases/{$deploy->id}");
         $page()->assertInertia(fn (Assert $p) => $p->where('a11y.state', 'none')->etc());
 
         $after = $this->task($site);

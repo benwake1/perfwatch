@@ -64,9 +64,9 @@ abstract class ActionTool extends PerfWatchTool
             'summary' => LabTasks::summaryLine($task),
             'created_at' => $task->created_at?->toIso8601ZuluString(), 'finished_at' => $task->finished_at?->toIso8601ZuluString(),
             'dashboard_url' => match ($task->kind) {
-                'check' => route('site.check', [$task->site_id, $task->id]),
-                'a11y' => route('site.a11y', [$task->site_id, 'scan' => $task->id]),
-                default => route('site.experiment', [$task->site_id, $task->id]),
+                'check' => route('site.check', [$task->site, $task->id]),
+                'a11y' => route('site.a11y', [$task->site, 'scan' => $task->id]),
+                default => route('site.experiment', [$task->site, $task->id]),
             },
         ];
     }

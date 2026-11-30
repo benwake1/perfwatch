@@ -21,13 +21,13 @@ class ShareController extends Controller
         $link->forceFill(['last_used_at' => now()])->save();
         $request->session()->put(self::SESSION, $link->id);
 
-        // ?to=/sites/{id}/accessibility opens a page of the shared site straight away (used by make a11y-self).
+        // ?to=/sites/{id}/accessibility (or /sites/{id}-name/...) opens a page of the shared site straight away (used by make a11y-self).
         $to = (string) $request->query('to', '');
-        if (preg_match('#^/sites/'.$link->site_id.'(/[a-z0-9-]+)*$#', $to)) {
+        if (preg_match('#^/sites/'.$link->site_id.'(-[a-z0-9-]*)?(/[a-z0-9-]+)*$#', $to)) {
             return redirect($to);
         }
 
-        return redirect()->route('site', $link->site_id);
+        return redirect()->route('site', $link->site);
     }
 
     public function store(Request $request, Site $site)

@@ -18,8 +18,8 @@ class BeaconRow
     {
         $parts = parse_url((string) $b['url']);
         $host = $parts['host'] ?? '';
-        // Drop beacons from hosts that are not this site (staging copies, translators, scrapers).
-        if ($host === '' || ($host !== $site['host'] && ! str_ends_with($host, '.'.$site['host']))) {
+        // Drop beacons from hosts that are not this site's live one (staging copies, translators, scrapers).
+        if (Hosts::leftOut($host, $site) !== null) {
             return null;
         }
         $path = $parts['path'] ?? '/';

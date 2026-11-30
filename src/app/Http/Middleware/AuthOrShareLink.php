@@ -30,7 +30,7 @@ class AuthOrShareLink
         }
 
         $site = $request->route('site');
-        $siteId = $site instanceof \App\Models\Site ? $site->id : (int) $site;
+        $siteId = $site instanceof \App\Models\Site ? $site->id : \App\Models\Site::idFromRouteKey((string) $site);
         abort_unless($request->isMethod('GET') && $siteId === $link->site_id, 403, 'This share link only covers '.$link->site->name.'.');
 
         $request->attributes->set('share', $link);

@@ -49,6 +49,7 @@ class Site extends Model
             'lab_last_queued_at' => 'datetime',
             'lab_budgets' => 'array',
             'staging_hosts' => 'array',
+            'live_hosts' => 'array',
             'staging_auth' => 'encrypted:array',
             'a11y_laws' => 'array',
             'a11y_urls' => 'array',
@@ -107,6 +108,34 @@ class Site extends Model
         return array_values(array_filter($this->targets ?? [], fn ($t) => isset($t['type'], $t['metric'], $t['value'])));
     }
 
+    /**
+     * The site in URLs: its id and its name, as in /sites/8-ostro-demo/settings, so a
+     * URL says which site it is at a glance. Only the id is read back, so renaming a
+     * site never breaks a link, and /sites/8/settings still works.
+     */
+    public function getRouteKey(): string
+    {
+        $slug = Str::limit(Str::slug((string) $this->name), 60, '');
+
+        return rtrim($this->getKey().'-'.$slug, '-');
+    }
+
+    public function resolveRouteBinding($value, $field = null)
+    {
+        if ($field !== null) {
+            return parent::resolveRouteBinding($value, $field);
+        }
+        $id = self::idFromRouteKey((string) $value);
+
+        return $id === null ? null : $this->whereKey($id)->first();
+    }
+
+    /** The id from a {site} URL segment ("8" or "8-ostro-demo"), or null when it isn't one. */
+    public static function idFromRouteKey(string $value): ?int
+    {
+        return preg_match('/^([1-9][0-9]{0,9})(?:-[a-z0-9-]*)?$/', $value, $m) ? (int) $m[1] : null;
+    }
+
     public function host(): string
     {
         return (string) parse_url($this->origin, PHP_URL_HOST);
@@ -149,7 +178,10 @@ class Site extends Model
 
             return $site ? [
                 'id' => $site->id,
-                'host' => preg_replace('/^www\./', '', $site->host()),
+                'host' => strtolower(preg_replace('/^www\./', '', $site->host())),
+                // Which hosts count (App\Support\Hosts): staging copies of a live database keep its key.
+                'live_hosts' => $site->live_hosts ?? [],
+                'staging_hosts' => $site->staging_hosts ?? [],
                 'templates' => $site->templates->map->only(['name', 'pattern'])->all(),
                 'keep_params' => $site->query_params ?? [],
                 'conversions' => (bool) $site->conversions_enabled,

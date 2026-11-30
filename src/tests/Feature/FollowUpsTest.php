@@ -132,7 +132,7 @@ class FollowUpsTest extends TestCase
         $this->assertCount(1, $data['outages_30d']);
         $this->assertSame(3, $data['outages_30d'][0]['failed_checks']);
         $this->assertSame(60, $data['certificate']['days_left']);
-        $this->assertStringEndsWith("/sites/{$site->id}/uptime", $data['dashboard_url']);
+        $this->assertStringEndsWith("/sites/{$site->getRouteKey()}/uptime", $data['dashboard_url']);
 
         PerfWatchServer::actingAs($user)->tool(UptimeStatus::class, ['site' => $other->id])->assertHasErrors(['No site with that id']);
     }
@@ -363,7 +363,7 @@ class FollowUpsTest extends TestCase
         $this->assertSame(1, $data['uptime']['outages']);
         $this->assertContains('The site answered 98.0% of uptime checks: one outage, 10 minutes.', $data['highlights']);
         $this->assertArrayHasKey('lcp', $data['metrics']);
-        $this->assertStringEndsWith("/sites/{$site->id}/report?month=2026-10", $data['dashboard_url']);
+        $this->assertStringEndsWith("/sites/{$site->getRouteKey()}/report?month=2026-10", $data['dashboard_url']);
 
         $this->assertSame('2026-11', $this->structured(PerfWatchServer::actingAs($user)->tool(MonthlyReport::class, ['site' => $site->id, 'month' => '2026-11']))['month']);
         PerfWatchServer::actingAs($user)->tool(MonthlyReport::class, ['site' => $site->id, 'month' => '2019-01'])->assertHasErrors(['Pick a month']);
