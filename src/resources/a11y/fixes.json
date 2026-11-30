@@ -366,6 +366,26 @@
       "before": "<header><nav>…</nav></header>\n<!-- no search, no site map -->",
       "after": "<header>\n  <nav>…</nav>\n  <form role=\"search\" action=\"/search\"><label for=\"q\">Search</label> <input id=\"q\" name=\"q\" type=\"search\"></form>\n</header>\n<footer><a href=\"/sitemap\">Site map</a></footer>"
     },
+    "pw-link-purpose": {
+      "why": "People using a screen reader often move from link to link, or list every link on the page. \"Read more\" or \"Click here\" on its own doesn't say where it goes. The link text, or the sentence, list item, table cell or heading it belongs to, has to.",
+      "before": "<h3>Delivery</h3>\n<p>We deliver in three days.</p>\n<div class=\"cta\"><a href=\"/delivery\">Read more</a></div>",
+      "after": "<a href=\"/delivery\">Read more <span class=\"visually-hidden\">about delivery</span></a>\n<!-- or -->\n<a href=\"/delivery\">Delivery times and costs</a>"
+    },
+    "pw-link-purpose-only": {
+      "why": "At AAA, every link's text says where it goes on its own, and links with the same text go to the same place.",
+      "before": "<a href=\"/delivery\">Read more</a>\n<a href=\"/men/shoes\">Shoes</a> <a href=\"/women/shoes\">Shoes</a>",
+      "after": "<a href=\"/delivery\">Delivery times and costs</a>\n<a href=\"/men/shoes\">Men's shoes</a> <a href=\"/women/shoes\">Women's shoes</a>"
+    },
+    "pw-alt-quality": {
+      "why": "A text alternative is what people who can't see the image get instead. A file name or a word like \"image\" tells them nothing, and screen readers already say it's an image.",
+      "before": "<img src=\"/img/IMG_1234.jpg\" alt=\"IMG_1234.jpg\">\n<img src=\"/img/team.jpg\" alt=\"Image of team\">",
+      "after": "<img src=\"/img/IMG_1234.jpg\" alt=\"Our Leeds shop on opening day\">\n<img src=\"/img/team.jpg\" alt=\"The support team at their desks\">"
+    },
+    "pw-page-title": {
+      "why": "The title is the first thing a screen reader says on a new page, and what people see in tabs, history and bookmarks. It has to say what this page is, not only the site's name.",
+      "before": "<title>Home</title>\n<!-- or the same title on every page -->\n<title>Acme</title>",
+      "after": "<title>Delivery and returns – Acme</title>"
+    },
     "pw-location": {
       "why": "Breadcrumbs or a marked menu item tell people where they are in the site, which helps anyone who arrived from a search or gets lost easily.",
       "before": "<nav><a href=\"/shoes\">Shoes</a> <a href=\"/bags\">Bags</a></nav>",

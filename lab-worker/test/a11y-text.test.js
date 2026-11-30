@@ -79,6 +79,7 @@ function serve() {
     '/flash': () => readFileSync(new URL('./fixtures/a11y-flash.html', import.meta.url)),
     '/flash-ok': () => readFileSync(new URL('./fixtures/a11y-flash-ok.html', import.meta.url)),
     '/shop-fr': () => String(readFileSync(new URL('./fixtures/a11y-shop.html', import.meta.url))).replace('<html lang="en">', '<html lang="fr">'),
+    '/words': () => readFileSync(new URL('./fixtures/a11y-words.html', import.meta.url)),
     '/still': () => '<!doctype html><html lang="en"><title>Still</title><main><h1>Nothing moves here</h1><p>Just text.</p></main>',
   };
   const server = createServer((req, res) => {
@@ -140,11 +141,46 @@ test('on a page that isn’t in English, the English-only checks record nothing'
       assert.equal(out['pw-sensory'], undefined);
       assert.equal(out['pw-reading'], undefined);
       assert.equal(r.signals.notChecked['pw-sensory'], 'page isn’t in English');
+      assert.equal(out['pw-link-purpose'], undefined);
+      assert.equal(out['pw-link-purpose-only'], undefined);
       // The rest run in any language.
       assert.equal(out['pw-abbreviations'], 'review');
       assert.equal(out['pw-headings'], 'review');
       assert.equal(out['pw-images-of-text'], 'review');
       assert.equal(out['pw-visual-presentation'], 'fail');
+    }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
+  } finally {
+    server.close();
+  }
+});
+
+test('vague links, weak text alternatives, and the title and main heading for the cross-page title check', { skip, timeout: 60000 }, async () => {
+  const { server, base } = await serve();
+  try {
+    await withPage(async (page) => {
+      await page.setViewport({ width: 1366, height: 768 });
+      await page.goto(`${base}/words`, { waitUntil: 'load' });
+      const r = empty();
+      await pageSummary(page, r);
+      await textChecks(page, r);
+      assert.equal(r.signals.page.title, 'Wool runners – Example shop');
+      assert.equal(r.signals.page.h1, 'Wool runners');
+      const ids = (list, id) => (list.find((x) => x.id === id)?.nodes ?? []).map((n) => n.target[0]).sort();
+      assert.deepEqual(ids(r.violations, 'pw-link-purpose'), ['#l-bare'], 'no context at all, and not the menu toggle');
+      assert.deepEqual(ids(r.incomplete, 'pw-link-purpose'), ['#l-card', '#l-desc', '#l-sentence'], 'a heading, a description or a sentence to check');
+      assert.deepEqual(ids(r.violations, 'pw-link-purpose-only'), ['#l-bare', '#l-card', '#l-desc', '#l-sentence'], 'not the one with an aria-label');
+      assert.deepEqual(ids(r.incomplete, 'pw-link-purpose-only'), ['#l-samea'], 'the same text to two places');
+      assert.deepEqual(ids(r.violations, 'pw-alt-quality'), ['#img-cms', '#img-file', '#img-ph'], 'a CMS placeholder fails; “Test kitchen…” doesn’t');
+      assert.deepEqual(ids(r.incomplete, 'pw-alt-quality'), ['#img-dupb', '#img-link', '#img-of']);
+      const why = (id) => r.incomplete.find((x) => x.id === 'pw-alt-quality').nodes.find((n) => n.target[0] === id).failureSummary;
+      assert.match(why('#img-link'), /read out twice/);
+      // On a page with nothing vague, the rules looked but don't pass.
+      await page.goto(`${base}/still`, { waitUntil: 'load' });
+      const ok = empty();
+      await pageSummary(page, ok);
+      await textChecks(page, ok);
+      const out = Object.fromEntries(ruleOutcomes(ok).map((x) => [x.id, x.outcome]));
+      assert.deepEqual([out['pw-link-purpose'], out['pw-alt-quality']], ['looked', 'looked']);
     }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
   } finally {
     server.close();

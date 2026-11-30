@@ -3,7 +3,8 @@
 //    (navigation order, link names, where help is, search, breadcrumbs);
 //  - text checks: instructions that rely on colour or position (English
 //    only), headings and labels, long text with no headings, abbreviations,
-//    reading level (English only), pictures of text, and paragraph layout.
+//    reading level (English only), pictures of text, paragraph layout, links
+//    that don't say where they go (English only) and weak text alternatives.
 //
 // The text checks are hints unless noted: when they find nothing, the
 // criterion still needs a person. A page that isn't in English records no
@@ -107,8 +108,11 @@ function pageSignals({ maxNav, maxNames, maxHelp }) {
 
   const ld = [...document.querySelectorAll('script[type="application/ld+json"]')].some((s) => /BreadcrumbList/.test(s.textContent));
   const firstNav = outer[0];
+  const h1 = [...document.querySelectorAll('h1, [role=heading][aria-level="1"]')].find(vis);
   return {
     lang: (document.documentElement.lang || '').toLowerCase(),
+    title: clean(document.title),
+    h1: h1 ? clean(h1.innerText || h1.querySelector('img[alt]')?.alt || h1.getAttribute('aria-label')) : '',
     nav,
     navSel: firstNav ? pw.cssPath(firstNav) : '',
     navHtml: firstNav ? firstNav.outerHTML.slice(0, 300) : '',
@@ -130,7 +134,8 @@ function textState({ english, max }) {
   const root = document.querySelector('main, [role=main]') ?? document.body;
   const BLOCK = 'p, li, dd, dt, td, th, figcaption, blockquote, label, legend';
   const leaf = (el) => !el.querySelector('p, li, dd, blockquote, div, ul, ol, table');
-  const out = { sensory: [], headings: [], sections: [], abbr: [], reading: null, images: [], fail: [], review: [] };
+  const out = { sensory: [], headings: [], sections: [], abbr: [], reading: null, images: [], fail: [], review: [],
+    links: { fail: [], review: [], only: [], onlyReview: [] }, alt: { fail: [], review: [] } };
   const quote = (s) => `“${clean(s).slice(0, 80)}”`;
 
   // 1.3.3: instructions that point at colour, shape, position or sound. A short list, to keep the noise down.
@@ -262,6 +267,90 @@ function textState({ english, max }) {
     out.images.push(pw.describe(el, `This banner is a background picture with a label that reads like copy (${quote(label)}). Use real text over the picture where you can.`));
   }
 
+  // 2.4.4, 2.4.9: links whose text says nothing about where they go (English).
+  const ids = (el, attr) => (el.getAttribute(attr) ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
+  const bare = (t) => clean(t).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (english) {
+    const GENERIC_LINK = /^(read more|more|click here|click|here|this|link|this link|learn more|find out more|more info|more information|info|details|more details|view|view more|view details|see more|see all|view all|shop now|shop|go|continue|continue reading|start now|discover more|explore|get started|download|open)$/;
+    const bySame = new Map();
+    for (const a of document.querySelectorAll('a[href], [role=link]')) {
+      // Menu and disclosure toggles marked up as links show more, they don't go anywhere.
+      if (!vis(a) || a.closest('[aria-hidden=true]') || a.matches('[aria-expanded], [aria-haspopup]:not([aria-haspopup=false]), [aria-controls], [role=button]')) continue;
+      const shown = bare(a.innerText || a.querySelector('img[alt]')?.alt || '');
+      const label = bare(a.getAttribute('aria-label') || ids(a, 'aria-labelledby'));
+      const name = label || shown || bare(a.getAttribute('title'));
+      if (name) {
+        let href = '';
+        try { href = new URL(a.getAttribute('href') ?? '', location.href).href.replace(/#.*$/, ''); } catch {}
+        if (href && !/^(javascript|mailto|tel):/i.test(href)) {
+          if (!bySame.has(name)) bySame.set(name, new Map());
+          if (!bySame.get(name).has(href)) bySame.get(name).set(href, a);
+        }
+      }
+      if (!GENERIC_LINK.test(name) || out.links.fail.length + out.links.review.length >= max) continue;
+      const said = `The link ${quote(a.innerText || name)}`;
+      if (ids(a, 'aria-describedby').trim() || clean(a.title).split(' ').length > 2) {
+        out.links.review.push(pw.describe(a, `${said} says nothing about where it goes, but has a description. Check the description names the destination.`));
+        out.links.only.push(pw.describe(a, `${said} doesn’t say where it goes on its own. Name the destination in the link, such as “Read more about delivery”.`));
+        continue;
+      }
+      // Context WCAG accepts: the sentence, list item or table cell it's in, or the heading of its card or section.
+      const block = a.closest('p, li, td, th, dd');
+      const rest = block ? words(clean(block.innerText).replace(clean(a.innerText), ' ')).length : 0;
+      let heading = null;
+      for (let e = a.parentElement, up = 0; e && e !== document.body && up < 4 && !heading; e = e.parentElement, up++) {
+        heading = [...e.querySelectorAll('h1, h2, h3, h4, h5, h6, [role=heading]')]
+          .filter((h) => vis(h) && !a.contains(h) && h.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING).at(-1) ?? null;
+      }
+      if (rest >= 3 || heading) {
+        const where = rest >= 3 ? `the ${block.matches('li') ? 'list item' : block.matches('td, th') ? 'table cell' : 'sentence'} around it` : `the heading ${quote(heading.innerText)}`;
+        out.links.review.push(pw.describe(a, `${said} relies on ${where} to say where it goes. Check that’s enough for someone moving from link to link, or name the destination in the link.`));
+      } else {
+        out.links.fail.push(pw.describe(a, `${said} doesn’t say where it goes, and nothing around it does either. Name the destination, such as “Read more about delivery”, or add visually hidden text or an aria-label that does.`));
+      }
+      out.links.only.push(pw.describe(a, `${said} doesn’t say where it goes on its own. Name the destination in the link, such as “Read more about delivery”.`));
+    }
+    // 2.4.9: the same text going to different places (not generic: those are listed already).
+    for (const [name, dests] of bySame) {
+      // Numbers (footnotes, pages, ratings) and single letters aren't link text people read for meaning.
+      if (dests.size < 2 || GENERIC_LINK.test(name) || !/\p{L}{2}/u.test(name) || out.links.onlyReview.length >= max) continue;
+      const [first] = dests.values();
+      out.links.onlyReview.push(pw.describe(first, `${dests.size} links on this page say ${quote(name)} but go to different places. Check each one’s text tells them apart.`));
+    }
+  }
+
+  // 1.1.1: text alternatives that are a file name or a placeholder (failures), or that look weak (to check).
+  const FILE = /\.(jpe?g|png|gif|webp|avif|svg|bmp|tiff?|heic)(\?.*)?$|^(img|image|dsc|dscn|dcim|pxl|photo|screenshot|screen shot|unnamed|untitled)[\s_-]*\d+$|^[a-f0-9]{16,}$|^[a-f0-9]{8}-[a-f0-9]{4}-|^[\w-]+_\d{2,}x\d{2,}$/i;
+  const PLACEHOLDER = /^\[[^\]]*\]$|^\{\{.*\}\}$|^(lorem ipsum.*|unpopulated|tbc|tbd|todo|x{3,})$|^(image|img|photo|picture|pic|graphic|banner|untitled|alt|alt text|alternative text|image description|placeholder|undefined|null|none|blank|spacer|icon|thumbnail|thumb)\s*\d*$/i;
+  const altsSeen = new Map();
+  for (const img of document.querySelectorAll('img[alt], input[type=image][alt], area[alt]')) {
+    if (out.alt.fail.length + out.alt.review.length >= max) break;
+    const alt = clean(img.getAttribute('alt'));
+    if (!alt || img.closest('[aria-hidden=true]') || /^(presentation|none)$/.test(img.getAttribute('role') ?? '') || (img.tagName !== 'AREA' && !vis(img))) continue;
+    if (FILE.test(alt) || PLACEHOLDER.test(alt)) {
+      out.alt.fail.push(pw.describe(img, `The text alternative ${quote(alt)} is ${FILE.test(alt) ? 'a file name' : 'a placeholder'}, so people who can’t see the image don’t learn what it shows. Describe what it shows or does, or use alt="" if it’s only decoration.`));
+      continue;
+    }
+    const why = [];
+    if (/^(an? )?(image|picture|photo|photograph|graphic|icon) (of|showing)\b/i.test(alt)) why.push('starts by saying it’s an image, which screen readers already announce');
+    const link = img.closest('a[href], button');
+    if (link) {
+      const other = bare(clean(link.innerText));
+      if (other && other === bare(alt)) why.push('repeats the link text next to it, so it’s read out twice; use alt="" here');
+    }
+    const fig = img.closest('figure')?.querySelector('figcaption');
+    if (fig && bare(fig.innerText) === bare(alt)) why.push('repeats the caption under it, so it’s read out twice');
+    const src = img.currentSrc || img.getAttribute('src') || '';
+    // Product grids name each card's picture after the product, which can repeat; only images outside links count.
+    if (!link && src) {
+      const k = alt.toLowerCase();
+      const first = altsSeen.get(k);
+      if (first && first !== src) why.push('is the same as another image’s on this page, which shows something else');
+      else if (!first) altsSeen.set(k, src);
+    }
+    if (why.length) out.alt.review.push(pw.describe(img, `The text alternative ${quote(alt)} ${why.join(', and ')}. Check it says what the image shows or does.`));
+  }
+
   // 1.4.8: justified paragraphs and tight line spacing (failures), long lines (to check).
   for (const p of root.querySelectorAll('p')) {
     if (out.fail.length + out.review.length >= max * 2) break;
@@ -301,15 +390,20 @@ export async function textChecks(page, results) {
   const t = await page.evaluate(textState, { english, max: MAX_FOUND });
   if (english) {
     place(results, 'pw-sensory', { review: dedupe(t.sensory) });
+    // Finding no vague links doesn't show every link is clear: never a pass.
+    place(results, 'pw-link-purpose', { fail: dedupe(t.links.fail), review: dedupe(t.links.review), pass: false });
+    place(results, 'pw-link-purpose-only', { fail: dedupe(t.links.only), review: dedupe(t.links.onlyReview), pass: false });
     place(results, 'pw-reading', { review: t.reading?.node ? [t.reading.node] : [] });
     results.signals = { ...results.signals, reading: t.reading ? { grade: t.reading.grade, words: t.reading.words } : null };
   } else {
-    results.signals = { ...results.signals, notChecked: { 'pw-sensory': 'page isn’t in English', 'pw-reading': 'page isn’t in English' } };
+    const no = 'page isn’t in English';
+    results.signals = { ...results.signals, notChecked: { 'pw-sensory': no, 'pw-reading': no, 'pw-link-purpose': no, 'pw-link-purpose-only': no } };
   }
   place(results, 'pw-headings', { review: dedupe(t.headings) });
   place(results, 'pw-section-headings', { review: dedupe(t.sections) });
   place(results, 'pw-abbreviations', { review: dedupe(t.abbr) });
   place(results, 'pw-images-of-text', { review: dedupe(t.images) });
+  place(results, 'pw-alt-quality', { fail: dedupe(t.alt.fail), review: dedupe(t.alt.review), pass: false });
   // Passing 1.4.8 needs more than this (colours people can choose, resizing without scrolling sideways): never a pass.
   place(results, 'pw-visual-presentation', { fail: dedupe(t.fail), review: dedupe(t.review), pass: false });
 }

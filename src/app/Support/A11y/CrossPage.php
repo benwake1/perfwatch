@@ -11,8 +11,8 @@ use Throwable;
  * Checks made across the pages of a scan, from the summary each desktop page
  * scan saves in a11y_scans.signals: navigation in the same order (3.2.3),
  * the same things named the same way (3.2.4), help in the same place
- * (3.2.6), more than one way to find pages (2.4.5) and where you are
- * (2.4.8). Once a scan has finished, what they find is saved as elements in
+ * (3.2.6), more than one way to find pages (2.4.5), page titles (2.4.2)
+ * and where you are (2.4.8). Once a scan has finished, what they find is saved as elements in
  * a11y_instances like any other rule, so it shows in the issues list, and
  * their outcomes go into the grade.
  */
@@ -30,6 +30,8 @@ class CrossPage
             'help' => 'Help, contact details and chat should be in the same place on every page (PerfWatch check across the pages scanned)'],
         'pw-multiple-ways' => ['criteria' => ['2.4.5'], 'impact' => 'moderate', 'url' => 'multiple-ways',
             'help' => 'There should be more than one way to find a page, such as navigation and search, or a site map (PerfWatch check)'],
+        'pw-page-title' => ['criteria' => ['2.4.2'], 'impact' => 'serious', 'url' => 'page-titled',
+            'help' => 'Each page\'s title must say what the page is about (PerfWatch check across the pages scanned: generic titles, the home page\'s title on other pages, and titles shared or unlike the page\'s main heading)'],
         'pw-location' => ['criteria' => ['2.4.8'], 'impact' => 'minor', 'url' => 'location',
             'help' => 'Pages should show where you are in the site, such as breadcrumbs or the current page marked in the navigation (PerfWatch check)'],
     ];
@@ -104,7 +106,7 @@ class CrossPage
     {
         $outcomes = [];
         $instances = [];
-        foreach (['nav', 'names', 'help', 'ways', 'location'] as $check) {
+        foreach (['nav', 'names', 'help', 'ways', 'titles', 'location'] as $check) {
             [$rule, $outcome, $found] = [self::class, $check]($pages);
             if ($outcome !== null) {
                 foreach (self::RULES[$rule]['criteria'] as $c) {
@@ -298,6 +300,96 @@ class CrossPage
         }
 
         return ['pw-multiple-ways', $found ? 'review' : 'pass', $found];
+    }
+
+    /** Words that say nothing about a page on their own. */
+    private const GENERIC_TITLE = '/^(home|home ?page|untitled|untitled document|document|page|new page|index|welcome|default|title|blank|loading|test)$/i';
+
+    private const ERROR_TITLE = '/\b(40[0-9]|5[0-9]{2})\b|\berror\b|forbidden|access denied|not found|could not be satisfied|just a moment|attention required|are you a robot|page unavailable/i';
+
+    private const STOP = ['the', 'and', 'for', 'with', 'your', 'our', 'you', 'from', 'are', 'all', 'this', 'that', 'how', 'what', 'new', 'page', 'home', 'shop', 'buy', 'online', 'official', 'site', 'website', 'store', 'welcome'];
+
+    /**
+     * 2.4.2: a page other than the home page titled only "Home" or the like, or with the home page's
+     * title, fails. Two pages sharing a title, and a title with no word in common with the page's
+     * main heading, are to check. An empty title is axe's (document-title).
+     */
+    private static function titles(array $pages): array
+    {
+        $with = array_values(array_filter($pages, fn ($p) => array_key_exists('title', $p['page'])));
+        if (! $with) {
+            return ['pw-page-title', null, []];
+        }
+        // Error and bot-check pages say nothing about the site's own titles.
+        $with = array_values(array_filter($with, fn ($p) => ! preg_match(self::ERROR_TITLE, (string) $p['page']['title'])));
+        if (! $with) {
+            return ['pw-page-title', 'looked', []];
+        }
+        $norm = fn (string $t) => trim(preg_replace('/\s+/u', ' ', mb_strtolower($t)));
+        // The home page: "/" or typed Home, otherwise the page with the shortest address (such as /gb/en/).
+        $homeUrl = (collect($with)->first(fn ($p) => $p['path'] === '/' || strcasecmp((string) ($p['page_type'] ?? ''), 'home') === 0)
+            ?? collect($with)->sortBy(fn ($p) => strlen(rtrim($p['path'], '/')))->first())['url'];
+        $isHome = fn ($p) => $p['url'] === $homeUrl;
+        $home = collect($with)->first($isHome);
+        $homeTitle = $home ? $norm((string) $home['page']['title']) : '';
+        // The site's name: the part of the home page's title (or most titles) around a separator that repeats.
+        $parts = fn (string $t) => array_values(array_filter(array_map('trim', preg_split('/\s+[|\-–—:·•]\s+/u', $t)), 'strlen'));
+        $counts = [];
+        foreach ($with as $p) {
+            foreach (array_unique($parts($norm((string) $p['page']['title']))) as $part) {
+                $counts[$part] = ($counts[$part] ?? 0) + 1;
+            }
+        }
+        $site = array_keys(array_filter($counts, fn ($n) => $n >= max(2, intdiv(count($with), 2) + 1)));
+        // A part only counts as the site's name once it's seen beside something else; titles all alike are compared below instead.
+        $site = array_values(array_filter($site, fn ($part) => collect($with)->contains(fn ($p) => count($parts($norm((string) $p['page']['title']))) > 1
+            && in_array($part, $parts($norm((string) $p['page']['title'])), true))));
+        // Words of three letters or more, without a plural s, so "Sofa" matches "Sofas".
+        $words = fn (string $t) => array_values(array_map(fn ($w) => mb_strlen($w) > 3 ? preg_replace('/s$/u', '', $w) : $w, array_diff(
+            array_filter(preg_split('/[^\p{L}\p{N}]+/u', mb_strtolower($t)), fn ($w) => mb_strlen($w) >= 3), self::STOP)));
+        $found = [];
+        $byTitle = [];
+        foreach ($with as $p) {
+            $title = $norm((string) $p['page']['title']);
+            if ($title === '') {
+                continue;
+            }
+            $h1 = (string) ($p['page']['h1'] ?? '');
+            $own = array_values(array_diff($parts($title), $site));
+            $atHome = $isHome($p);
+            $at = ['page' => $p, 'selector' => 'title', 'html' => '<title>'.e(mb_substr((string) $p['page']['title'], 0, 200)).'</title>'];
+            if (! $atHome && (preg_match(self::GENERIC_TITLE, $title) || ($own === [] && $site !== []) || ($homeTitle !== '' && $title === $homeTitle && $norm($h1) !== $norm((string) ($home['page']['h1'] ?? ''))))) {
+                $found[] = $at + ['kind' => 'fail',
+                    'summary' => sprintf('This page is titled “%s”, which %s. Start the title with what this page is about, such as “%s”.',
+                        mb_substr((string) $p['page']['title'], 0, 80), $title === $homeTitle ? 'is the home page’s title' : 'doesn’t say what it’s about',
+                        $h1 !== '' ? mb_substr($h1, 0, 60).' – '.($site[0] ?? 'Site name') : 'Delivery and returns – Site name')];
+
+                continue;
+            }
+            $byTitle[$title][] = $p;
+            // A home page's heading is often a slogan; elsewhere the title should share a word with the heading or the address.
+            $tw = $words(implode(' ', $own ?: [$title]));
+            if (! $atHome && $h1 !== '' && $tw && $words($h1) && ! array_intersect($tw, [...$words($h1), ...$words(urldecode($p['path']))])) {
+                $found[] = $at + ['kind' => 'review',
+                    'summary' => sprintf('The title “%s” has no words in common with the page’s main heading, “%s”. Check the title says what this page is about.',
+                        mb_substr((string) $p['page']['title'], 0, 80), mb_substr($h1, 0, 80))];
+            }
+        }
+        foreach ($byTitle as $title => $same) {
+            $heads = array_unique(array_map(fn ($p) => $norm((string) ($p['page']['h1'] ?? '')), $same));
+            if (count($same) < 2 || count($heads) < 2) {
+                continue;
+            }
+            foreach ($same as $p) {
+                $other = collect($same)->first(fn ($o) => $o['url'] !== $p['url']);
+                $found[] = ['page' => $p, 'selector' => 'title', 'html' => '<title>'.e(mb_substr((string) $p['page']['title'], 0, 200)).'</title>', 'kind' => 'review',
+                    'summary' => sprintf('This page has the same title as %s (“%s”), but different content. Check each title tells the pages apart.', $other['path'], mb_substr((string) $p['page']['title'], 0, 80))];
+            }
+        }
+        $kinds = array_column($found, 'kind');
+
+        // Distinct titles that match their headings still need a person to read them: never a pass.
+        return ['pw-page-title', in_array('fail', $kinds, true) ? 'fail' : ($kinds ? 'review' : 'looked'), $found];
     }
 
     /** 2.4.8 (AAA): breadcrumbs or the current page marked in the navigation, on every page but the home page. */
