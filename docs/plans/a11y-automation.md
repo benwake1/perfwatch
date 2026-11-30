@@ -1,6 +1,6 @@
 # Accessibility scanner: automating the "needs a person" criteria
 
-Status: batches 1 to 3 and both rounds of follow-ups are built, merged (PR #1, `32eab0a`) and live since 2026-11-26; page tiers and parallel scans live since 2026-11-27. The next round (speed, reliability, fewer questions for a person, touch and screen reader) is planned at the end, not started.
+Status: batches 1 to 3 and both rounds of follow-ups are built, merged (PR #1, `32eab0a`) and live since 2026-11-26; page tiers and parallel scans live since 2026-11-27. The next round (speed, reliability, fewer questions for a person, touch and screen reader) is planned at the end; its first step (scan timings, settle by quiet) is live since 2026-11-30 (`fc5f5d1`).
 
 ## Why
 
@@ -163,7 +163,7 @@ Still for a person, with no plan to automate: 1.3.6, 2.2.3, 2.2.5, 2.2.6, 2.5.6,
 
 ## Next round: speed, reliability, fewer questions, touch and screen reader (planned 2026-11-30)
 
-Not started. The aim: scans that take less time, give the same answer twice, and leave a person fewer questions, each of which is quicker to answer. Also closer simulation of a phone and of a screen reader.
+Started 2026-11-30: step 1 of the order of work is done and live. The aim: scans that take less time, give the same answer twice, and leave a person fewer questions, each of which is quicker to answer. Also closer simulation of a phone and of a screen reader.
 
 **No paid AI model.** Nothing in this round sends page content to an outside service or costs money per scan. Instead of a model judging, this round relies on four things:
 1. more rules that decide on their own (C1);
@@ -274,10 +274,16 @@ Today Guidepup's Virtual Screen Reader reads each page once, top to bottom, work
 
 ### Order of work
 
-1. `a11y:timings` plus the System status table. Read live numbers.
-2. Speed: settle by quiet (done), reduced motion in a second tab, then fewer look-alikes in hover and changing controls. Time again on the calibration sites.
-3. Reliability: steady pages, retry and disagreement, showing what didn't run, weekly calibration.
-4. C1 rules, in this order: `pw-contrast-pixels`, `pw-link-purpose`, `pw-alt-quality`, `pw-page-title`, `pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`, `pw-dialog-focus`, then the rest.
+Reordered 2026-11-30: fewer questions for a person comes before more speed work. It was the bigger complaint, and once the settle change was in, the speed left to win was mostly on full-tier pages.
+
+1. ~~`a11y:timings` plus the System status table~~ and ~~settle by quiet~~: done, live 2026-11-30 (`fc5f5d1`). After a week of live scans, read `a11y:timings` and check its order against the measurements in A.
+2. C1 rules that settle questions now left to a person, in this order, each with a broken and a fixed fixture and a calibration run before shipping:
+   1. `pw-contrast-pixels`: usually the biggest pile of "needs review".
+   2. `pw-link-purpose`, `pw-alt-quality`, `pw-page-title`.
+   3. `pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`.
+   4. `pw-dialog-focus`, then the rest of C1.
+3. Reliability: steady pages, scanning a page again when checks time out (and when two runs disagree), showing which checks didn't finish, weekly calibration. Calibration should note that Wikipedia shows its fundraising banner (`.frb-*`) on some loads and not others, so its counts vary.
+4. Speed, guided by the live timings: reduced motion in a second tab, then fewer look-alikes in hover and changing controls. Time again on the calibration sites.
 5. C3 evidence and C4 per-item answers (app and UI work).
 6. Touch (D), then the screen reader navigation modes (E).
 
