@@ -477,7 +477,8 @@ function SettingsForm({
                 .map((h) => (
                   <span key={h.host} className="block">
                     Left out this week: {h.host} (
-                    {h.views.toLocaleString()} page views).{" "}
+                    {h.views.toLocaleString()} page{" "}
+                    {h.views === 1 ? "view" : "views"}).{" "}
                     <button
                       type="button"
                       className="text-primary hover:underline"
