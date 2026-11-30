@@ -36,7 +36,40 @@ export const VIEWPORTS = {
 export const MAX_NODES_PER_RULE = 200;
 export const MAX_INSTANCES = 2000;
 const LOAD_TIMEOUT = 45000;
-const SETTLE_MS = 1500;
+/** After load: wait until the page has stopped changing for QUIET_MS, but never longer than SETTLE_MS (the fixed wait this replaced). */
+export const SETTLE_MS = 1500;
+export const QUIET_MS = 300;
+
+/**
+ * Run in the page: resolves once web fonts have loaded and nothing has been
+ * added, removed or re-classed for `quiet` ms, or after `max` ms whatever is
+ * still changing (carousels, tickers). Returns how long it waited.
+ */
+/* c8 ignore start */
+export function settleInPage({ quiet, max }) {
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    let timer;
+    const done = () => { obs.disconnect(); clearTimeout(timer); clearTimeout(cap); resolve(Math.round(performance.now() - t0)); };
+    const again = () => { clearTimeout(timer); timer = setTimeout(() => document.fonts.ready.then(done), quiet); };
+    const obs = new MutationObserver(again);
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'aria-hidden', 'src', 'srcset'] });
+    const cap = setTimeout(done, max);
+    again();
+  });
+}
+/* c8 ignore stop */
+
+/** Wait for the page to settle (see settleInPage); if that fails, the old fixed wait. Returns the ms waited. */
+export async function settle(page, { quiet = QUIET_MS, max = SETTLE_MS } = {}) {
+  const t0 = Date.now();
+  try {
+    return await page.evaluate(settleInPage, { quiet, max });
+  } catch {
+    await new Promise((r) => setTimeout(r, Math.max(0, max - (Date.now() - t0))));
+    return Date.now() - t0;
+  }
+}
 
 /** "wcag1410" → "1.4.10". Other tags (wcag2aa, cat.color, ACT ids) give nothing. */
 export function criterionOf(tag) {
@@ -268,10 +301,11 @@ export async function scanPage(url, device, { auth = null, guard = createGuard()
     if (guard.blocked.some((b) => b.type === 'Document')) throw new Error(blockedMessage(guard));
     if (!res) throw new Error('The page did not answer');
     if (res.status() >= 400) throw new Error(`The page answered ${res.status()}`);
-    await new Promise((r) => setTimeout(r, SETTLE_MS));
+    const settled = await settle(page);
     await page.evaluate(axe());
     const runAxe = () => page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE });
     const results = await runAxe();
+    results.signals = { ...results.signals, settled };
     const finalUrl = page.url();
     if (extras) await runExtras(page, device, results, runAxe, log, { interact, flashes: recordFlashes, tier: tierOf({ tier, heavy }), url: finalUrl });
     return { results, finalUrl };

@@ -1228,6 +1228,23 @@ class AccessibilityTest extends TestCase
         $this->actingAs($this->admin())->get('/status')->assertOk()->assertInertia(fn ($p) => $p->where('noisy', [['rule' => 'pw-reflow', 'marked' => 1, 'found' => 2]])->etc());
     }
 
+    public function test_scan_times_are_listed_per_page_and_per_check(): void
+    {
+        $this->artisan('a11y:timings')->expectsOutputToContain('No accessibility scans')->assertSuccessful();
+        $task = $this->task($this->site());
+        $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT], signals: ['tier' => 'full', 'steps' => ['keyboard' => 3000, 'hover' => 20004]]);
+        $this->scanRow($task, '/p/1', 'desktop', [self::IMAGE_ALT], signals: ['tier' => 'full', 'steps' => ['keyboard' => 1000]]);
+        $this->scanRow($task, '/', 'mobile', [], error: 'The page answered 500');
+
+        $this->artisan('a11y:timings')
+            ->expectsTable(['Device', 'Tier', 'Pages', 'p50 s', 'p90 s', 'Errors'], [['desktop', 'full', 2, 1, 1, 0], ['mobile', 'untyped', 1, 1, 1, 1]])
+            ->expectsTable(['Device', 'Check', 'Pages', 'Average s', 'p90 s', 'Ran out of time'], [['desktop', 'hover', 1, 20, 20, 1], ['desktop', 'keyboard', 2, 2, 2.8, 0]])
+            ->assertSuccessful();
+        $this->actingAs($this->admin())->get('/status')->assertOk()->assertInertia(fn ($p) => $p
+            ->where('a11yTimings.steps.0', ['device' => 'desktop', 'step' => 'hover', 'runs' => 1, 'avg' => 20, 'p90' => 20, 'timedOut' => 1])
+            ->has('a11yTimings.pages', 2)->etc());
+    }
+
     public function test_marks_follow_an_issue_whose_id_changed(): void
     {
         $site = $this->site();

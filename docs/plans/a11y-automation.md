@@ -1,6 +1,6 @@
 # Accessibility scanner: automating the "needs a person" criteria
 
-Status: plan, not started; decisions agreed (see the end). Branch `a11y-scanner` (last commit `f0596aa`). Nothing deployed; don't deploy until we're happy it's correct.
+Status: batches 1 to 3 and both rounds of follow-ups are built, merged (PR #1, `32eab0a`) and live since 2026-11-26; page tiers and parallel scans live since 2026-11-27. The next round (speed, reliability, fewer questions for a person, touch and screen reader) is planned at the end, not started.
 
 ## Why
 
@@ -160,3 +160,129 @@ Still for a person, with no plan to automate: 1.3.6, 2.2.3, 2.2.5, 2.2.6, 2.5.6,
 - **Screwfix's search field (1.53:1) is a real 1.4.11 failure:** a #d1d1d1 border on a white header, with only a faint inset shadow besides.
 - **Faster scans:** hover, key shortcuts and reduced motion run on two pages of each page type (the second in case the first fails), not every page. They look at what a template does; on PerfWatch's own pages they took a quarter to two thirds of a desktop page's scan time.
 - **Lighter checks on later pages (2026-11-27):** each page has a tier by its place among the pages of its type: full on the first two, standard (no hover, key shortcuts or reduced motion) up to the fifth, then light, which also leaves out page states, changing controls, form errors, pictures, orientation and flashes. Timed on 10 public sites: axe alone 4.7 s desktop / 4.3 s mobile, every check 16.2 s / 9.1 s; a light page is about 11 s for both devices against about 20 s standard. A release scan keeps each page's tier, and its comparison leaves out pages checked differently. Pages with no type still get every check.
+
+## Next round: speed, reliability, fewer questions, touch and screen reader (planned 2026-11-30)
+
+Not started. The aim: scans that take less time, give the same answer twice, and leave a person fewer questions, each of which is quicker to answer. Also closer simulation of a phone and of a screen reader.
+
+**No paid AI model.** Nothing in this round sends page content to an outside service or costs money per scan. Instead of a model judging, this round relies on four things:
+1. more rules that decide on their own (C1);
+2. free tools that run inside the worker (C2);
+3. evidence collected during the scan, so a person answers in seconds (C3);
+4. answers that are remembered per element, not per criterion (C4).
+
+### A. Speed
+
+Full-tier desktop pages measured 2026-11-30: gov.uk 8.9 s, Gymshark 18.6 s, Wikipedia 20.1 s, Allbirds 25.7 s. The slowest checks were reduced motion (1 to 8 s), hover (up to 4.7 s), changing controls (up to 5.6 s), page states (1.3 to 3.3 s) and the form reload (3.4 s). Mobile pages took 5.8 to 8.3 s. Timings already known: axe alone takes 4.7 s on desktop and 4.3 s on mobile. Every check takes 16.2 s on desktop and 9.1 s on mobile. A light page takes about 11 s for both devices. All of these include loading the page. Each scan records every step's time in `signals.steps`, so measure before and after each change.
+
+| Change | Where | Why |
+|---|---|---|
+| **Show step times.** A `php artisan a11y:timings [--days=7]` command and a table on System status: average and p90 per step and device, and how often each step hit its 20 s limit. | `a11y_scans.signals` | Spend effort where the time actually goes. |
+| ~~**One Chrome per worker slot.**~~ Measured 2026-11-30 in the worker: launching and killing Chrome costs about 0.5 s a page, and a fresh context in a shared Chrome about 0.06 s, so the saving is about 3% of a desktop page. Contexts are incognito, so the HTTP cache isn't shared either. Not worth having one SSRF guard serve several jobs' contexts. Revisit only if pages get much faster. | `withPage` in `tasks.js` | |
+| ~~**Shorter load wait.**~~ Measured: `networkidle2` took 0.8 to 5 s on gov.uk, Gymshark, Allbirds, Patagonia and Screwfix. `load` plus 500 ms of quiet (capped at 5 s) was no quicker, and on Gymshark it was slower (6.8 s against 2.4 s). Kept as it is. | `scanPage` | |
+| **Settle by quiet, not a fixed wait.** Done: the fixed 1.5 s pause after load is now "fonts loaded and no elements added, removed or re-classed for 300 ms", capped at the same 1.5 s, so it's never slower than before. Saves up to 1.2 s on every page and device. Each scan records the wait in `signals.settled`. | `settle` in `a11y.js` | Runs on every page, light ones included. |
+| ~~**Screen reader step.**~~ Measured: 1,500 lines on a long Wikipedia article in 135 ms. Not slow; no change. | `screen-reader.js` | |
+| **Check shared parts once per scan.** Once the first full page of a scan has checked the header, footer and cookie banner, standard and light pages pass `exclude` for those landmarks to axe and the text checks. The issue for the shared component already groups across pages, so nothing is lost. | `inPage`, the job carries the excludes | The same markup is checked on every page today. |
+| **Reduced motion without waiting for a reload.** The slowest check measured: 1 to 8 s on a full desktop page (Gymshark 7.9 s, Allbirds 5.8 s, Wikipedia 4.2 s). Toggling the setting on the loaded page would miss one-shot reveal animations that already ran and scripts that read the setting at start-up, so it could pass pages that should fail. Instead, open a second tab with `prefers-reduced-motion: reduce` at the start of the checks, guarded like the first, so it loads while the other checks run. Measure it when the step comes. | `reducedMotion`, `runExtras` | Full-tier pages only, but it's their slowest step. |
+| **Per-site limit on parallel scans** (already a known gap). Spread one site's pages across worker slots, at most 2 at a time per site. | worker queue | One big site shouldn't hold up the rest, or overload its own server. |
+
+The target is a standard desktop page at or under about 10 s, down from about 16 s. After the settle change, the next biggest wins are reduced motion in a second tab, then the hover and changing-controls checks (look at fewer look-alike elements).
+
+### B. Reliability
+
+- **Steady pages.** Before the checks run, pause CSS animations and transitions, pause autoplaying video and stop carousels from auto-advancing. Do this with a stylesheet that the motion checks remove for their own step, and by sending a `visibilitychange` to timers. Block known chat widgets and ad frames by host (a list in the worker), but not first-party scripts.
+- **Retry once.** If a page errors, or more than 2 of its steps hit the time limit, scan it once more at the end of the scan. If the two runs disagree on a judge rule, record the outcome as `review`, with "Result changed between two runs" and both results, never as a pass.
+- **Show what didn't run.** Each page records the steps that were skipped or timed out (they're already in `signals`). The page list and the criteria list show "3 of 22 checks didn't finish on this page". A criterion whose only rule didn't run says "not tested", as it does now.
+- **Calibration on a schedule.** Run `make a11y-calibrate` weekly against the 11 public sites plus the fixtures. Store each rule's count per site, and flag any rule whose count moves by more than 50% with no axe or worker change. This catches upgrades and site changes that make a rule noisy.
+- **Fixture per new rule.** As before, a broken and a fixed fixture, and tests that assert both.
+
+### C. Fewer questions for a person, without an AI model
+
+#### C1. New rules that can decide
+
+| Rule | Criteria | Strength | What it does |
+|---|---|---|---|
+| `pw-contrast-pixels` | 1.4.3, 1.4.6 | judge | Takes the elements axe leaves as `color-contrast` "needs review": text over images, gradients or overlapping elements. For each one, screenshot its box twice, once with the text showing and once with the text made `color: transparent`. Sample the background under the glyphs from the second shot and the text colour from the difference, then work out the worst contrast with axe's formula. **Fail** under 4.5:1 (3:1 for large text), **pass** above it with 0.3 to spare, **review** in between or when the background is busy (high variance). This is usually the biggest group of "needs review". |
+| `pw-resize-text` | 1.4.4 | judge for clipping, hint for overlap | Set the root font size to 200% (`html { font-size: 200% }`, plus text zoom through CDP `Emulation.setPageScaleFactor` where pages use px). **Fail** when text in an `overflow: hidden` box gets cut off (`scrollHeight > clientHeight` and the box's text was fully visible before). **Hint** when two text boxes overlap that didn't before. Desktop only. |
+| `pw-link-purpose` | 2.4.4, 2.4.9 (AAA) | judge, hint | A list of generic link text ("read more", "more", "click here", "here", "learn more", "find out more", "details", "view", "shop now"), English only. **2.4.4 fail** if a generic link has no `aria-label`, `aria-labelledby` or `aria-describedby`, and no enclosing sentence, list item, table cell or nearby heading that WCAG accepts as context. **Hint** when that context exists, for a person to check it's enough. **2.4.9 fail** if the same text goes to different destinations on one page, or for any generic link. The links list in the screen reader view (E) serves as the evidence. |
+| `pw-alt-quality` | 1.1.1 | judge for the obvious cases, hint for the rest | **Fail:** alt text that is a file name (`.jpg`, `.png` and so on, `IMG_1234`, `DSC0001`, a hash) or a placeholder (`image`, `photo`, `picture`, `graphic`, `banner`, `untitled`, `alt`). **Hint:** alt starting "image of" or "picture of"; alt over 150 characters; the same alt on different images on one page, except inside a product grid; alt that repeats the link or caption text right next to it; the same `src` with different alt on different pages. |
+| `pw-page-title` | 2.4.2 | judge, hint | Across pages: **fail** for an empty title, or a generic one ("Home", "Untitled", "Document", "Page", or only the site's name) on a page that isn't the home page. **Hint** when two pages with different main content share a title, or when the title shares no word with the page's `h1`. |
+| `pw-language` | 3.1.1, 3.1.2 | judge for the page, hint for parts | Uses `franc`, which runs locally (C2). **3.1.1 fail** if 200 or more words of main text are clearly in a different language from `<html lang>`. **3.1.2 hint** for blocks of 30 or more words in another language with no `lang` on them or an ancestor. |
+| `pw-autocomplete-purpose` | 1.3.5 | judge for strong matches, hint for the rest | Works out what a field asks for from its `type`, `name`, `id` and label words (email, phone or tel, given name, surname, postcode or zip, address line, country, organisation, card name). **Fail** when the field clearly collects that and has no `autocomplete`, or the wrong one. **Hint** for weaker matches. Skips search fields and fields inside a grid of filters. |
+| `pw-label-in-name` | 2.5.3 | judge | Turns on axe's experimental `label-content-name-mismatch`, plus our own check: for links and buttons with visible text and an `aria-label`, **fail** when the accessible name doesn't contain the visible text (ignoring case and punctuation). |
+| `pw-clickable-not-focusable` | 2.1.1, 4.1.2 | judge | Uses the CDP listeners helper. **Fail** for elements with `click`, `mousedown` or `pointerdown` listeners that aren't focusable and have no interactive role, and aren't inside a focusable element that has its own listener. This covers `div` and `span` buttons, swatch pickers and card links. |
+| `pw-widget-keys` | 2.1.1, 4.1.2 | judge | For disclosure buttons (`aria-expanded`), tabs (`role=tab`), menu buttons and accordions outside the deny-list: focus, then press Enter, then Space (arrow keys for tabs). **Fail** if the click opens it but the keys don't, or if the content changes and `aria-expanded` or `aria-selected` doesn't. Runs inside `guarded()`, then puts things back. |
+| `pw-colour-only` | 1.4.1 | hint | Uses the form-errors step. Flag invalid fields whose only visible change is colour: compare the screenshots before and after, and check whether new text or an icon appeared. Also flag links inside text where `link-in-text-block` passed only on colour contrast and there's no underline when hovered or focused. |
+| `pw-reading-order` | 1.3.2 | hint | Compares the DOM reading order of main content blocks with their visual order (top to bottom, then by column). Flag blocks placed more than one screen above where they're read, or moved by CSS `order`, `flex-direction: *-reverse` or absolute positioning. Same idea as `pw-focus-order`, but for content. |
+| `pw-dialog-focus` | 2.4.3, 2.1.2 | judge | Uses page states. When a dialog or drawer opens: **fail** if focus doesn't move into it, if Tab leaves it while it's modal (`aria-modal` or a background made inert), or if focus doesn't come back to the trigger after Escape or close. Also listed as "next" in `a11y.md`. |
+
+Each one gets a fixture case, a `fixes.json` entry and `checks.json` wording, as in the earlier batches. Rules that only decide in English (`pw-link-purpose`) record no outcome on other pages.
+
+#### C2. Free tools that run inside the worker
+
+Nothing here charges per use. They cost image size, memory and scan time instead, so measure each one.
+- **`franc`** (MIT, about 1 MB of data, pure JS) detects language for `pw-language`. Cheap, so use it.
+- **Tesseract OCR (`tesseract.js` with the "fast" English data, roughly 15 MB).** Reconsider the earlier "no OCR" decision for two cases only: text inside banner images (1.4.5) and text over images when `pw-contrast-pixels` can't find the glyphs. Run it on at most 5 images per page, and only on full-tier pages. Decide after measuring image size and time; until then keep the existing hint.
+- **A small local image model (CLIP, quantised ONNX, about 90 to 150 MB, CPU only).** It scores how well alt text matches its image, and that score could **sort** the 1.1.1 review list (worst matches first). It would never pass or fail anything. Leave it out of this round. Note it here in case C3 shows that sorting matters. Check `df -h` on the server and the worker's memory limit before trying it.
+
+#### C3. Evidence collected during the scan, so a person answers in seconds
+
+The by-hand panel already has steps and space for screenshots. The scan should fill that space itself, so a person looks at one panel instead of going to the site:
+
+| Criterion | Evidence the scan collects |
+|---|---|
+| 1.1.1 | A grid of every distinct image across the scan (deduplicated by `src`), each with its alt text, page and `pw-alt-quality` flag. Flagged images come first. |
+| 2.4.4, 2.4.9 | A table of distinct link text → destination → pages, with generic and duplicate text marked. |
+| 2.4.2 | Every page's title next to its `h1`. |
+| 2.4.6, 1.3.1 | The headings outline per page type (already in the page summary). |
+| 1.4.1 | A greyscale screenshot of each page type (CSS `filter: grayscale(1)`). |
+| 1.4.4 | A screenshot at 200% text size, with clipped boxes outlined. |
+| 1.3.2, 2.4.3 | Tab order drawn as numbered dots over a screenshot. This was already proposed in `a11y.md` and the keyboard walk already has the order. |
+| 2.4.7, 1.4.11 | A strip of cropped images, each element shown unfocused and then focused. |
+| 3.3.1, 3.3.3 | The error messages the form-errors step found, with a screenshot of each form after the empty submit. |
+| 1.2.x | Every player found, with a poster or thumbnail, and whether it has a captions track. |
+
+Store the images in the existing shots table, keyed by scan and criterion. Each image costs space, so cap them at about 30 per criterion per scan and keep only the latest scan's set.
+
+#### C4. Ask about each thing once, not each criterion every year
+
+- **Answers per item, not only per criterion.** For 1.1.1 and 2.4.4, a person marks each image or link in the grid as fine or not. Key the answer on `src` plus alt (images) or text plus destination (links). The next scan asks only about items it hasn't seen before: "4 new images since the last check", not the whole criterion again. The criterion passes when every item has an answer and none failed. Where items aren't meaningful (2.2.x), the 12-month expiry stays.
+- **Marking things stale.** A criterion is marked stale when its items change, not only after a release. Today's release, page-type and element-count signals stay as they are.
+- **Known third-party widgets.** Add a small hand-curated list in `resources/a11y/widgets.json` of common embeds. Examples: YouTube, Vimeo, OneTrust, Cookiebot, Klaviyo, Trustpilot, Magento Luma's minicart and swatches. For each one, record which criteria it affects and the known answer, plus a version check where the vendor exposes one. The scan says "known: YouTube's player has captions controls; check the captions themselves". It never turns that into a pass on its own. Only structure is recorded, never a site's content.
+- **Quicker answering in the panel.** Keyboard shortcuts (J/K to move, P/F/N for pass, fail, not on these pages) and answering several selected items at once.
+
+### D. Touch devices
+
+The mobile scan already uses `isMobile`, `hasTouch`, a phone user agent and a device scale factor of 2. It also checks gestures, target size, orientation and reflow. Additions:
+- **Check what the emulation actually covers.** Add a test that `matchMedia('(hover: none)')` and `('(pointer: coarse)')` are true on the mobile viewport. If they aren't, set them with `Emulation.setEmulatedMedia` features. Don't assume either way.
+- **Real taps.** On mobile, page states open menus, drawers and the basket with `page.touchscreen.tap()` (touch events), not mouse clicks. **Fail** (`pw-touch-only-hover`, 2.1.1 and 1.4.13) if a menu opens on desktop hover but not on a tap on mobile.
+- **On-screen keyboard.** On mobile, focus each text field, shrink the viewport height by 45% (about what a phone keyboard takes), and **fail** 2.4.11 if the focused field ends up hidden behind a fixed footer or bar.
+- **Swipe for real.** For carousels that `pw-gestures` found, drag with touch events (`Input.dispatchTouchEvent`). Record whether the slide changed, so the hint can say "swiping works; check the buttons or dots do the same".
+- **More sizes.** A 360 px phone (common on Android) and a 768 px tablet with touch, as optional devices per site and off by default, because each one adds a full pass per page.
+- **Safari's engine (WebKit through Playwright).** Not this round. `a11y.md` already covers why; it's a separate browser stack and a larger image.
+
+### E. Screen reader
+
+Today Guidepup's Virtual Screen Reader reads each page once, top to bottom, working out its announcements from the DOM. Changes:
+- **Read from Chrome's accessibility tree.** Use `Accessibility.getFullAXTree` over CDP, or `page.accessibility.snapshot({ interestingOnly: false })`. That's what NVDA, JAWS and VoiceOver receive from Chrome, so names and roles come from the browser's own work: CSS generated content, `aria-hidden`, `display: contents` and shadow DOM. It takes milliseconds, not up to 20 s. Generate the "link, Pricing" lines ourselves in the same wording as today. During calibration, run both and compare. Drop Guidepup once they agree on the 11 sites, or keep it only for its wording.
+- **Navigate the way screen reader users do.** Few read top to bottom. Record, per page:
+  - **lists**: headings, landmarks, links (out of context, which is the evidence for 2.4.4 and 2.4.9) and form fields, as a screen reader's rotor or elements list shows them;
+  - **Tab mode**: the announcement at each Tab stop (role, name, state, description), merged into the keyboard walk. **Fail** 4.1.2 when a focused element has no name, or has a widget role but its state (`aria-expanded`, `aria-checked`, `aria-selected`) is missing;
+  - **actions**: for disclosures, tabs and dialogs that `pw-widget-keys` and `pw-dialog-focus` touch, the tree before and after. **Fail** when the state the user would hear doesn't change. Record what a live region announced (the status-messages recorder already sees the text).
+- **The screen reader view in the app** gets a tab for each mode (Read, Headings, Landmarks, Links, Forms, Tab), so a person checks 1.3.1, 2.4.6 and 4.1.2 from there.
+- **Real VoiceOver or NVDA:** unchanged from `a11y.md`. It would be an opt-in runner on a Mac for a few key journeys a month, not every page. Not this round.
+
+### Order of work
+
+1. `a11y:timings` plus the System status table. Read live numbers.
+2. Speed: settle by quiet (done), reduced motion in a second tab, then fewer look-alikes in hover and changing controls. Time again on the calibration sites.
+3. Reliability: steady pages, retry and disagreement, showing what didn't run, weekly calibration.
+4. C1 rules, in this order: `pw-contrast-pixels`, `pw-link-purpose`, `pw-alt-quality`, `pw-page-title`, `pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`, `pw-dialog-focus`, then the rest.
+5. C3 evidence and C4 per-item answers (app and UI work).
+6. Touch (D), then the screen reader navigation modes (E).
+
+### Decisions needed
+
+- Whether OCR earns its image size (C2). Measure first.
+- Whether the extra 360 px and 768 px devices are offered per site.
+- The steady-page block list for chat and ad hosts: keep it short, and say on each scan that they were blocked.

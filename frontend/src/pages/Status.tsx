@@ -24,6 +24,10 @@ type Props = {
   status: { level: HealthLevel; checks: Check[]; checkedAt: string };
   urls: { flush: string; clearLocks: string; testBeacon: string; testMail: string };
   noisy: { rule: string; marked: number; found: number }[];
+  a11yTimings: {
+    pages: { device: string; tier: string; pages: number; p50: number; p90: number; errors: number }[];
+    steps: { device: string; step: string; runs: number; avg: number; p90: number; timedOut: number }[];
+  };
 };
 
 const HEADLINE: Record<HealthLevel, string> = {
@@ -40,7 +44,7 @@ const ACTION_LABEL = {
   testMail: "Send a test email",
 };
 
-export default function Status({ status, urls, noisy }: Props) {
+export default function Status({ status, urls, noisy, a11yTimings }: Props) {
   const { errors } = usePage<SharedProps>().props;
   const groups: { title: string; keys: (k: string) => boolean }[] = [
     { title: "Collecting data", keys: (k) => ["ingest", "worker"].includes(k) || k.startsWith("job-") },
@@ -110,7 +114,73 @@ export default function Status({ status, urls, noisy }: Props) {
           </table>
         </Section>
       )}
+      {a11yTimings.pages.length > 0 && <A11yTimings t={a11yTimings} />}
     </PlainShell>
+  );
+}
+
+const TH = "py-1.5 pr-3 font-medium";
+const TD = "py-1.5 pr-3 text-right tabular-nums";
+
+/** Where accessibility scans spend their time over the last 7 days, to see which checks to speed up. */
+function A11yTimings({ t }: { t: Props["a11yTimings"] }) {
+  const devices = [...new Set(t.steps.map((s) => s.device))];
+  return (
+    <Section
+      title="Accessibility scan times"
+      description="The last 7 days, across every site. A page’s time covers opening it and every check; each check has 20 seconds before it’s skipped. Also: php artisan a11y:timings."
+    >
+      <table className="w-full text-sm">
+        <caption className="sr-only">Time per page</caption>
+        <thead className="text-left text-xs text-muted-foreground">
+          <tr>
+            <th scope="col" className={TH}>Device</th>
+            <th scope="col" className={TH}>Checks</th>
+            <th scope="col" className={cn(TH, "text-right")}>Pages</th>
+            <th scope="col" className={cn(TH, "text-right")}>Median</th>
+            <th scope="col" className={cn(TH, "text-right")}>Slowest 10%</th>
+            <th scope="col" className="py-1.5 text-right font-medium">Errors</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {t.pages.map((r) => (
+            <tr key={r.device + r.tier}>
+              <td className="py-1.5 pr-3 capitalize">{r.device}</td>
+              <td className="py-1.5 pr-3 capitalize">{r.tier}</td>
+              <td className={TD}>{r.pages}</td>
+              <td className={TD}>{r.p50} s</td>
+              <td className={TD}>{r.p90} s</td>
+              <td className="py-1.5 text-right tabular-nums">{r.errors}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {devices.map((d) => (
+        <table key={d} className="mt-4 w-full text-sm">
+          <caption className="pb-1 text-left text-xs font-medium capitalize text-muted-foreground">{d} checks, slowest first</caption>
+          <thead className="text-left text-xs text-muted-foreground">
+            <tr>
+              <th scope="col" className={TH}>Check</th>
+              <th scope="col" className={cn(TH, "text-right")}>Pages</th>
+              <th scope="col" className={cn(TH, "text-right")}>Average</th>
+              <th scope="col" className={cn(TH, "text-right")}>Slowest 10%</th>
+              <th scope="col" className="py-1.5 text-right font-medium">Ran out of time</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {t.steps.filter((s) => s.device === d).map((r) => (
+              <tr key={r.step}>
+                <td className="py-1.5 pr-3">{r.step}</td>
+                <td className={TD}>{r.runs}</td>
+                <td className={TD}>{r.avg} s</td>
+                <td className={TD}>{r.p90} s</td>
+                <td className={cn("py-1.5 text-right tabular-nums", r.timedOut > 0 && "text-poor")}>{r.timedOut}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </Section>
   );
 }
 
