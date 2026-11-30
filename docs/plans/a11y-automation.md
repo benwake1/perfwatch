@@ -278,7 +278,7 @@ Reordered 2026-11-30: fewer questions for a person comes before more speed work.
 
 1. ~~`a11y:timings` plus the System status table~~ and ~~settle by quiet~~: done, live 2026-11-30 (`fc5f5d1`). After a week of live scans, read `a11y:timings` and check its order against the measurements in A.
 2. C1 rules that settle questions now left to a person, in this order, each with a broken and a fixed fixture and a calibration run before shipping:
-   1. ~~`pw-contrast-pixels`~~: built 2026-11-30, not yet deployed. See "How `pw-contrast-pixels` turned out" below.
+   1. ~~`pw-contrast-pixels`~~: done, live 2026-11-30 (`2b3a869`, `0776f26`). See "How `pw-contrast-pixels` turned out" below.
    2. `pw-link-purpose`, `pw-alt-quality`, `pw-page-title`.
    3. `pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`.
    4. `pw-dialog-focus`, then the rest of C1.
