@@ -25,7 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn () => route('login'));
         $middleware->redirectUsersTo('/');
         // AuthenticateSession: a password change signs the account out everywhere else.
-        $middleware->web(append: [\Illuminate\Session\Middleware\AuthenticateSession::class, \App\Http\Middleware\HandleInertiaRequests::class, \App\Http\Middleware\SiteAccess::class, \App\Http\Middleware\RequireTwoFactor::class]);
+        $middleware->web(append: [\Illuminate\Session\Middleware\AuthenticateSession::class, \App\Http\Middleware\HandleInertiaRequests::class, \App\Http\Middleware\SiteAccess::class, \App\Http\Middleware\RequireTwoFactor::class, \App\Http\Middleware\CanonicalSiteUrl::class]);
         $middleware->alias(['auth.share' => \App\Http\Middleware\AuthOrShareLink::class]);
         // Check access before route model binding, so guests can't probe which site ids exist.
         $middleware->prependToPriorityList(\Illuminate\Routing\Middleware\SubstituteBindings::class, \App\Http\Middleware\AuthOrShareLink::class);

@@ -18,7 +18,7 @@ class SiteAccess
         $user = $request->user();
         $site = $request->route()?->parameter('site');
         if ($user instanceof \App\Models\User && $site !== null) {
-            $id = $site instanceof Site ? $site->id : (ctype_digit((string) $site) ? (int) $site : null);
+            $id = $site instanceof Site ? $site->id : Site::idFromRouteKey((string) $site);
             abort_unless($id !== null && $user->canSee($id), 404);
         }
 

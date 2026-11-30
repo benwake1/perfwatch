@@ -436,7 +436,7 @@ class Scans
 
         return \App\Models\Deploy::where('site_id', $task->site_id)->where('kind', 'release')
             ->whereBetween('deployed_at', [$prev->created_at, $task->created_at])->latest('deployed_at')->limit($limit)->get()
-            ->map(fn ($d) => ['release' => $d->release, 'at' => $d->deployed_at->format('j M, H:i'), 'href' => route('site.release', [$task->site_id, $d], false)])->all();
+            ->map(fn ($d) => ['release' => $d->release, 'at' => $d->deployed_at->format('j M, H:i'), 'href' => route('site.release', [$task->site, $d], false)])->all();
     }
 
     /**

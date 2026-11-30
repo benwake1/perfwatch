@@ -287,7 +287,7 @@ class LabTasksTest extends TestCase
 
         $res = $this->actingAs($admin)->postJson(route('report.pdf', $site), ['month' => gmdate('Y-m')])->assertStatus(202);
         $job = collect($this->queued)->firstWhere('queue', 'perf:pdf_jobs');
-        $this->assertStringStartsWith('/report-render/'.$site->id.'?', $job['path']);
+        $this->assertStringStartsWith('/report-render/'.$site->getRouteKey().'?', $job['path']);
         $this->getJson($res->json('url'))->assertStatus(202);
 
         $store["perf:pdf:{$job['id']}:data"] = base64_encode('%PDF-1.7 test');
