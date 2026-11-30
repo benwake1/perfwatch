@@ -278,7 +278,7 @@ Reordered 2026-11-30: fewer questions for a person comes before more speed work.
 
 1. ~~`a11y:timings` plus the System status table~~ and ~~settle by quiet~~: done, live 2026-11-30 (`fc5f5d1`). After a week of live scans, read `a11y:timings` and check its order against the measurements in A.
 2. C1 rules that settle questions now left to a person, in this order, each with a broken and a fixed fixture and a calibration run before shipping:
-   1. `pw-contrast-pixels`: usually the biggest pile of "needs review".
+   1. ~~`pw-contrast-pixels`~~: built 2026-11-30, not yet deployed. See "How `pw-contrast-pixels` turned out" below.
    2. `pw-link-purpose`, `pw-alt-quality`, `pw-page-title`.
    3. `pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`.
    4. `pw-dialog-focus`, then the rest of C1.
@@ -286,6 +286,18 @@ Reordered 2026-11-30: fewer questions for a person comes before more speed work.
 4. Speed, guided by the live timings: reduced motion in a second tab, then fewer look-alikes in hover and changing controls. Time again on the calibration sites.
 5. C3 evidence and C4 per-item answers (app and UI work).
 6. Touch (D), then the screen reader navigation modes (E).
+
+### How `pw-contrast-pixels` turned out
+
+Built 2026-11-30 in `lab-worker/a11y-contrast.js`, run as the step "contrast over images" right after the page summary (every tier, both devices, before anything opens menus or outlines elements).
+
+- **What it measures.** The elements axe leaves as `color-contrast` "needs review" (not ones seen only in a page state, frames or shadow DOM), up to 30 a page. It groups them by where they are on the page and scrolls each group into view. Then it takes three pictures of the area: as it is, with the text `color: transparent`, and as it is again. Pixels that changed between the first two are the letters, and the second picture gives what's under them. The text colour comes from the style when it's plain. It is read from the picture when there's opacity, a blend mode, a filter, gradient text, or inner text in another colour.
+- **Decisions.** **Pass** when the faintest tenth of the letters clears the ratio by 0.2. Over a flat background with a known colour, the ratio itself is enough. **Fail** when more than half the letters are under the ratio, but only with a known colour, never one read from the picture. Otherwise **review**, with the numbers in the reason. Large text is 24 px, or 18.66 px and bold.
+- **Two rules.** `pw-contrast-pixels` (1.4.3) and `pw-contrast-pixels-enhanced` (1.4.6) come from the same measurement. axe marks text it can't judge at AA as *passed* for its AAA rule (`color-contrast-enhanced`), so before this, AAA contrast over images always looked fine.
+- **Left with axe.** Text it can't find in the picture (clipped in a carousel, covered, or only drawn on hover) stays in axe's "needs review" list, because axe's reason says more. So does any changed area that didn't move towards the text's colour.
+- **Moving backgrounds.** A video or slideshow behind the text goes to review with its own reason. It gets one second look after 400 ms first, so a page still loading images isn't mistaken for one.
+- **Calibration (light tier, 8 sites, desktop and mobile).** gov.uk: nothing to do. Gymshark: menu text over the hero video goes to review. Allbirds: small text over the hero photo fails at AA (half the letters under 4.01:1), and the h1 goes to review. BBC: a label over a photo fails at 3.13:1, three more go to review. Wikipedia, Patagonia, IKEA and Airbnb pass or leave the rest with axe. Before the fixes below, it gave a false 1:1 failure on an Allbirds button only drawn on hover, and moved clipped carousel text from axe's list to its own.
+- **Time.** 0.4 to 2.4 s a page, usually about 1 s; nothing when axe has nothing to review.
 
 ### Decisions needed
 

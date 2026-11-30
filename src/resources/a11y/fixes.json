@@ -331,6 +331,16 @@
       "before": "<footer><a href=\"/help\" tabindex=\"1\">Help</a></footer>\n<a href=\"/offer\" style=\"opacity: 0\">Offer</a>",
       "after": "<footer><a href=\"/help\">Help</a></footer>\n<!-- hidden until needed: not focusable either -->\n<a href=\"/offer\" hidden>Offer</a>"
     },
+    "pw-contrast-pixels": {
+      "why": "Text over a photo, gradient or pattern has to stand out from the busiest part of what's behind it: 4.5:1 for normal text, 3:1 when large. PerfWatch measured the letters against the pixels under them.",
+      "before": ".hero { background: url(beach.jpg) center / cover; }\n.hero h2 { color: #fff; }",
+      "after": ".hero { background: linear-gradient(rgb(0 0 0 / .55), rgb(0 0 0 / .55)), url(beach.jpg) center / cover; }\n.hero h2 { color: #fff; }"
+    },
+    "pw-contrast-pixels-enhanced": {
+      "why": "At AAA, text over a photo, gradient or pattern needs 7:1 with the busiest part of what's behind it, 4.5:1 when large. PerfWatch measured the letters against the pixels under them.",
+      "before": ".hero { background: url(beach.jpg) center / cover; }\n.hero h2 { color: #fff; }",
+      "after": ".hero { background: linear-gradient(rgb(0 0 0 / .7), rgb(0 0 0 / .7)), url(beach.jpg) center / cover; }\n.hero h2 { color: #fff; }"
+    },
     "pw-non-text-contrast": {
       "why": "The edges of form fields, icons people need and focus indicators need a contrast of 3:1 with what's next to them, so people can see where to type, what a button does and where focus is.",
       "before": "input { border: 1px solid #ddd; }\n.close svg { stroke: #ddd; }\na:focus { outline: 2px solid #eee; }",

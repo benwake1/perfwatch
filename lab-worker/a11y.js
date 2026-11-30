@@ -13,6 +13,7 @@ import { auth, hoverContent, media, onInput, orientation, reducedMotion, startRe
 import { formErrors, gestures, keyShortcuts, nonText, pointerAndMotion } from './a11y-input.js';
 import { pageSummary, textChecks } from './a11y-text.js';
 import { flashes } from './a11y-flashes.js';
+import { contrastPixels } from './a11y-contrast.js';
 import { screenReader } from './screen-reader.js';
 
 const require = createRequire(import.meta.url);
@@ -365,6 +366,8 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
     ['media', () => media(page, results)],
     ['target size (enhanced)', () => targetSizeEnhanced(page, results)],
     ['page summary', () => pageSummary(page, results)],
+    // Before anything opens menus or outlines elements: text axe couldn't judge, measured from pixels.
+    ['contrast over images', () => contrastPixels(page, results)],
   ];
   // On light pages only the recorder starts (status messages need it): no menus or drawers opened.
   const states = ['page states', async () => { await startRecorder(page); if (tier !== 'light') await pageStates(page, results, runAxe); }];
