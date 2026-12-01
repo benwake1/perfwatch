@@ -6,3 +6,6 @@ backups/
 deploy/target
 .idea/
 docker-compose.override.yml
+
+# Design notes stay local
+docs/plans/
