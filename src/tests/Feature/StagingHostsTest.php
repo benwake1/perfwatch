@@ -41,10 +41,10 @@ class StagingHostsTest extends TestCase
 
     public function test_a_site_whose_own_host_looks_like_staging_still_counts(): void
     {
-        $site = ['id' => 7, 'host' => 'demo.ostro.example'];
+        $site = ['id' => 7, 'host' => 'demo.acme.example'];
 
-        $this->assertNull(Hosts::leftOut('demo.ostro.example', $site));
-        $this->assertSame('staging', Hosts::leftOut('dev.demo.ostro.example', $site));
+        $this->assertNull(Hosts::leftOut('demo.acme.example', $site));
+        $this->assertSame('staging', Hosts::leftOut('dev.demo.acme.example', $site));
     }
 
     public function test_the_list_is_parsed_and_checked(): void

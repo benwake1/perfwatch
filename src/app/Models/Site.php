@@ -109,7 +109,7 @@ class Site extends Model
     }
 
     /**
-     * The site in URLs: its id and its name, as in /sites/8-ostro-demo/settings, so a
+     * The site in URLs: its id and its name, as in /sites/8-acme-demo/settings, so a
      * URL says which site it is at a glance. Only the id is read back, so renaming a
      * site never breaks a link, and /sites/8/settings still works.
      */
@@ -130,7 +130,7 @@ class Site extends Model
         return $id === null ? null : $this->whereKey($id)->first();
     }
 
-    /** The id from a {site} URL segment ("8" or "8-ostro-demo"), or null when it isn't one. */
+    /** The id from a {site} URL segment ("8" or "8-acme-demo"), or null when it isn't one. */
     public static function idFromRouteKey(string $value): ?int
     {
         return preg_match('/^([1-9][0-9]{0,9})(?:-[a-z0-9-]*)?$/', $value, $m) ? (int) $m[1] : null;
