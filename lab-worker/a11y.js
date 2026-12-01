@@ -10,7 +10,7 @@ import { blockedMessage, createGuard } from './ipguard.js';
 import { intercept, withPage } from './tasks.js';
 import { keyboardWalk, pageStates, reflow, screenshots, textSpacing } from './a11y-checks.js';
 import { auth, hoverContent, media, onInput, orientation, reducedMotion, startRecorder, statusAtLoad, statusCollect, targetSizeEnhanced } from './a11y-behaviour.js';
-import { clickables, formErrors, gestures, keyShortcuts, labelInNameCheck, nonText, pointerAndMotion, widgetKeys } from './a11y-input.js';
+import { clickables, dialogs, formErrors, gestures, keyShortcuts, labelInNameCheck, nonText, pointerAndMotion, widgetKeys } from './a11y-input.js';
 import { pageSummary, textChecks } from './a11y-text.js';
 import { flashes } from './a11y-flashes.js';
 import { contrastPixels } from './a11y-contrast.js';
@@ -345,7 +345,7 @@ export const STEP_MS = 20000;
  * elements the keyboard can't reach, content on
  * hover, the text checks (headings, abbreviations, reading level, layout),
  * text spacing, pictures of failing elements, changing controls (when
- * the site allows it: `interact`), disclosures and tabs pressed with keys (not light pages),
+ * the site allows it: `interact`), disclosures, tabs and dialogs used with keys (not light pages),
  * then reduced motion, which reloads the page.
  * Then (desktop) form errors when interaction is allowed, a reload if forms
  * were submitted, single-key shortcuts, pointer and motion listeners,
@@ -381,7 +381,7 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
     ? [...first, states, collect, swipes, ...used(['orientation', () => orientation(page, results, VIEWPORTS.mobile)]), ['reflow', () => reflow(page, results)]]
     : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results, ctx)], ['label in name', () => labelInNameCheck(page, results)], ['clickable', () => clickables(page, results)], ...slow(['hover', () => hoverContent(page, results)]),
       ['text', () => textChecks(page, results)], ['text spacing', () => textSpacing(page, results)], ...used(['screenshots', () => screenshots(page, results)]), states,
-      ...(interact ? used(['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]) : []), collect, ...used(['widget keys', () => widgetKeys(page, results)]), ...used(reload),
+      ...(interact ? used(['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]) : []), collect, ...used(['widget keys', () => widgetKeys(page, results)], ['dialogs', () => dialogs(page, results, ctx)]), ...used(reload),
       ...slow(['key shortcuts', () => keyShortcuts(page, results)]), ['pointer and motion', () => pointerAndMotion(page, results)], swipes,
       ['non-text contrast', () => nonText(page, results, ctx)], ...slow(['reduced motion', () => reducedMotion(page, results, ctx)]),
       ...(recordFlashes && tier !== 'light' ? [['flashes', async () => {

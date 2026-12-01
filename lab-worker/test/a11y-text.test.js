@@ -6,7 +6,7 @@ import { deflateSync } from 'node:zlib';
 import { createGuard } from '../ipguard.js';
 import { countFlashes, decodePng, flashes, luminance } from '../a11y-flashes.js';
 import { isEnglish, pageSummary, textChecks } from '../a11y-text.js';
-import { clickables, labelInNameCheck, widgetKeys } from '../a11y-input.js';
+import { clickables, dialogs, labelInNameCheck, widgetKeys } from '../a11y-input.js';
 import { ruleOutcomes, scanPage, signalsJson, MAX_SIGNALS, toA11yRows } from '../a11y.js';
 import { withPage } from '../tasks.js';
 
@@ -82,6 +82,7 @@ function serve() {
     '/shop-fr': () => String(readFileSync(new URL('./fixtures/a11y-shop.html', import.meta.url))).replace('<html lang="en">', '<html lang="fr">'),
     '/words': () => readFileSync(new URL('./fixtures/a11y-words.html', import.meta.url)),
     '/controls': () => readFileSync(new URL('./fixtures/a11y-controls.html', import.meta.url)),
+    '/dialogs': () => readFileSync(new URL('./fixtures/a11y-dialogs.html', import.meta.url)),
     '/still': () => '<!doctype html><html lang="en"><title>Still</title><main><h1>Nothing moves here</h1><p>Just text.</p></main>',
   };
   const server = createServer((req, res) => {
@@ -220,6 +221,42 @@ test('label in name, clickable things the keyboard can’t reach, and widgets th
       await widgetKeys(page, none);
       const out = Object.fromEntries(ruleOutcomes(none).map((x) => [x.id, x.outcome]));
       assert.deepEqual([out['pw-label-in-name'], out['pw-clickable-not-focusable'], out['pw-widget-keys']], ['na', 'looked', 'na']);
+    }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
+  } finally {
+    server.close();
+  }
+});
+
+test('dialogs: focus moves in, stays in a modal, comes back, and there’s a keyboard way out', { skip, timeout: 90000 }, async () => {
+  const { server, base } = await serve();
+  try {
+    await withPage(async (page) => {
+      await page.setViewport({ width: 1366, height: 768 });
+      await page.goto(`${base}/dialogs`, { waitUntil: 'load' });
+      const r = empty();
+      const ctx = {};
+      const t = Date.now();
+      await dialogs(page, r, ctx, { max: 6 });
+      const took = Date.now() - t;
+      const nodes = (id) => r.violations.find((x) => x.id === id)?.nodes ?? [];
+      const ids = (id) => nodes(id).map((n) => n.target[0]).sort();
+      assert.deepEqual(ids('pw-dialog-focus'), ['#d-leak', '#d-nofocus', '#d-noreturn'], 'not the good one or the native <dialog>');
+      const why = (id) => nodes('pw-dialog-focus').find((n) => n.target[0] === id).failureSummary;
+      assert.match(why('#d-nofocus'), /stayed on the button/);
+      assert.match(why('#d-leak'), /Tab moved focus out to a “A link behind/);
+      assert.match(why('#d-noreturn'), /went to the page itself/);
+      assert.deepEqual(ids('pw-dialog-trap'), ['#d-trap']);
+      // Every dialog closed again, so no reload is needed.
+      assert.equal(ctx.reload, undefined);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[role=dialog]')].map((d) => d.hidden).concat(document.getElementById('dlg-native').open)),
+        [true, true, true, true, true, false]);
+      console.log(`dialogs took ${took} ms`);
+      // No dialogs: no outcome.
+      await page.goto(`${base}/still`, { waitUntil: 'load' });
+      const none = empty();
+      await dialogs(page, none);
+      const out = Object.fromEntries(ruleOutcomes(none).map((x) => [x.id, x.outcome]));
+      assert.deepEqual([out['pw-dialog-focus'], out['pw-dialog-trap']], ['na', 'na']);
     }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
   } finally {
     server.close();

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dialogs</title>
+<style>
+  body { font: 16px sans-serif; }
+  [role=dialog] { border: 2px solid #333; padding: 12px; margin: 8px 0; background: #fff; }
+  [hidden] { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dialogs</h1>
+  <p><button id="d-good" aria-haspopup="dialog" aria-controls="dlg-good">Size guide</button></p>
+  <div role="dialog" aria-modal="true" aria-label="Size guide" id="dlg-good" hidden><p>Sizes</p><button>Metric</button><button class="x" aria-label="Close">×</button></div>
+
+  <p><button id="d-nofocus" aria-haspopup="dialog" aria-controls="dlg-nofocus">Delivery</button></p>
+  <div role="dialog" aria-modal="true" aria-label="Delivery" id="dlg-nofocus" hidden><p>Three days</p><button class="x" aria-label="Close">×</button></div>
+
+  <p><button id="d-leak" aria-haspopup="dialog" aria-controls="dlg-leak">Returns</button></p>
+  <div role="dialog" aria-modal="true" aria-label="Returns" id="dlg-leak" hidden><p>Free returns</p><button class="x" aria-label="Close">×</button></div>
+  <p><a href="#behind">A link behind the dialogs</a></p>
+
+  <p><button id="d-noreturn" aria-haspopup="dialog" aria-controls="dlg-noreturn">Care</button></p>
+  <div role="dialog" aria-modal="true" aria-label="Care" id="dlg-noreturn" hidden><p>Wash cold</p><button class="x" aria-label="Close">×</button></div>
+
+  <p><button id="d-trap" aria-haspopup="dialog" aria-controls="dlg-trap">Newsletter</button></p>
+  <div role="dialog" aria-modal="true" aria-label="Offers" id="dlg-trap" hidden><p>Offers</p><button>Tell me more</button><span class="close">×</span></div>
+
+  <p><button id="d-native" aria-haspopup="dialog">Store finder</button></p>
+  <dialog id="dlg-native"><p>Stores</p><button id="native-close">Close</button></dialog>
+  <p><a href="#end">The end</a></p>
+</main>
+<script>
+  const setup = (id, { focus = true, trap = true, escape = true, back = true }) => {
+    const b = document.getElementById(`d-${id}`);
+    const d = document.getElementById(`dlg-${id}`);
+    const items = () => [...d.querySelectorAll('button')];
+    const close = () => {
+      d.hidden = true;
+      if (back) b.focus(); else document.activeElement?.blur();
+    };
+    b.addEventListener('click', () => {
+      d.hidden = false;
+      if (focus) items()[0].focus();
+    });
+    d.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && escape) close();
+      if (e.key === 'Tab' && trap) {
+        const all = items();
+        const i = all.indexOf(document.activeElement);
+        e.preventDefault();
+        all[(i + (e.shiftKey ? -1 : 1) + all.length) % all.length].focus();
+      }
+    });
+    for (const x of d.querySelectorAll('.x, .close')) x.addEventListener('click', close);
+  };
+  setup('good', {});
+  setup('nofocus', { focus: false });
+  setup('leak', { trap: false });
+  setup('noreturn', { back: false });
+  setup('trap', { escape: false });
+  const nd = document.getElementById('dlg-native');
+  document.getElementById('d-native').addEventListener('click', () => nd.showModal());
+  document.getElementById('native-close').addEventListener('click', () => nd.close());
+</script>
+</body>
+</html>

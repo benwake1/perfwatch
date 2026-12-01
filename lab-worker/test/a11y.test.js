@@ -141,8 +141,10 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
       const extras = await scanPage(`${base}/extras`, device, { guard: guard(), log: (...a) => console.log(...a) });
       const failing = Object.fromEntries(extras.results.violations.map((v) => [v.id, v]));
       assert.deepEqual(Object.keys(failing).filter((id) => !behaviour.has(id)).sort(), device === 'desktop'
-        ? ['image-alt', 'label', 'link-name', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'label', 'link-name', 'pw-reflow'], device);
+        ? ['image-alt', 'label', 'link-name', 'pw-dialog-focus', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'label', 'link-name', 'pw-reflow'], device);
       assert.ok(['image-alt', 'link-name'].every((id) => failing[id].nodes.every((n) => n.state === 'menu open')), 'the menu link is only there with the menu open');
+      // The basket drawer is a dialog that doesn't take focus when it opens.
+      if (device === 'desktop') assert.deepEqual(failing['pw-dialog-focus'].nodes.map((n) => n.target[0]), ['#basket']);
       assert.ok(failing.label.nodes.every((n) => n.state === 'basket open'), 'the basket drawer is opened as a page state');
       assert.ok(!failing['select-name'], 'add to basket is never pressed');
       if (device === 'desktop') {

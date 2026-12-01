@@ -945,7 +945,7 @@ class AccessibilityTest extends TestCase
             'pw-on-input', 'pw-orientation', 'pw-target-size-enhanced', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media',
             'pw-form-errors', 'pw-error-suggestion', 'pw-gestures', 'pw-pointer-down', 'pw-motion', 'pw-key-shortcuts', 'pw-focus-order', 'pw-non-text-contrast',
             'pw-sensory', 'pw-headings', 'pw-section-headings', 'pw-abbreviations', 'pw-reading', 'pw-images-of-text', 'pw-visual-presentation', 'pw-flashes',
-            'pw-contrast-pixels', 'pw-contrast-pixels-enhanced', 'pw-link-purpose', 'pw-link-purpose-only', 'pw-alt-quality', 'pw-label-in-name', 'pw-clickable-not-focusable', 'pw-widget-keys', 'pw-widget-state', ...array_keys(CrossPage::RULES)];
+            'pw-contrast-pixels', 'pw-contrast-pixels-enhanced', 'pw-link-purpose', 'pw-link-purpose-only', 'pw-alt-quality', 'pw-label-in-name', 'pw-clickable-not-focusable', 'pw-widget-keys', 'pw-widget-state', 'pw-dialog-focus', 'pw-dialog-trap', ...array_keys(CrossPage::RULES)];
         $fixes = Registry::fixes();
         foreach ($rules as $id) {
             $this->assertNotEmpty($fixes[$id]['why'] ?? null, $id);
@@ -954,7 +954,7 @@ class AccessibilityTest extends TestCase
         }
         $criteria = ManualChecks::guide()['criteria'];
         foreach (['3.3.1', '3.3.3', '2.5.1', '2.5.2', '2.5.4', '2.5.7', '2.1.4', '2.4.3', '1.4.11', '4.1.3', '1.4.13', '3.2.2',
-            '3.2.3', '3.2.4', '3.2.6', '2.4.5', '2.4.8', '1.3.3', '2.4.6', '2.4.10', '3.1.4', '3.1.5', '1.4.5', '1.4.9', '1.4.8', '2.3.1', '2.3.2', '1.4.3', '1.4.6', '1.1.1', '2.4.2', '2.4.4', '2.4.9', '2.5.3', '2.1.1', '4.1.2'] as $c) {
+            '3.2.3', '3.2.4', '3.2.6', '2.4.5', '2.4.8', '1.3.3', '2.4.6', '2.4.10', '3.1.4', '3.1.5', '1.4.5', '1.4.9', '1.4.8', '2.3.1', '2.3.2', '1.4.3', '1.4.6', '1.1.1', '2.4.2', '2.4.4', '2.4.9', '2.5.3', '2.1.1', '4.1.2', '2.1.2'] as $c) {
             $this->assertStringStartsWith('The scan', $criteria[$c]['steps'][0], $c);
         }
     }

@@ -391,6 +391,16 @@
       "before": "button.onclick = () => panel.hidden = !panel.hidden;",
       "after": "button.onclick = () => {\n  panel.hidden = !panel.hidden;\n  button.setAttribute('aria-expanded', String(!panel.hidden));\n};"
     },
+    "pw-dialog-focus": {
+      "why": "When a dialog opens, keyboard and screen reader users need focus to land in it, or they keep working on the page behind without knowing it opened. While it's modal, Tab must stay inside. When it closes, focus should go back to the button that opened it, not the top of the page.",
+      "before": "openButton.onclick = () => { dialog.hidden = false; };\nclose.onclick = () => { dialog.hidden = true; };",
+      "after": "<dialog id=\"sizes\">…<button>Close</button></dialog>\n<script>\n  openButton.onclick = () => dialog.showModal(); // moves focus in, keeps it there, Escape closes\n  close.onclick = () => dialog.close();         // focus returns to openButton\n</script>"
+    },
+    "pw-dialog-trap": {
+      "why": "A modal dialog that keeps focus inside must also let people out from the keyboard. Without Escape or a focusable close button, keyboard users are stuck.",
+      "before": "<div role=\"dialog\" aria-modal=\"true\">…<span class=\"close\" onclick=\"hide()\">×</span></div>",
+      "after": "<div role=\"dialog\" aria-modal=\"true\">…<button type=\"button\" aria-label=\"Close\" onclick=\"hide()\">×</button></div>\n<!-- and close on Escape -->"
+    },
     "pw-link-purpose-only": {
       "why": "At AAA, every link's text says where it goes on its own, and links with the same text go to the same place.",
       "before": "<a href=\"/delivery\">Read more</a>\n<a href=\"/men/shoes\">Shoes</a> <a href=\"/women/shoes\">Shoes</a>",

@@ -728,3 +728,188 @@ export async function widgetKeys(page, results, { max = 5, wait = WIDGET_WAIT } 
   place(results, 'pw-widget-keys', { fail: dedupe(keys), tested: judged > 0 });
   place(results, 'pw-widget-state', { fail: dedupe(state), tested: judged > 0 });
 }
+
+// ---- Dialogs: focus moves in, stays in while modal, and comes back (2.4.3), and there's a keyboard way out (2.1.2) ----
+
+/* c8 ignore start */
+/**
+ * Buttons that open a dialog: aria-haspopup="dialog", aria-controls pointing at
+ * a dialog, then header buttons for search, basket, menu, filters and the like.
+ * Focusable ones only (the clickable check covers the rest), at most `max`,
+ * never ones that buy, remove or sign out.
+ */
+function dialogTriggers(max) {
+  const pw = window.__pw;
+  const deny = /\b(add|buy|checkout|check out|pay|remove|delete|empty|clear|subscribe|sign ?out|log ?out)\b/i;
+  const isDialog = (e) => !!e && (e.matches('[role=dialog], [role=alertdialog], dialog, [aria-modal=true]') || !!e.querySelector('[role=dialog], [role=alertdialog], dialog, [aria-modal=true]'));
+  const named = /\b(search|basket|bag|cart|trolley|menu|filters?|sort|size guide|store|location|language|country|region|account)\b/i;
+  const picks = [[], [], []];
+  for (const el of document.querySelectorAll('button, [role=button], a[href^="#"]')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || el.disabled || el.tabIndex < 0 || el.getAttribute('aria-expanded') === 'true' || el.closest('[aria-hidden=true], [inert], [role=dialog], dialog')) continue;
+    if (!el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+    const name = `${el.getAttribute('aria-label') ?? ''} ${el.textContent}`.replace(/\s+/g, ' ').trim();
+    if (deny.test(name)) continue;
+    const popup = el.getAttribute('aria-haspopup');
+    const controls = (el.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean).map((i) => document.getElementById(i));
+    if (popup === 'dialog') picks[0].push(el);
+    else if (controls.some(isDialog)) picks[1].push(el);
+    else if (el.closest('header, [role=banner]') && named.test(name) && (popup === 'true' || el.hasAttribute('aria-expanded') || el.hasAttribute('aria-controls') || el.matches('button, [role=button]'))) picks[2].push(el);
+  }
+  return [...new Set(picks.flat())].slice(0, max).map((el) => pw.cssPath(el));
+}
+
+/** Mark the dialogs showing now, so a new one can be told apart; or find the new one (the outermost) and its path. */
+function dialogMark(find) {
+  const pw = window.__pw;
+  const shown = [...document.querySelectorAll('[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]')]
+    .filter((e) => e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 0);
+  if (!find) {
+    for (const e of document.querySelectorAll('[data-pw-dlg]')) e.removeAttribute('data-pw-dlg');
+    for (const e of shown) e.setAttribute('data-pw-dlg', '');
+    return null;
+  }
+  const fresh = shown.filter((e) => !e.hasAttribute('data-pw-dlg') && !shown.some((o) => o !== e && !o.hasAttribute('data-pw-dlg') && o.contains(e)));
+  return fresh.length ? pw.cssPath(fresh[0]) : null;
+}
+
+/** Where focus is, relative to a dialog and the button that opened it. */
+function dialogFocus(dialogPath, triggerPath) {
+  const pw = window.__pw;
+  const d = document.querySelector(dialogPath);
+  const t = document.querySelector(triggerPath);
+  const a = pw.deepActive();
+  const open = !!d && d.isConnected && d.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) && d.getBoundingClientRect().width > 0;
+  const onBody = !a || a === document.body || a === document.documentElement;
+  // Modal: says so, opened with showModal(), or everything else made inert or hidden from screen readers.
+  let modal = false;
+  if (d) {
+    modal = d.getAttribute('aria-modal') === 'true' || d.matches(':modal');
+    if (!modal) {
+      const others = [...document.body.children].filter((c) => !c.contains(d) && c.checkVisibility?.() && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(c.tagName));
+      modal = others.length > 0 && others.every((c) => c.inert || c.getAttribute('aria-hidden') === 'true');
+    }
+  }
+  return {
+    open, modal, onBody,
+    inside: !!d && !!a && d.contains(a),
+    onTrigger: !!t && !!a && (t === a || t.contains(a)),
+    at: onBody ? 'the page itself' : `${a.tagName.toLowerCase()}${a.id ? `#${a.id}` : ''} “${(a.getAttribute('aria-label') || a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40)}”`,
+    focusables: d ? d.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])').length : 0,
+  };
+}
+
+/** A close button in the dialog, focused; whether there was one. */
+function focusClose(dialogPath) {
+  const d = document.querySelector(dialogPath);
+  if (!d) return false;
+  const all = [...d.querySelectorAll('button, [role=button], a[href], [tabindex]:not([tabindex="-1"])')];
+  const close = all.find((b) => /\b(close|dismiss|cancel|done)\b|^[×✕✖x]$/i.test(`${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('title') ?? ''} ${b.textContent}`.trim()))
+    ?? all.find((b) => /close|dismiss/i.test(`${b.className} ${b.id}`));
+  if (!close) return false;
+  close.focus();
+  return document.activeElement === close;
+}
+
+/** The close button's centre (any, focusable or not), or the dialog's backdrop corner, to put the page back with the mouse. */
+function closePoint(dialogPath) {
+  const d = document.querySelector(dialogPath);
+  if (!d) return null;
+  const c = [...d.querySelectorAll('*')].find((b) => /\b(close|dismiss)\b|^[×✕✖x]$/i.test(`${b.getAttribute('aria-label') ?? ''} ${b.textContent}`.trim()) || /close/i.test(`${typeof b.className === 'string' ? b.className : ''}`));
+  if (!c) return null;
+  const r = c.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+/* c8 ignore stop */
+
+export const DIALOG_WAIT = 600;
+
+/**
+ * Dialog focus (2.4.3) and a way out (2.1.2), desktop: for up to three buttons
+ * that open a dialog, focus each and press Enter. Fails when focus doesn't
+ * move into the dialog, when Tab takes focus out of a modal one, when Escape
+ * or its close button (pressed with Enter) doesn't close a modal one, or when
+ * focus isn't back on the button after closing. Runs inside guarded(); a
+ * dialog that couldn't be closed has the page reloaded afterwards.
+ */
+export async function dialogs(page, results, ctx = {}, { max = 3, wait = DIALOG_WAIT } = {}) {
+  await page.evaluate(installHelpers);
+  const triggers = await page.evaluate(dialogTriggers, max);
+  const focus = [];
+  const trap = [];
+  let judged = 0;
+  const seen = new Set();
+  if (triggers.length) {
+    const y = await page.evaluate(() => scrollY);
+    await guarded(page, async (w) => {
+      for (const t of triggers) {
+        const tried = w.tried.length;
+        await page.evaluate(dialogMark, false);
+        const focused = await page.evaluate((p) => { const el = document.querySelector(p); if (!el) return false; el.scrollIntoView({ block: 'center', behavior: 'instant' }); el.focus(); return document.activeElement === el; }, t);
+        if (!focused) continue;
+        await page.keyboard.press('Enter');
+        // Until a dialog shows (up to `wait`), then a moment for focus to move once it's animated in.
+        let d = null;
+        for (const end = Date.now() + wait; !d && Date.now() < end;) {
+          await pause(50);
+          d = await page.evaluate(dialogMark, true);
+        }
+        if (d) await pause(200);
+        if (w.tried.slice(tried).some((x) => x.type === 'Document')) continue;
+        if (!d || seen.has(d)) {
+          if (d) { await page.keyboard.press('Escape'); await pause(300); }
+          continue;
+        }
+        seen.add(d);
+        judged++;
+        const node = await page.evaluate((p) => window.__pw.describe(document.querySelector(p), ''), t);
+        let s = await page.evaluate(dialogFocus, d, t);
+        if (!s.inside) { await pause(300); s = await page.evaluate(dialogFocus, d, t); }
+        if (!s.inside) focus.push({ ...node, why: `This button opens a dialog, but focus stayed on ${s.onTrigger ? 'the button' : s.at} instead of moving into it, so keyboard and screen reader users may not know it opened. Move focus to the dialog or its first control.` });
+        // Tab through it: a modal dialog keeps focus inside.
+        let leaked = null;
+        if (s.modal && s.inside) {
+          for (let i = 0; i < Math.min(s.focusables + 3, 25); i++) {
+            await page.keyboard.press('Tab');
+            const f = await page.evaluate(dialogFocus, d, t);
+            if (!f.open) break;
+            if (!f.inside && !f.onBody) { leaked = f.at; break; }
+          }
+          if (leaked) focus.push({ ...node, why: `In the modal dialog this button opens, Tab moved focus out to ${leaked} behind it. Keep focus inside while it's open (or use <dialog> with showModal()).` });
+        }
+        // Close it with the keyboard: Escape, then its close button.
+        const closed = async () => {
+          let f = await page.evaluate(dialogFocus, d, t);
+          for (const end = Date.now() + wait; f.open && Date.now() < end;) {
+            await pause(50);
+            f = await page.evaluate(dialogFocus, d, t);
+          }
+          // Focus is often handed back when the closing animation ends.
+          if (!f.open && !f.onTrigger) { await pause(250); f = await page.evaluate(dialogFocus, d, t); }
+          return f;
+        };
+        await page.keyboard.press('Escape');
+        let after = await closed();
+        let how = 'Escape';
+        if (after.open && (await page.evaluate(focusClose, d))) {
+          await page.keyboard.press('Enter');
+          after = await closed();
+          how = 'its close button';
+        }
+        if (after.open) {
+          if (s.modal && !leaked) trap.push({ ...node, why: 'The modal dialog this button opens didn’t close with Escape, and has no close button that works from the keyboard, so keyboard users are stuck in it.' });
+          const c = await page.evaluate(closePoint, d);
+          if (c) { await page.mouse.click(c.x, c.y); await pause(wait); }
+          if ((await page.evaluate(dialogFocus, d, t)).open) { ctx.reload = true; break; }
+        } else if (!after.onTrigger) {
+          focus.push({ ...node, why: `After the dialog this button opens was closed with ${how}, focus went to ${after.at} instead of back to the button. Return focus to the button that opened it.` });
+        }
+      }
+    });
+    await page.evaluate((top) => { document.activeElement?.blur?.(); window.scrollTo({ top, left: 0, behavior: 'instant' }); }, y);
+    await page.evaluate(dialogMark, false);
+  }
+  results.signals = { ...results.signals, dialogs: { tried: triggers.length, opened: judged } };
+  place(results, 'pw-dialog-focus', { fail: dedupe(focus), tested: judged > 0 });
+  place(results, 'pw-dialog-trap', { fail: dedupe(trap), tested: judged > 0 });
+}
