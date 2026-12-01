@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 
 /**
  * A page opened at /sites/8/... (an old link, a bookmark) or under a site's
- * old name moves to its current URL, /sites/8-ostro-demo/..., so the address
+ * old name moves to its current URL, /sites/8-acme-demo/..., so the address
  * bar names the site. Only page loads: form posts, JSON and downloads are
  * answered where they were asked.
  */
