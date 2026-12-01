@@ -152,7 +152,14 @@ docker compose exec app php artisan perf:demo   # add a demo site with synthetic
 
 ## Magento
 
-For Magento stores, the companion module in the `benwake1/magento2-perfwatch-meta` repository can add the snippet from the admin (Stores > Configuration > PerfWatch > Tracking, with a switch per store view) and lets PerfWatch through the Content Security Policy that Magento 2.4.7+ enforces on checkout. It also adds the `page-type`, `page-cacheable` and `perfwatch-currency` meta tags on every page, and a `perfwatch-conversion` tag on the order success page. With Magento's built-in full-page cache it adds `Server-Timing: fpc;desc=HIT|MISS`, `bin/magento perfwatch:release` marks a deploy, and the admin shows whether page views are arriving (from `GET /api/rum-status?key=`, which answers only yes or no and the minute of the last page view).
+For Magento stores, install the companion module, [PerfWatch_Meta](https://github.com/benwake1/magento2-perfwatch-meta), from the Magento root:
+
+```bash
+composer require perfwatch/module-meta
+bin/magento module:enable PerfWatch_Meta && bin/magento setup:upgrade && bin/magento cache:flush
+```
+
+It can add the snippet from the admin (Stores > Configuration > PerfWatch > Tracking, with a switch per store view) and lets PerfWatch through the Content Security Policy that Magento 2.4.7+ enforces on checkout. It also adds the `page-type`, `page-cacheable` and `perfwatch-currency` meta tags on every page, and a `perfwatch-conversion` tag on the order success page. With Magento's built-in full-page cache it adds `Server-Timing: fpc;desc=HIT|MISS`, `bin/magento perfwatch:release` marks a deploy, and the admin shows whether page views are arriving (from `GET /api/rum-status?key=`, which answers only yes or no and the minute of the last page view).
 
 The snippet is just the site key. Sample rate, conversions, console capture and single-page app tracking come with `rum.js` itself (served by the app, cached for five minutes), so changing them in Site settings never means updating the snippet.
 
