@@ -179,7 +179,7 @@ function QueueCard({ d, minSamples }: { d: MarkerRow; minSamples: number }) {
         </div>
         <div className="flex gap-1">
           <AppLink href={d.href} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            Details
+            Details<span className="sr-only"> for release {d.release}</span>
           </AppLink>
           {d.reviewUrl && <ReviewButton url={d.reviewUrl} reviewed={d.reviewed} release={d.release} />}
         </div>

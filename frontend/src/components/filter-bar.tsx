@@ -62,7 +62,9 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <Select value={f.window ? "__window__" : f.range} onValueChange={(v) => go({ range: v })}>
-          <SelectTrigger size="sm" aria-label="Date range" className="min-w-36 border-primary/40 font-medium">
+          {/* Hidden text rather than aria-label, so the name says what the button shows (WCAG 2.5.3). */}
+          <SelectTrigger size="sm" className="min-w-36 border-primary/40 font-medium">
+            <span className="sr-only">Date range: </span>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -85,7 +87,8 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
           const list = current !== undefined && !values.includes(current) ? [...values, current] : values;
           return (
             <Select key={key} value={current ?? ALL} onValueChange={(v) => go({ [key]: v === ALL ? null : v })}>
-              <SelectTrigger size="sm" aria-label={f.labels[key]} className={cn(current !== undefined && "border-primary/40 font-medium")}>
+              <SelectTrigger size="sm" className={cn(current !== undefined && "border-primary/40 font-medium")}>
+                <span className="sr-only">{f.labels[key]}: </span>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
