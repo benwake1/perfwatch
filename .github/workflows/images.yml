@@ -5,8 +5,7 @@ name: Images
 # (docker-compose.images.yml: Portainer and the like).
 #   main     -> :latest and :main
 #   v1.2.3   -> :1.2.3, :1.2 and :latest
-# The packages are private while the repository is; make them public in the
-# package settings on GitHub for anyone to pull them without signing in.
+# The packages are public, so anyone can pull them without signing in.
 
 on:
   push:
