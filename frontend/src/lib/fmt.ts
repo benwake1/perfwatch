@@ -77,10 +77,10 @@ export function views(row: Row): { text: string; title?: string } {
   return { text: `~${int(est)}`, title: `Estimated from a sample: ${int(v)} collected` };
 }
 
-/** "2026-11-18 14:00" → "14:00", "2026-11-18" → "18 Nov". */
+/** "2026-11-18 14:00" → "14:00", "2026-11-18 00:00" or "2026-11-18" → "18 Nov", so multi-day slots show where each day starts. */
 export function shortLabel(l: string): string {
-  if (l.length > 10) return l.slice(11, 16);
-  const d = new Date(`${l}T00:00:00Z`);
+  if (l.length > 10 && l.slice(11, 16) !== "00:00") return l.slice(11, 16);
+  const d = new Date(`${l.slice(0, 10)}T00:00:00Z`);
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
