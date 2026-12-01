@@ -279,8 +279,8 @@ Reordered 2026-11-30: fewer questions for a person comes before more speed work.
 1. ~~`a11y:timings` plus the System status table~~ and ~~settle by quiet~~: done, live 2026-11-30 (`fc5f5d1`). After a week of live scans, read `a11y:timings` and check its order against the measurements in A.
 2. C1 rules that settle questions now left to a person, in this order, each with a broken and a fixed fixture and a calibration run before shipping:
    1. ~~`pw-contrast-pixels`~~: done, live 2026-11-30 (`2b3a869`, `0776f26`). See "How `pw-contrast-pixels` turned out" below.
-   2. ~~`pw-link-purpose`, `pw-alt-quality`, `pw-page-title`~~: built and calibrated 2026-11-30, not yet deployed. See "How the link, alt and title rules turned out" below.
-   3. `pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`.
+   2. ~~`pw-link-purpose`, `pw-alt-quality`, `pw-page-title`~~: done, live 2026-11-30 (`a3874b6`). See "How the link, alt and title rules turned out" below.
+   3. ~~`pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`~~: built and calibrated 2026-12-01, not yet deployed. See "How the control rules turned out" below.
    4. `pw-dialog-focus`, then the rest of C1.
 3. Reliability: steady pages, scanning a page again when checks time out (and when two runs disagree), showing which checks didn't finish, weekly calibration. Calibration should note that Wikipedia shows its fundraising banner (`.frb-*`) on some loads and not others, so its counts vary.
 4. Speed, guided by the live timings: reduced motion in a second tab, then fewer look-alikes in hover and changing controls. Time again on the calibration sites.
@@ -341,6 +341,46 @@ Built 2026-11-30. The link and alt rules are in `lab-worker/a11y-text.js` (the t
     - every site gave "looked", except one review for Patagonia's bot-check page ("We're working on it.");
     - before the fixes above, gov.uk's and IKEA's home pages, IKEA's "Sofa…" page and Allbirds' "Our Story" went to review;
     - Patagonia's blocked pages and Screwfix's 403 page failed.
+
+### How the control rules turned out
+
+Built 2026-12-01 in `lab-worker/a11y-input.js`, desktop only.
+
+- **`pw-label-in-name` (2.5.3), every tier.**
+  - Covers links, buttons and other controls named by `aria-label` or `aria-labelledby`.
+  - The visible text leaves out screen-reader-only text (1 px boxes, `clip`, `clip-path: inset(50%)`) and icon-font characters.
+  - **Fail** when the name holds none of the visible words. **Review** when it holds some of them, or when the visible text is more than eight words (a whole card).
+  - Labels under two letters are skipped, as is a name shown more than once (a scrolling ticker).
+  - Instead of axe's experimental `label-content-name-mismatch`, we use our own check, which can tell screen-reader-only text apart from what's shown.
+- **`pw-clickable-not-focusable` (2.1.1), every tier.**
+  - Looks for up to 150 elements with a pointer cursor (where the parent has none), an `onclick`, a control role, or a React or Vue click handler, on something that can't get keyboard focus.
+  - Skips:
+    - anything inside something focusable, or holding something focusable (a card whose link is the way in);
+    - labels;
+    - items of a tab list, menu, list box or grid (roving tabindex);
+    - disabled controls;
+    - anything over half the screen (backdrops);
+    - drag areas, which the gestures check covers.
+  - **Fail** when DevTools reports a click, press or release listener, or a framework handler, or for a control role.
+  - **Review** when a link or button in the same small wrapper might do the same, or when there's only a pointer cursor.
+- **`pw-widget-keys` (2.1.1) and `pw-widget-state` (4.1.2), standard and full tiers.**
+  - Tests up to five widgets with `aria-expanded`, and unselected tabs (one per tab list), skipping native buttons and those in forms. It never touches anything that buys, removes or signs out, or links to another page.
+  - Each widget is focused only if Tab reaches it, then Enter is pressed, then Space. A tab outside the Tab order is tried with the arrow keys from the selected tab.
+  - Only if the keys did nothing does the check click the widget.
+  - **Keys fail:** a click opened it but the keys didn't.
+  - **State fail:** content was shown or hidden but `aria-expanded` didn't change, or a tab's panel changed but no `aria-selected` did.
+  - Runs inside `guarded()`, and each widget is put back afterwards: the same action again, or a click on the tab that was open.
+- **Calibration (9 sites, desktop).**
+  - Real failures:
+    - OneTrust's cookie links on Gymshark ("Cookie Policy" named "More information about your privacy") and IKEA (named only ", opens in a new tab");
+    - Airbnb's language and currency buttons ("English (GB)" named "Choose a language"). It's arguable, since the text is a current value, but it's a fail by the letter;
+    - Gymshark's `role=button` description that can't get focus.
+  - Before the fixes, disabled carousel buttons at the BBC and Gymshark went to review, and Gymshark's ticker went to review.
+  - No widget-key or widget-state failures on these sites.
+  - John Lewis didn't load (an HTTP/2 error).
+- **Time.**
+  - Label in name and clickable: 3 to 45 ms a page.
+  - Widget keys: 0.6 to 3.3 s a page with widgets (Wikipedia is the slowest), and nothing on pages without them.
 
 ### Decisions needed
 
