@@ -380,7 +380,7 @@ function LabCard({
                           target="_blank"
                           rel="noopener"
                         >
-                          open <ExternalLink className="size-3" />
+                          open<span className="sr-only"> the Google PageSpeed Insights report</span> <ExternalLink className="size-3" />
                         </a>
                       </TableCell>
                       {["lcp", "cls", "ttfb", "fcp"].map((m) => (

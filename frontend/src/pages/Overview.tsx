@@ -118,7 +118,7 @@ function AccessibilityStrip({ a }: { a: NonNullable<Props["accessibility"]> }) {
       <span className="text-muted-foreground">
         {a.score}/100 at {a.label} · {a.failing} {a.failing === 1 ? "criterion fails" : "criteria fail"}, {a.review} to check · {a.pages} pages scanned {a.ago}
       </span>
-      <AppLink href={a.href} className="text-primary underline-offset-2 hover:underline">
+      <AppLink href={a.href} className="text-primary underline underline-offset-2">
         See what to fix
       </AppLink>
       <InfoTip label="About this grade">Automated checks only, so guidance rather than legal advice: some criteria need a person to check.</InfoTip>
@@ -201,7 +201,7 @@ function Dashboard(props: Props) {
             {assessment === "none" && (
               <>
                 Install the snippet and visit a few pages.{" "}
-                <AppLink className="text-primary underline-offset-2 hover:underline" href={routes.install}>
+                <AppLink className="text-primary underline underline-offset-2" href={routes.install}>
                   Install
                 </AppLink>
               </>
