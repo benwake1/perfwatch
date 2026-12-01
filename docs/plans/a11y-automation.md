@@ -280,8 +280,8 @@ Reordered 2026-11-30: fewer questions for a person comes before more speed work.
 2. C1 rules that settle questions now left to a person, in this order, each with a broken and a fixed fixture and a calibration run before shipping:
    1. ~~`pw-contrast-pixels`~~: done, live 2026-11-30 (`2b3a869`, `0776f26`). See "How `pw-contrast-pixels` turned out" below.
    2. ~~`pw-link-purpose`, `pw-alt-quality`, `pw-page-title`~~: done, live 2026-11-30 (`a3874b6`). See "How the link, alt and title rules turned out" below.
-   3. ~~`pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`~~: built and calibrated 2026-12-01, not yet deployed. See "How the control rules turned out" below.
-   4. `pw-dialog-focus`, then the rest of C1.
+   3. ~~`pw-label-in-name`, `pw-clickable-not-focusable`, `pw-widget-keys`~~: done, live 2026-12-01 (`06892f4`). See "How the control rules turned out" below.
+   4. ~~`pw-dialog-focus`~~: built and calibrated 2026-12-01, not yet deployed. See "How `pw-dialog-focus` turned out" below. Then the rest of C1.
 3. Reliability: steady pages, scanning a page again when checks time out (and when two runs disagree), showing which checks didn't finish, weekly calibration. Calibration should note that Wikipedia shows its fundraising banner (`.frb-*`) on some loads and not others, so its counts vary.
 4. Speed, guided by the live timings: reduced motion in a second tab, then fewer look-alikes in hover and changing controls. Time again on the calibration sites.
 5. C3 evidence and C4 per-item answers (app and UI work).
@@ -381,6 +381,29 @@ Built 2026-12-01 in `lab-worker/a11y-input.js`, desktop only.
 - **Time.**
   - Label in name and clickable: 3 to 45 ms a page.
   - Widget keys: 0.6 to 3.3 s a page with widgets (Wikipedia is the slowest), and nothing on pages without them.
+
+### How `pw-dialog-focus` turned out
+
+Built 2026-12-01 in `lab-worker/a11y-input.js` as the step "dialogs", run after the widget keys on standard and full tiers, desktop only.
+
+- **Two rules.** `pw-dialog-focus` (2.4.3) covers focus not moving into a dialog, Tab leaving a modal one, and focus not coming back to the button. `pw-dialog-trap` (2.1.2) covers a modal dialog that closes with neither Escape nor a close button pressed with Enter. They're split so each failure counts against its own criterion.
+- **Which buttons.**
+  - Up to three focusable buttons that open a dialog: `aria-haspopup="dialog"` first, then `aria-controls` pointing at a dialog, then header buttons named search, basket, menu, filters, store, language and the like. Never ones that buy, remove or sign out.
+  - Only a newly shown `role=dialog`, `alertdialog`, `<dialog open>` or `aria-modal` element counts as a dialog; panels without a dialog role aren't judged.
+  - Modal means `aria-modal="true"`, `:modal` (from `showModal()`), or everything else on the page made inert or `aria-hidden`.
+- **How.**
+  - Inside `guarded()`, the check focuses the button and presses Enter, then waits up to 0.6 s for the dialog.
+  - It checks focus, then Tabs through a modal one; Tab reaching the page itself (past the end) doesn't count as leaving.
+  - It presses Escape, then the close button with Enter, and checks focus is back on the button.
+  - A dialog that still won't close is clicked shut; if that fails, the page is reloaded before the next checks.
+  - `signals.dialogs` records how many buttons were tried and how many opened a dialog.
+- **Test page.** Fails one dialog for each problem (focus not moving in, Tab leaking out, focus not returned, no keyboard way out). Passes a good one and a native `<dialog>` opened with `showModal()`. The extras test page's basket drawer now fails too: it's a dialog that doesn't take focus.
+- **Calibration (12 pages).**
+  - IKEA's language, postcode and store dialogs pass, as does one Allbirds dialog.
+  - gov.uk's three header toggles open panels, not dialogs, so there's no outcome.
+  - Gymshark's mini-cart, Allbirds' quick view and policy modals, and the BBC's modal aren't opened by a button the check picks, so there's no outcome. Next and Argos blocked the scan.
+  - No false failures, and no dialog was left open.
+- **Time.** Up to 2 s a page with candidates (gov.uk: three toggles that opened nothing), about 0.3 to 1.7 s otherwise, and nothing without candidates. Six dialogs on the test page take 4.8 s.
 
 ### Decisions needed
 
