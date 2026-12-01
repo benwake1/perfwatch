@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\A11y\Statuses;
+use App\Support\A11y\Timings;
 use App\Support\Audit;
 use App\Models\Site;
 use App\Support\ClickHouse;
@@ -27,6 +28,7 @@ class StatusController extends Controller
         return Inertia::render('Status', [
             'status' => SystemStatus::check(),
             'noisy' => rescue(fn () => array_slice(Statuses::noisy(ClickHouse::make()), 0, 10), []),
+            'a11yTimings' => rescue(fn () => ['pages' => Timings::pages($ch = ClickHouse::make()), 'steps' => Timings::steps($ch)], ['pages' => [], 'steps' => []]),
             'urls' => [
                 'flush' => route('status.flush', [], false),
                 'clearLocks' => route('status.locks', [], false),

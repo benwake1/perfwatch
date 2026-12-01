@@ -331,6 +331,16 @@
       "before": "<footer><a href=\"/help\" tabindex=\"1\">Help</a></footer>\n<a href=\"/offer\" style=\"opacity: 0\">Offer</a>",
       "after": "<footer><a href=\"/help\">Help</a></footer>\n<!-- hidden until needed: not focusable either -->\n<a href=\"/offer\" hidden>Offer</a>"
     },
+    "pw-contrast-pixels": {
+      "why": "Text over a photo, gradient or pattern has to stand out from the busiest part of what's behind it: 4.5:1 for normal text, 3:1 when large. PerfWatch measured the letters against the pixels under them.",
+      "before": ".hero { background: url(beach.jpg) center / cover; }\n.hero h2 { color: #fff; }",
+      "after": ".hero { background: linear-gradient(rgb(0 0 0 / .55), rgb(0 0 0 / .55)), url(beach.jpg) center / cover; }\n.hero h2 { color: #fff; }"
+    },
+    "pw-contrast-pixels-enhanced": {
+      "why": "At AAA, text over a photo, gradient or pattern needs 7:1 with the busiest part of what's behind it, 4.5:1 when large. PerfWatch measured the letters against the pixels under them.",
+      "before": ".hero { background: url(beach.jpg) center / cover; }\n.hero h2 { color: #fff; }",
+      "after": ".hero { background: linear-gradient(rgb(0 0 0 / .7), rgb(0 0 0 / .7)), url(beach.jpg) center / cover; }\n.hero h2 { color: #fff; }"
+    },
     "pw-non-text-contrast": {
       "why": "The edges of form fields, icons people need and focus indicators need a contrast of 3:1 with what's next to them, so people can see where to type, what a button does and where focus is.",
       "before": "input { border: 1px solid #ddd; }\n.close svg { stroke: #ddd; }\na:focus { outline: 2px solid #eee; }",
@@ -355,6 +365,56 @@
       "why": "Some people find pages through the menu, others by searching or from a list of every page. Offering more than one way helps people who struggle with one of them.",
       "before": "<header><nav>…</nav></header>\n<!-- no search, no site map -->",
       "after": "<header>\n  <nav>…</nav>\n  <form role=\"search\" action=\"/search\"><label for=\"q\">Search</label> <input id=\"q\" name=\"q\" type=\"search\"></form>\n</header>\n<footer><a href=\"/sitemap\">Site map</a></footer>"
+    },
+    "pw-link-purpose": {
+      "why": "People using a screen reader often move from link to link, or list every link on the page. \"Read more\" or \"Click here\" on its own doesn't say where it goes. The link text, or the sentence, list item, table cell or heading it belongs to, has to.",
+      "before": "<h3>Delivery</h3>\n<p>We deliver in three days.</p>\n<div class=\"cta\"><a href=\"/delivery\">Read more</a></div>",
+      "after": "<a href=\"/delivery\">Read more <span class=\"visually-hidden\">about delivery</span></a>\n<!-- or -->\n<a href=\"/delivery\">Delivery times and costs</a>"
+    },
+    "pw-label-in-name": {
+      "why": "People using speech control say what they see: \"click Send\". If the button's accessible name is \"Submit form\", saying \"Send\" does nothing. The name must contain the visible words, ideally first.",
+      "before": "<button aria-label=\"Submit form\">Send</button>",
+      "after": "<button>Send</button>\n<!-- or, to add detail -->\n<button aria-label=\"Send message\">Send</button>"
+    },
+    "pw-clickable-not-focusable": {
+      "why": "A div or span with a click handler can't get keyboard focus, so people who use a keyboard, switch or voice control can't reach it. A real button or link gets focus, Enter and Space, and its role, for free.",
+      "before": "<div class=\"btn\" onclick=\"openSizes()\">Size guide</div>",
+      "after": "<button type=\"button\" onclick=\"openSizes()\">Size guide</button>"
+    },
+    "pw-widget-keys": {
+      "why": "Keyboard users open disclosures, accordions and menus with Enter or Space, and move between tabs with the arrow keys. A handler on a div, or on mousedown, only works with a mouse.",
+      "before": "<div tabindex=\"0\" aria-expanded=\"false\" onclick=\"toggle(this)\">Delivery</div>\n<button onmousedown=\"toggle(this)\">Sizes</button>",
+      "after": "<button type=\"button\" aria-expanded=\"false\" aria-controls=\"delivery\" onclick=\"toggle(this)\">Delivery</button>"
+    },
+    "pw-widget-state": {
+      "why": "When a disclosure opens, screen readers announce \"expanded\" from aria-expanded, and \"selected\" for tabs from aria-selected. If the content changes but the attribute doesn't, people hear that nothing happened.",
+      "before": "button.onclick = () => panel.hidden = !panel.hidden;",
+      "after": "button.onclick = () => {\n  panel.hidden = !panel.hidden;\n  button.setAttribute('aria-expanded', String(!panel.hidden));\n};"
+    },
+    "pw-dialog-focus": {
+      "why": "When a dialog opens, keyboard and screen reader users need focus to land in it, or they keep working on the page behind without knowing it opened. While it's modal, Tab must stay inside. When it closes, focus should go back to the button that opened it, not the top of the page.",
+      "before": "openButton.onclick = () => { dialog.hidden = false; };\nclose.onclick = () => { dialog.hidden = true; };",
+      "after": "<dialog id=\"sizes\">…<button>Close</button></dialog>\n<script>\n  openButton.onclick = () => dialog.showModal(); // moves focus in, keeps it there, Escape closes\n  close.onclick = () => dialog.close();         // focus returns to openButton\n</script>"
+    },
+    "pw-dialog-trap": {
+      "why": "A modal dialog that keeps focus inside must also let people out from the keyboard. Without Escape or a focusable close button, keyboard users are stuck.",
+      "before": "<div role=\"dialog\" aria-modal=\"true\">…<span class=\"close\" onclick=\"hide()\">×</span></div>",
+      "after": "<div role=\"dialog\" aria-modal=\"true\">…<button type=\"button\" aria-label=\"Close\" onclick=\"hide()\">×</button></div>\n<!-- and close on Escape -->"
+    },
+    "pw-link-purpose-only": {
+      "why": "At AAA, every link's text says where it goes on its own, and links with the same text go to the same place.",
+      "before": "<a href=\"/delivery\">Read more</a>\n<a href=\"/men/shoes\">Shoes</a> <a href=\"/women/shoes\">Shoes</a>",
+      "after": "<a href=\"/delivery\">Delivery times and costs</a>\n<a href=\"/men/shoes\">Men's shoes</a> <a href=\"/women/shoes\">Women's shoes</a>"
+    },
+    "pw-alt-quality": {
+      "why": "A text alternative is what people who can't see the image get instead. A file name or a word like \"image\" tells them nothing, and screen readers already say it's an image.",
+      "before": "<img src=\"/img/IMG_1234.jpg\" alt=\"IMG_1234.jpg\">\n<img src=\"/img/team.jpg\" alt=\"Image of team\">",
+      "after": "<img src=\"/img/IMG_1234.jpg\" alt=\"Our Leeds shop on opening day\">\n<img src=\"/img/team.jpg\" alt=\"The support team at their desks\">"
+    },
+    "pw-page-title": {
+      "why": "The title is the first thing a screen reader says on a new page, and what people see in tabs, history and bookmarks. It has to say what this page is, not only the site's name.",
+      "before": "<title>Home</title>\n<!-- or the same title on every page -->\n<title>Acme</title>",
+      "after": "<title>Delivery and returns – Acme</title>"
     },
     "pw-location": {
       "why": "Breadcrumbs or a marked menu item tell people where they are in the site, which helps anyone who arrived from a search or gets lost easily.",

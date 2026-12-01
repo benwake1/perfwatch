@@ -25,7 +25,7 @@ class DashboardTest extends TestCase
         }
         $from = gmdate('Y-m-d\T00:00', time() - 3 * 86400);
         $to = gmdate('Y-m-d\T00:00', time() - 2 * 86400);
-        $queries = [[], ['range' => '1h'], ['range' => '24h'], ['range' => '28d'], ['range' => '90d'],
+        $queries = [[], ['range' => '1h'], ['range' => '24h'], ['range' => '3d'], ['range' => '14d'], ['range' => '28d'], ['range' => '30d'], ['range' => '90d'],
             ['from' => $from, 'to' => $to], ['device' => 'mobile', 'type' => 'Product page']];
 
         foreach ($pages as $url) {
@@ -51,6 +51,38 @@ class DashboardTest extends TestCase
                 ->where('pageTypes', fn ($rows) => collect($rows)->contains('value', 'Product page'))
                 ->where('heatmap', fn ($rows) => count($rows) > 1)
                 ->etc());
+    }
+
+    /** The trend's slots line up with ClickHouse's buckets, so views land in the slot they belong to. */
+    public function test_new_ranges_put_views_in_the_right_slots(): void
+    {
+        $this->actingAs($this->admin());
+        $site = \App\Models\Site::create(['name' => 'New', 'origin' => 'https://new.example']);
+        $recent = time() - 10 * 3600;
+        $older = time() - 10 * 86400;
+        $rows = [];
+        foreach ([[$recent, 3], [$older, 2]] as [$t, $n]) {
+            for ($i = 0; $i < $n; $i++) {
+                $at = gmdate('Y-m-d H:i:s', $t + $i);
+                $rows[] = "({$site->id}, 'pv-$t-$i', '$at', '$at', 'https://new.example/', '/', 1, 1800)";
+            }
+        }
+        self::clickhouse('INSERT INTO pageviews (site_id, pv_id, started_at, received_at, url, path, sample_rate, lcp) VALUES '.implode(',', $rows));
+
+        $slots = fn (string $range) => collect($this->get(route('site', $site)."?range=$range")->assertOk()
+            ->viewData('page')['props']['trend'])->filter(fn ($r) => (int) $r['views'] > 0)->mapWithKeys(fn ($r) => [substr($r['t'], 0, 16) => (int) $r['views']])->all();
+
+        // 3 days: 3-hour slots; the older views are out of range.
+        $this->assertSame([gmdate('Y-m-d H:i', intdiv($recent, 10800) * 10800) => 3], $slots('3d'));
+        $this->assertCount(25, $this->get(route('site', $site).'?range=3d')->viewData('page')['props']['trend']);
+        // 24 hours: hourly.
+        $this->assertSame([gmdate('Y-m-d H:00', $recent) => 3], $slots('24h'));
+        // 14 and 30 days: daily, both groups.
+        $daily = [gmdate('Y-m-d', $older) => 2, gmdate('Y-m-d', $recent) => 3];
+        ksort($daily);
+        $this->assertSame($daily, $slots('14d'));
+        $this->assertSame($daily, $slots('30d'));
+        $this->assertCount(31, $this->get(route('site', $site).'?range=30d')->viewData('page')['props']['trend']);
     }
 
     public function test_empty_site_renders(): void

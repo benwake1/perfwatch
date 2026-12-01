@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Text over images and gradients</title>
+<style>
+  body { font: 16px/1.5 sans-serif; margin: 0; background: #fff; color: #111; }
+  section { padding: 24px 16px; margin: 0 0 16px; }
+  .pale { background: linear-gradient(90deg, #d8d8d8, #f4f4f4); color: #fff; }
+  .dark { background: linear-gradient(90deg, #101820, #2a3440); color: #fff; }
+  .photo { position: relative; color: #fff; padding: 0; }
+  .photo img { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .photo p { position: relative; margin: 0; padding: 24px 16px; }
+  .moving { background: linear-gradient(90deg, #000, #fff, #000, #fff) 0 0 / 400% 100%; color: #777; animation: slide 0.6s linear infinite; }
+  @keyframes slide { to { background-position: 100% 0; } }
+  .faded { background: linear-gradient(90deg, #0b1d3a, #1d3557); color: #fff; opacity: 0.95; }
+  .big { font-size: 32px; background: linear-gradient(90deg, #777777, #7a7a7a); color: #fff; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Contrast fixture</h1>
+  <section class="pale"><p id="pale">White text over a pale gradient fails everywhere.</p></section>
+  <section class="pale"><p id="inner">White, but the words are in a <span style="color:#222">dark span that passes</span>.</p></section>
+  <section class="dark"><p id="dark">White text over a dark gradient passes easily.</p></section>
+  <section class="photo">
+    <img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Crect width='10' height='10' fill='%23202020'/%3E%3C/svg%3E">
+    <p id="photo">White text over a dark picture passes.</p>
+  </section>
+  <section class="moving"><p id="moving">Grey text over a sliding stripe needs a person.</p></section>
+  <section class="faded"><p id="faded">Slightly faded white text over navy passes on a colour read from the picture.</p></section>
+  <section class="big"><p id="big">Large white text on mid grey</p></section>
+</main>
+</body>
+</html>

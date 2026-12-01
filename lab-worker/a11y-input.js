@@ -390,3 +390,526 @@ export async function nonText(page, results, ctx = {}) {
   const review = dedupe([...r.review, ...(ctx.weakFocus ?? [])]);
   place(results, 'pw-non-text-contrast', { fail: r.fail, review, tested: r.tested > 0 || review.length > 0 });
 }
+
+// ---- Controls: label in name (2.5.3), clickable but not focusable (2.1.1), widget keys (2.1.1, 4.1.2) ----
+
+/* c8 ignore start */
+/**
+ * Links and buttons whose visible text isn't part of their accessible name
+ * (aria-label or aria-labelledby), so speech users saying what they see
+ * don't reach them. Visible text leaves out screen-reader-only text and
+ * icon-font characters. { fail, review, seen }.
+ */
+function labelInName() {
+  const pw = window.__pw;
+  const norm = (s) => (s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const hiddenBox = (p) => {
+    const r = p.getBoundingClientRect();
+    if (r.width <= 1 || r.height <= 1) return true;
+    const s = getComputedStyle(p);
+    return /rect\(0(px)?,? ?0(px)?/.test(s.clip) || /inset\(50%/.test(s.clipPath) || s.display === 'none';
+  };
+  const visibleText = (el) => {
+    const out = [];
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!t.nodeValue.trim()) continue;
+      let hidden = false;
+      for (let p = t.parentElement; p && p !== el.parentElement; p = p.parentElement) {
+        if (!p.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) || hiddenBox(p)) { hidden = true; break; }
+      }
+      if (!hidden) out.push(t.nodeValue);
+    }
+    return out.join(' ');
+  };
+  const controls = 'a[href], button, [role=button], [role=link], [role=tab], [role=menuitem], [role=checkbox], [role=switch], [role=option], input[type=submit], input[type=button]';
+  const sel = controls.split(', ').flatMap((c) => [`${c}[aria-label]`, `${c}[aria-labelledby]`]).join(', ');
+  const out = { fail: [], review: [], seen: 0 };
+  for (const el of document.querySelectorAll(sel)) {
+    if (out.fail.length + out.review.length >= 25) break;
+    if (!el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) || hiddenBox(el)) continue;
+    const ids = (el.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);
+    const rawName = ids.length ? ids.map((i) => document.getElementById(i)?.textContent ?? '').join(' ') : el.getAttribute('aria-label');
+    const name = norm(rawName);
+    const raw = el.matches('input') ? el.value : visibleText(el);
+    const shown = norm(raw);
+    if (!name || (shown.match(/\p{L}/gu) ?? []).length < 2) continue;
+    out.seen++;
+    // Contained, or the name shown more than once (a scrolling ticker).
+    if (` ${name} `.includes(` ${shown} `) || !shown.split(name).join(" ").trim()) continue;
+    const words = shown.split(' ');
+    const nameWords = new Set(name.split(' '));
+    const some = words.some((w) => nameWords.has(w));
+    const label = raw.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const said = (rawName ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    // A whole card of text as the visible label: the name can't sensibly hold it all, so a person checks.
+    if (!some && words.length <= 8) {
+      out.fail.push(pw.describe(el, `This control shows “${label}” but its accessible name is “${said}”, which doesn’t contain those words. Someone using speech control who says what they see won’t reach it. Start the name with the visible text.`));
+    } else {
+      out.review.push(pw.describe(el, `This control shows “${label}” but its accessible name is “${said}”, which doesn’t contain the visible text as it’s shown. Check someone saying the visible words would reach it; the name should contain them, ideally first.`));
+    }
+  }
+  return out;
+}
+
+/**
+ * Elements that look or act clickable but can't get keyboard focus: a
+ * pointer cursor, an onclick, a control role, or a click handler a framework
+ * keeps on the element (React, Vue), on something that isn't focusable, isn't
+ * inside something focusable and doesn't hold a focusable element (a card
+ * whose link is the keyboard way in). Marked with data-pw-click for listeners().
+ */
+function markClickables(on) {
+  // (Defined in each function: these run in the page, away from the module.)
+  const FOCUSABLE_INSIDE = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable=true], iframe, audio[controls], video[controls]';
+  const CONTROL_ROLES = /^(button|link|tab|menuitem|menuitemcheckbox|menuitemradio|checkbox|switch|radio|option|treeitem|slider|spinbutton)$/;
+  for (const el of document.querySelectorAll('[data-pw-click]')) el.removeAttribute('data-pw-click');
+  if (!on) return 0;
+  const big = innerWidth * innerHeight * 0.5;
+  const focusable = (e) => e.tabIndex >= 0 && !e.disabled;
+  const frameworkClick = (e) => {
+    for (const k of Object.keys(e)) {
+      if (k.startsWith('__reactProps$')) { const p = e[k]; if (p && (p.onClick || p.onMouseDown || p.onPointerDown || p.onMouseUp)) return true; }
+    }
+    const v = e._vei;
+    return !!(v && (v.onClick || v.onMousedown || v.onPointerdown));
+  };
+  let n = 0;
+  for (const el of document.body.querySelectorAll('*')) {
+    if (n >= 150) break;
+    // Disabled controls are exempt: they're meant to be out of reach until they apply.
+    if (/^(BODY|HTML|MAIN|LABEL|OPTION|SVG|PATH|SCRIPT|STYLE|IFRAME)$/i.test(el.tagName) || focusable(el) || el.disabled || el.closest('[aria-disabled=true], fieldset[disabled]')) continue;
+    const role = el.getAttribute('role') ?? '';
+    const pointer = getComputedStyle(el).cursor === 'pointer';
+    const parentPointer = el.parentElement && getComputedStyle(el.parentElement).cursor === 'pointer';
+    const hinted = (pointer && !parentPointer) || el.hasAttribute('onclick') || CONTROL_ROLES.test(role) || frameworkClick(el);
+    if (!hinted) continue;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || r.width * r.height > big || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+    // Items of a tab list, menu, list box and the like: the keyboard reaches them through the group (roving tabindex, active descendant).
+    if (el.closest('label, [aria-hidden=true], [inert], [role=tablist], [role=menu], [role=menubar], [role=listbox], [role=tree], [role=treegrid], [role=grid], [role=radiogroup], [role=toolbar]')) continue;
+    let inside = false;
+    for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (focusable(p)) { inside = true; break; }
+    if (inside || el.querySelector(FOCUSABLE_INSIDE)) continue;
+    el.setAttribute('data-pw-click', role || (pointer ? 'pointer' : ''));
+    el.__pwFramework = frameworkClick(el) || el.hasAttribute('onclick');
+    n++;
+  }
+  return n;
+}
+
+/** The marked elements, judged with their listeners: { fail, review }. */
+function judgeClickables(withListeners) {
+  const pw = window.__pw;
+  // (Defined in each function: these run in the page, away from the module.)
+  const FOCUSABLE_INSIDE = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [tabindex]:not([tabindex="-1"]), [contenteditable=""], [contenteditable=true], iframe, audio[controls], video[controls]';
+  const CONTROL_ROLES = /^(button|link|tab|menuitem|menuitemcheckbox|menuitemradio|checkbox|switch|radio|option|treeitem|slider|spinbutton)$/;
+  const out = { fail: [], review: [] };
+  const handled = new Map(withListeners.map((l) => [l.path, l.types]));
+  for (const el of document.querySelectorAll('[data-pw-click]')) {
+    if (out.fail.length >= 20) break;
+    const role = el.getAttribute('role') ?? '';
+    const types = handled.get(pw.cssPath(el)) ?? [];
+    // A drag area (carousels, sliders) is the gestures check's.
+    if (types.some((t) => /move$/.test(t))) continue;
+    const listens = types.some((t) => /^(click|mousedown|mouseup|pointerdown|pointerup|touchend)$/.test(t)) || el.__pwFramework;
+    const what = el.textContent.replace(/\s+/g, ' ').trim().slice(0, 50) || el.getAttribute('aria-label') || el.querySelector('img')?.alt || el.tagName.toLowerCase();
+    // A link or button close by that the keyboard can use instead (an image next to its product's title link).
+    // Within a small wrapper only (a card), not a whole section or list.
+    const near = (() => {
+      let p = el.parentElement;
+      for (let i = 0; i < 2 && p && p.children.length <= 6 && !/^(MAIN|BODY|SECTION|ARTICLE|HEADER|FOOTER|NAV|ASIDE|FORM|UL|OL)$/.test(p.tagName); i++, p = p.parentElement) {
+        if (p.querySelector(FOCUSABLE_INSIDE)) return true;
+      }
+      return false;
+    })();
+    if (listens || CONTROL_ROLES.test(role)) {
+      const why = CONTROL_ROLES.test(role) && !listens
+        ? `This element (“${what}”) has role="${role}" but can’t get keyboard focus, so keyboard users can’t use it. Use a real <button> or <a href>, or add tabindex="0" and Enter and Space handling.`
+        : `This element (“${what}”) does something when clicked, but it can’t get keyboard focus, so keyboard users can’t use it. Use a real <button> or <a href>, or add tabindex="0", a role and Enter and Space handling.`;
+      (near && !CONTROL_ROLES.test(role) ? out.review : out.fail).push(pw.describe(el, near && !CONTROL_ROLES.test(role)
+        ? `This element (“${what}”) does something when clicked but can’t get keyboard focus. There’s a link or button next to it: check that does the same, or make this one focusable.` : why));
+    } else if (out.review.length < 10 && el.getAttribute('data-pw-click') === 'pointer' && !near) {
+      out.review.push(pw.describe(el, `This element (“${what}”) shows a pointer cursor as if it can be clicked, but can’t get keyboard focus. If clicking it does something, keyboard users can’t do it; use a <button> or <a href>.`));
+    }
+  }
+  return out;
+}
+
+/**
+ * Disclosure buttons, accordions, menu buttons and tabs worth pressing keys on:
+ * at most `max`, the ones that aren't native buttons first (a <button> gets
+ * Enter and Space from the browser), never in a form, never ones that buy,
+ * remove or sign out, and never links to another page.
+ */
+function keyWidgets(max) {
+  const pw = window.__pw;
+  const deny = /\b(add|buy|checkout|check out|pay|remove|delete|empty|clear|subscribe|sign ?out|log ?out)\b/i;
+  const seenLists = new Set();
+  const out = [];
+  for (const el of document.querySelectorAll('[aria-expanded]:not(input):not(select):not(textarea):not([role=combobox]), [role=tab][aria-selected=false]')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || el.disabled || el.closest('form, [aria-hidden=true], [inert]') || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+    if (deny.test(`${el.getAttribute('aria-label') ?? ''} ${el.textContent}`)) continue;
+    const href = el.getAttribute('href');
+    if (el.matches('a[href]') && !/^(#|javascript:)/i.test(href)) continue;
+    const tab = el.getAttribute('role') === 'tab';
+    if (tab) {
+      const list = el.closest('[role=tablist]') ?? el.parentElement;
+      if (seenLists.has(list)) continue;
+      seenLists.add(list);
+    }
+    const was = tab ? (el.closest('[role=tablist]') ?? el.parentElement).querySelector('[role=tab][aria-selected=true]') : null;
+    out.push({ path: pw.cssPath(el), tab, native: el.matches('button, summary'), back: was ? pw.cssPath(was) : null });
+  }
+  out.sort((a, b) => a.native - b.native);
+  return out.slice(0, max);
+}
+
+/** What pressing or clicking a widget could change: its own state, what it controls, what's shown, the open tab. */
+function widgetState(path) {
+  const el = document.querySelector(path);
+  if (!el) return null;
+  const shown = (e) => !!e && e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().height > 0;
+  const ids = (el.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean);
+  const panels = ids.map((i) => document.getElementById(i)).filter(Boolean);
+  if (!panels.length && el.nextElementSibling) panels.push(el.nextElementSibling);
+  const list = el.closest('[role=tablist]');
+  let visible = 0;
+  for (const e of document.body.querySelectorAll('*')) if (e.checkVisibility?.({ visibilityProperty: true })) visible++;
+  return {
+    expanded: el.getAttribute('aria-expanded'),
+    selected: list ? [...list.querySelectorAll('[role=tab]')].map((t) => t.getAttribute('aria-selected')).join(',') : el.getAttribute('aria-selected'),
+    panels: panels.map(shown).join(','),
+    visible,
+    focused: document.activeElement === el,
+  };
+}
+
+/** Focus a widget (or, for a tab that isn't in the Tab order, the selected tab of its list); whether it took focus. */
+function focusWidget(path) {
+  const el = document.querySelector(path);
+  if (!el) return 'gone';
+  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  // Only what Tab reaches counts: tabindex="-1" takes focus from a script but not from the keyboard.
+  if (el.tabIndex >= 0) {
+    el.focus({ preventScroll: true });
+    if (document.activeElement === el) return 'focused';
+  }
+  if (el.getAttribute('role') === 'tab') {
+    const sel = el.closest('[role=tablist]')?.querySelector('[role=tab][aria-selected=true]');
+    sel?.focus({ preventScroll: true });
+    if (sel && document.activeElement === sel) return 'list';
+  }
+  return 'no';
+}
+
+function centreOf(path) {
+  const el = document.querySelector(path);
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+/* c8 ignore stop */
+
+/** Label in name (2.5.3): links and buttons whose accessible name leaves out their visible text. */
+export async function labelInNameCheck(page, results) {
+  await page.evaluate(installHelpers);
+  const r = await page.evaluate(labelInName);
+  place(results, 'pw-label-in-name', { fail: dedupe(r.fail), review: dedupe(r.review), tested: r.seen > 0 || r.fail.length > 0 });
+}
+
+/** Clickable but not focusable (2.1.1): things with click handlers, a pointer cursor or a control role that the keyboard can't reach. */
+export async function clickables(page, results) {
+  await page.evaluate(installHelpers);
+  const n = await page.evaluate(markClickables, true);
+  let r = { fail: [], review: [] };
+  if (n) {
+    const ls = await listeners(page, '[data-pw-click]', { max: 150 });
+    r = await page.evaluate(judgeClickables, ls);
+    await page.evaluate(markClickables, false);
+  }
+  place(results, 'pw-clickable-not-focusable', { fail: dedupe(r.fail), review: dedupe(r.review), pass: false });
+}
+
+export const WIDGET_WAIT = 300;
+const sameState = (a, b) => a && b && a.expanded === b.expanded && a.selected === b.selected && a.panels === b.panels && Math.abs(a.visible - b.visible) < 3;
+
+/**
+ * Widget keys (2.1.1) and state (4.1.2), desktop: for up to five disclosures,
+ * accordions, menu buttons and tabs, focus each and press Enter, then Space
+ * (tabs: the arrow keys from the selected tab), and only if neither did
+ * anything, click it. Fails when a click works and the keys don't, or when
+ * something opened but aria-expanded or aria-selected didn't change. Runs
+ * inside guarded(); each widget is put back as it was.
+ */
+export async function widgetKeys(page, results, { max = 5, wait = WIDGET_WAIT } = {}) {
+  await page.evaluate(installHelpers);
+  const widgets = await page.evaluate(keyWidgets, max);
+  const keys = [];
+  const state = [];
+  let judged = 0;
+  if (widgets.length) {
+    const y = await page.evaluate(() => scrollY);
+    await guarded(page, async (w) => {
+      for (const wd of widgets) {
+        const tried = w.tried.length;
+        const s0 = await page.evaluate(widgetState, wd.path);
+        if (!s0) continue;
+        const press = async (key) => {
+          const f = await page.evaluate(focusWidget, wd.path);
+          if (f === 'no' || f === 'gone') return { f, s: null };
+          if (f === 'list') {
+            await page.keyboard.press('ArrowRight');
+            await pause(wait);
+            const s = await page.evaluate(widgetState, wd.path);
+            if (sameState(s0, s)) { await page.keyboard.press('ArrowLeft'); await pause(wait); return { f, s: await page.evaluate(widgetState, wd.path) }; }
+            return { f, s };
+          }
+          await page.keyboard.press(key);
+          await pause(wait);
+          return { f, s: await page.evaluate(widgetState, wd.path) };
+        };
+        let how = null;
+        let after = null;
+        let focus = 'no';
+        for (const key of ['Enter', ' ']) {
+          const { f, s } = await press(key);
+          focus = f;
+          if (!s) break;
+          if (!sameState(s0, s)) { how = f === 'list' ? 'arrow' : key === ' ' ? 'Space' : 'Enter'; after = s; break; }
+          if (f === 'list') break;
+        }
+        // Something tried to load another page: a link after all; leave it.
+        if (w.tried.slice(tried).some((t) => t.type === 'Document')) continue;
+        if (!how) {
+          const c = await page.evaluate(centreOf, wd.path);
+          if (!c) continue;
+          await page.mouse.click(c.x, c.y);
+          await pause(wait);
+          const s = await page.evaluate(widgetState, wd.path);
+          if (!s || sameState(s0, s)) continue;
+          how = 'click';
+          after = s;
+        }
+        judged++;
+        const node = await page.evaluate((p) => { const el = document.querySelector(p); return el && window.__pw.describe(el, ''); }, wd.path);
+        if (node && how === 'click') {
+          keys.push({ ...node, why: focus === 'no' || focus === 'gone'
+            ? `This ${wd.tab ? 'tab' : 'control'} opens with a click but can’t get keyboard focus, so keyboard users can’t open it.`
+            : wd.tab ? 'This tab opens with a click, but not with Enter, Space or the arrow keys.' : 'This control opens with a click, but not with Enter or Space. Use a <button>, or handle both keys.' });
+        }
+        // What was shown changed, but what a screen reader would hear didn't.
+        if (node && !wd.tab && s0.expanded === after.expanded && (s0.panels !== after.panels || Math.abs(s0.visible - after.visible) >= 3)) {
+          state.push({ ...node, why: `Activating this control (${how}) showed or hid content, but its aria-expanded stayed “${s0.expanded}”, so screen reader users aren’t told it opened. Update aria-expanded when it changes.` });
+        }
+        if (node && wd.tab && s0.selected === after.selected && s0.panels !== after.panels) {
+          state.push({ ...node, why: `Choosing this tab (${how}) changed the panel shown, but no tab’s aria-selected changed, so screen reader users aren’t told which tab is open.` });
+        }
+        // Put it back: the tab that was open, or the same action again; then Escape.
+        if (wd.tab && wd.back) {
+          const c = await page.evaluate(centreOf, wd.back);
+          if (c) await page.mouse.click(c.x, c.y);
+        } else if (how === 'click') {
+          const c = await page.evaluate(centreOf, wd.path);
+          if (c) await page.mouse.click(c.x, c.y);
+        } else if (how === 'arrow') {
+          await page.keyboard.press('ArrowLeft');
+        } else {
+          await page.evaluate(focusWidget, wd.path);
+          await page.keyboard.press(how === 'Space' ? ' ' : 'Enter');
+        }
+        await pause(wait);
+        await page.keyboard.press('Escape');
+      }
+    });
+    await page.evaluate((top) => { document.activeElement?.blur?.(); window.scrollTo({ top, left: 0, behavior: 'instant' }); }, y);
+  }
+  place(results, 'pw-widget-keys', { fail: dedupe(keys), tested: judged > 0 });
+  place(results, 'pw-widget-state', { fail: dedupe(state), tested: judged > 0 });
+}
+
+// ---- Dialogs: focus moves in, stays in while modal, and comes back (2.4.3), and there's a keyboard way out (2.1.2) ----
+
+/* c8 ignore start */
+/**
+ * Buttons that open a dialog: aria-haspopup="dialog", aria-controls pointing at
+ * a dialog, then header buttons for search, basket, menu, filters and the like.
+ * Focusable ones only (the clickable check covers the rest), at most `max`,
+ * never ones that buy, remove or sign out.
+ */
+function dialogTriggers(max) {
+  const pw = window.__pw;
+  const deny = /\b(add|buy|checkout|check out|pay|remove|delete|empty|clear|subscribe|sign ?out|log ?out)\b/i;
+  const isDialog = (e) => !!e && (e.matches('[role=dialog], [role=alertdialog], dialog, [aria-modal=true]') || !!e.querySelector('[role=dialog], [role=alertdialog], dialog, [aria-modal=true]'));
+  const named = /\b(search|basket|bag|cart|trolley|menu|filters?|sort|size guide|store|location|language|country|region|account)\b/i;
+  const picks = [[], [], []];
+  for (const el of document.querySelectorAll('button, [role=button], a[href^="#"]')) {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || el.disabled || el.tabIndex < 0 || el.getAttribute('aria-expanded') === 'true' || el.closest('[aria-hidden=true], [inert], [role=dialog], dialog')) continue;
+    if (!el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+    const name = `${el.getAttribute('aria-label') ?? ''} ${el.textContent}`.replace(/\s+/g, ' ').trim();
+    if (deny.test(name)) continue;
+    const popup = el.getAttribute('aria-haspopup');
+    const controls = (el.getAttribute('aria-controls') ?? '').split(/\s+/).filter(Boolean).map((i) => document.getElementById(i));
+    if (popup === 'dialog') picks[0].push(el);
+    else if (controls.some(isDialog)) picks[1].push(el);
+    else if (el.closest('header, [role=banner]') && named.test(name) && (popup === 'true' || el.hasAttribute('aria-expanded') || el.hasAttribute('aria-controls') || el.matches('button, [role=button]'))) picks[2].push(el);
+  }
+  return [...new Set(picks.flat())].slice(0, max).map((el) => pw.cssPath(el));
+}
+
+/** Mark the dialogs showing now, so a new one can be told apart; or find the new one (the outermost) and its path. */
+function dialogMark(find) {
+  const pw = window.__pw;
+  const shown = [...document.querySelectorAll('[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]')]
+    .filter((e) => e.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) && e.getBoundingClientRect().width > 0);
+  if (!find) {
+    for (const e of document.querySelectorAll('[data-pw-dlg]')) e.removeAttribute('data-pw-dlg');
+    for (const e of shown) e.setAttribute('data-pw-dlg', '');
+    return null;
+  }
+  const fresh = shown.filter((e) => !e.hasAttribute('data-pw-dlg') && !shown.some((o) => o !== e && !o.hasAttribute('data-pw-dlg') && o.contains(e)));
+  return fresh.length ? pw.cssPath(fresh[0]) : null;
+}
+
+/** Where focus is, relative to a dialog and the button that opened it. */
+function dialogFocus(dialogPath, triggerPath) {
+  const pw = window.__pw;
+  const d = document.querySelector(dialogPath);
+  const t = document.querySelector(triggerPath);
+  const a = pw.deepActive();
+  const open = !!d && d.isConnected && d.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) && d.getBoundingClientRect().width > 0;
+  const onBody = !a || a === document.body || a === document.documentElement;
+  // Modal: says so, opened with showModal(), or everything else made inert or hidden from screen readers.
+  let modal = false;
+  if (d) {
+    modal = d.getAttribute('aria-modal') === 'true' || d.matches(':modal');
+    if (!modal) {
+      const others = [...document.body.children].filter((c) => !c.contains(d) && c.checkVisibility?.() && !/^(SCRIPT|STYLE|TEMPLATE)$/.test(c.tagName));
+      modal = others.length > 0 && others.every((c) => c.inert || c.getAttribute('aria-hidden') === 'true');
+    }
+  }
+  return {
+    open, modal, onBody,
+    inside: !!d && !!a && d.contains(a),
+    onTrigger: !!t && !!a && (t === a || t.contains(a)),
+    at: onBody ? 'the page itself' : `${a.tagName.toLowerCase()}${a.id ? `#${a.id}` : ''} “${(a.getAttribute('aria-label') || a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40)}”`,
+    focusables: d ? d.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex="-1"])').length : 0,
+  };
+}
+
+/** A close button in the dialog, focused; whether there was one. */
+function focusClose(dialogPath) {
+  const d = document.querySelector(dialogPath);
+  if (!d) return false;
+  const all = [...d.querySelectorAll('button, [role=button], a[href], [tabindex]:not([tabindex="-1"])')];
+  const close = all.find((b) => /\b(close|dismiss|cancel|done)\b|^[×✕✖x]$/i.test(`${b.getAttribute('aria-label') ?? ''} ${b.getAttribute('title') ?? ''} ${b.textContent}`.trim()))
+    ?? all.find((b) => /close|dismiss/i.test(`${b.className} ${b.id}`));
+  if (!close) return false;
+  close.focus();
+  return document.activeElement === close;
+}
+
+/** The close button's centre (any, focusable or not), or the dialog's backdrop corner, to put the page back with the mouse. */
+function closePoint(dialogPath) {
+  const d = document.querySelector(dialogPath);
+  if (!d) return null;
+  const c = [...d.querySelectorAll('*')].find((b) => /\b(close|dismiss)\b|^[×✕✖x]$/i.test(`${b.getAttribute('aria-label') ?? ''} ${b.textContent}`.trim()) || /close/i.test(`${typeof b.className === 'string' ? b.className : ''}`));
+  if (!c) return null;
+  const r = c.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+/* c8 ignore stop */
+
+export const DIALOG_WAIT = 600;
+
+/**
+ * Dialog focus (2.4.3) and a way out (2.1.2), desktop: for up to three buttons
+ * that open a dialog, focus each and press Enter. Fails when focus doesn't
+ * move into the dialog, when Tab takes focus out of a modal one, when Escape
+ * or its close button (pressed with Enter) doesn't close a modal one, or when
+ * focus isn't back on the button after closing. Runs inside guarded(); a
+ * dialog that couldn't be closed has the page reloaded afterwards.
+ */
+export async function dialogs(page, results, ctx = {}, { max = 3, wait = DIALOG_WAIT } = {}) {
+  await page.evaluate(installHelpers);
+  const triggers = await page.evaluate(dialogTriggers, max);
+  const focus = [];
+  const trap = [];
+  let judged = 0;
+  const seen = new Set();
+  if (triggers.length) {
+    const y = await page.evaluate(() => scrollY);
+    await guarded(page, async (w) => {
+      for (const t of triggers) {
+        const tried = w.tried.length;
+        await page.evaluate(dialogMark, false);
+        const focused = await page.evaluate((p) => { const el = document.querySelector(p); if (!el) return false; el.scrollIntoView({ block: 'center', behavior: 'instant' }); el.focus(); return document.activeElement === el; }, t);
+        if (!focused) continue;
+        await page.keyboard.press('Enter');
+        // Until a dialog shows (up to `wait`), then a moment for focus to move once it's animated in.
+        let d = null;
+        for (const end = Date.now() + wait; !d && Date.now() < end;) {
+          await pause(50);
+          d = await page.evaluate(dialogMark, true);
+        }
+        if (d) await pause(200);
+        if (w.tried.slice(tried).some((x) => x.type === 'Document')) continue;
+        if (!d || seen.has(d)) {
+          if (d) { await page.keyboard.press('Escape'); await pause(300); }
+          continue;
+        }
+        seen.add(d);
+        judged++;
+        const node = await page.evaluate((p) => window.__pw.describe(document.querySelector(p), ''), t);
+        let s = await page.evaluate(dialogFocus, d, t);
+        if (!s.inside) { await pause(300); s = await page.evaluate(dialogFocus, d, t); }
+        if (!s.inside) focus.push({ ...node, why: `This button opens a dialog, but focus stayed on ${s.onTrigger ? 'the button' : s.at} instead of moving into it, so keyboard and screen reader users may not know it opened. Move focus to the dialog or its first control.` });
+        // Tab through it: a modal dialog keeps focus inside.
+        let leaked = null;
+        if (s.modal && s.inside) {
+          for (let i = 0; i < Math.min(s.focusables + 3, 25); i++) {
+            await page.keyboard.press('Tab');
+            const f = await page.evaluate(dialogFocus, d, t);
+            if (!f.open) break;
+            if (!f.inside && !f.onBody) { leaked = f.at; break; }
+          }
+          if (leaked) focus.push({ ...node, why: `In the modal dialog this button opens, Tab moved focus out to ${leaked} behind it. Keep focus inside while it's open (or use <dialog> with showModal()).` });
+        }
+        // Close it with the keyboard: Escape, then its close button.
+        const closed = async () => {
+          let f = await page.evaluate(dialogFocus, d, t);
+          for (const end = Date.now() + wait; f.open && Date.now() < end;) {
+            await pause(50);
+            f = await page.evaluate(dialogFocus, d, t);
+          }
+          // Focus is often handed back when the closing animation ends.
+          if (!f.open && !f.onTrigger) { await pause(250); f = await page.evaluate(dialogFocus, d, t); }
+          return f;
+        };
+        await page.keyboard.press('Escape');
+        let after = await closed();
+        let how = 'Escape';
+        if (after.open && (await page.evaluate(focusClose, d))) {
+          await page.keyboard.press('Enter');
+          after = await closed();
+          how = 'its close button';
+        }
+        if (after.open) {
+          if (s.modal && !leaked) trap.push({ ...node, why: 'The modal dialog this button opens didn’t close with Escape, and has no close button that works from the keyboard, so keyboard users are stuck in it.' });
+          const c = await page.evaluate(closePoint, d);
+          if (c) { await page.mouse.click(c.x, c.y); await pause(wait); }
+          if ((await page.evaluate(dialogFocus, d, t)).open) { ctx.reload = true; break; }
+        } else if (!after.onTrigger) {
+          focus.push({ ...node, why: `After the dialog this button opens was closed with ${how}, focus went to ${after.at} instead of back to the button. Return focus to the button that opened it.` });
+        }
+      }
+    });
+    await page.evaluate((top) => { document.activeElement?.blur?.(); window.scrollTo({ top, left: 0, behavior: 'instant' }); }, y);
+    await page.evaluate(dialogMark, false);
+  }
+  results.signals = { ...results.signals, dialogs: { tried: triggers.length, opened: judged } };
+  place(results, 'pw-dialog-focus', { fail: dedupe(focus), tested: judged > 0 });
+  place(results, 'pw-dialog-trap', { fail: dedupe(trap), tested: judged > 0 });
+}

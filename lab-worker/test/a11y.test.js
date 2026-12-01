@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import { createGuard } from '../ipguard.js';
+import { withPage } from '../tasks.js';
 import {
-  criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, tierOf, toA11yRows,
+  criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, settle, tierOf, toA11yRows,
 } from '../a11y.js';
 
 test('tierOf reads a job\'s tier, and heavy from jobs queued before tiers', async () => {
@@ -140,8 +141,10 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
       const extras = await scanPage(`${base}/extras`, device, { guard: guard(), log: (...a) => console.log(...a) });
       const failing = Object.fromEntries(extras.results.violations.map((v) => [v.id, v]));
       assert.deepEqual(Object.keys(failing).filter((id) => !behaviour.has(id)).sort(), device === 'desktop'
-        ? ['image-alt', 'label', 'link-name', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'label', 'link-name', 'pw-reflow'], device);
+        ? ['image-alt', 'label', 'link-name', 'pw-dialog-focus', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'label', 'link-name', 'pw-reflow'], device);
       assert.ok(['image-alt', 'link-name'].every((id) => failing[id].nodes.every((n) => n.state === 'menu open')), 'the menu link is only there with the menu open');
+      // The basket drawer is a dialog that doesn't take focus when it opens.
+      if (device === 'desktop') assert.deepEqual(failing['pw-dialog-focus'].nodes.map((n) => n.target[0]), ['#basket']);
       assert.ok(failing.label.nodes.every((n) => n.state === 'basket open'), 'the basket drawer is opened as a page state');
       assert.ok(!failing['select-name'], 'add to basket is never pressed');
       if (device === 'desktop') {
@@ -182,4 +185,26 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
   } finally {
     server.close();
   }
+});
+
+test('settle waits until the page stops changing, never longer than the old fixed wait', { skip: !chrome && 'no Chrome here (run in the lab-worker image)' }, async () => {
+  await withPage(async (page) => {
+    // A fresh page each time: setContent keeps the window and its timers.
+    const load = async (html) => { await page.goto('about:blank'); await page.setContent(html); };
+    // Nothing changing: about the quiet time.
+    await load('<p>Still</p>');
+    const still = await settle(page);
+    assert.ok(still >= 300 && still < 800, `still page waited ${still} ms`);
+    // Changes for 600 ms, then stops: waits past the last change.
+    await load('<p id=p>0</p><script>{let n=0;const t=setInterval(()=>{p.textContent=++n;if(n===6)clearInterval(t)},100)}</script>');
+    const busy = await settle(page);
+    assert.ok(busy >= 800 && busy < 1500, `page that settles waited ${busy} ms`);
+    // Never stops (a ticker): the cap.
+    await load('<p id=p>0</p><script>{let n=0;setInterval(()=>{p.textContent=++n},50)}</script>');
+    const ticker = await settle(page);
+    assert.ok(ticker >= 1450 && ticker < 1700, `ticker waited ${ticker} ms`);
+    // Style-only animation doesn't count as changing.
+    await load('<p id=p>x</p><script>{let n=0;setInterval(()=>{p.style.opacity=(++n%10)/10},30)}</script>');
+    assert.ok((await settle(page)) < 800);
+  });
 });

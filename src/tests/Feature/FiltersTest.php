@@ -26,6 +26,47 @@ class FiltersTest extends TestCase
     {
         $this->assertSame('24h', $this->filters(['days' => 1])->range);
         $this->assertSame('28d', $this->filters(['days' => 28])->range);
+        $this->assertSame('3d', $this->filters(['days' => 3])->range);
+        $this->assertSame('30d', $this->filters(['days' => 30])->range);
+    }
+
+    public function test_every_range_has_hours_and_a_bucket_that_suits_it(): void
+    {
+        $expect = [
+            '1h' => [1, 5, 13], '2h' => [2, 5, 25], '6h' => [6, 15, 25], '12h' => [12, 30, 25], '24h' => [24, 60, 25],
+            '3d' => [72, 180, 25], '7d' => [168, 1440, 8], '14d' => [336, 1440, 15], '28d' => [672, 1440, 29],
+            '30d' => [720, 1440, 31], '90d' => [2160, 1440, 91],
+        ];
+        $this->assertSame(array_keys($expect), array_keys(Filters::RANGES));
+        foreach ($expect as $range => [$hours, $bucket, $slots]) {
+            $f = $this->filters(['range' => $range]);
+            $this->assertSame($range, $f->range);
+            $this->assertSame($hours, $f->hours, $range);
+            $this->assertSame($bucket, $f->bucketMinutes(), $range);
+            $this->assertCount($slots, $f->bucketLabels(), $range);
+            // Every slot size divides a day, so slots start at midnight UTC.
+            $this->assertSame(0, 1440 % $bucket, $range);
+        }
+    }
+
+    public function test_three_hour_slots_start_on_the_hour_and_the_dropdown_lists_every_range(): void
+    {
+        $labels = $this->filters(['range' => '3d'])->bucketLabels();
+        foreach ($labels as $l) {
+            $this->assertMatchesRegularExpression('/ (00|03|06|09|12|15|18|21):00$/', $l);
+        }
+        $props = $this->filters(['range' => '14d'])->props([]);
+        $this->assertSame('14d', $props['range']);
+        $this->assertSame('Last 14 days', $props['label']);
+        $this->assertSame(array_keys(Filters::RANGES), array_column($props['ranges'], 'value'));
+        $this->assertContains(['value' => '3d', 'label' => 'Last 3 days'], $props['ranges']);
+    }
+
+    public function test_a_two_day_window_uses_three_hour_slots(): void
+    {
+        $f = $this->filters(['from' => '2026-11-10T00:00', 'to' => '2026-11-12T00:00']);
+        $this->assertSame(180, $f->bucketMinutes());
+        $this->assertCount(16, $f->bucketLabels());
     }
 
     public function test_unknown_range_falls_back(): void
@@ -77,6 +118,7 @@ class FiltersTest extends TestCase
     public function test_bucket_labels_cover_the_range(): void
     {
         $this->assertCount(8, $this->filters([])->bucketLabels()); // 7 days + today
+        $this->assertCount(15, $this->filters(['range' => '14d'])->bucketLabels());
         $this->assertCount(25, $this->filters(['range' => '24h'])->bucketLabels());
         $this->assertCount(13, $this->filters(['range' => '1h'])->bucketLabels());
     }

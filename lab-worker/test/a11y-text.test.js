@@ -6,6 +6,7 @@ import { deflateSync } from 'node:zlib';
 import { createGuard } from '../ipguard.js';
 import { countFlashes, decodePng, flashes, luminance } from '../a11y-flashes.js';
 import { isEnglish, pageSummary, textChecks } from '../a11y-text.js';
+import { clickables, dialogs, labelInNameCheck, widgetKeys } from '../a11y-input.js';
 import { ruleOutcomes, scanPage, signalsJson, MAX_SIGNALS, toA11yRows } from '../a11y.js';
 import { withPage } from '../tasks.js';
 
@@ -79,6 +80,9 @@ function serve() {
     '/flash': () => readFileSync(new URL('./fixtures/a11y-flash.html', import.meta.url)),
     '/flash-ok': () => readFileSync(new URL('./fixtures/a11y-flash-ok.html', import.meta.url)),
     '/shop-fr': () => String(readFileSync(new URL('./fixtures/a11y-shop.html', import.meta.url))).replace('<html lang="en">', '<html lang="fr">'),
+    '/words': () => readFileSync(new URL('./fixtures/a11y-words.html', import.meta.url)),
+    '/controls': () => readFileSync(new URL('./fixtures/a11y-controls.html', import.meta.url)),
+    '/dialogs': () => readFileSync(new URL('./fixtures/a11y-dialogs.html', import.meta.url)),
     '/still': () => '<!doctype html><html lang="en"><title>Still</title><main><h1>Nothing moves here</h1><p>Just text.</p></main>',
   };
   const server = createServer((req, res) => {
@@ -140,11 +144,119 @@ test('on a page that isn’t in English, the English-only checks record nothing'
       assert.equal(out['pw-sensory'], undefined);
       assert.equal(out['pw-reading'], undefined);
       assert.equal(r.signals.notChecked['pw-sensory'], 'page isn’t in English');
+      assert.equal(out['pw-link-purpose'], undefined);
+      assert.equal(out['pw-link-purpose-only'], undefined);
       // The rest run in any language.
       assert.equal(out['pw-abbreviations'], 'review');
       assert.equal(out['pw-headings'], 'review');
       assert.equal(out['pw-images-of-text'], 'review');
       assert.equal(out['pw-visual-presentation'], 'fail');
+    }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
+  } finally {
+    server.close();
+  }
+});
+
+test('vague links, weak text alternatives, and the title and main heading for the cross-page title check', { skip, timeout: 60000 }, async () => {
+  const { server, base } = await serve();
+  try {
+    await withPage(async (page) => {
+      await page.setViewport({ width: 1366, height: 768 });
+      await page.goto(`${base}/words`, { waitUntil: 'load' });
+      const r = empty();
+      await pageSummary(page, r);
+      await textChecks(page, r);
+      assert.equal(r.signals.page.title, 'Wool runners – Example shop');
+      assert.equal(r.signals.page.h1, 'Wool runners');
+      const ids = (list, id) => (list.find((x) => x.id === id)?.nodes ?? []).map((n) => n.target[0]).sort();
+      assert.deepEqual(ids(r.violations, 'pw-link-purpose'), ['#l-bare'], 'no context at all, and not the menu toggle');
+      assert.deepEqual(ids(r.incomplete, 'pw-link-purpose'), ['#l-card', '#l-desc', '#l-sentence'], 'a heading, a description or a sentence to check');
+      assert.deepEqual(ids(r.violations, 'pw-link-purpose-only'), ['#l-bare', '#l-card', '#l-desc', '#l-sentence'], 'not the one with an aria-label');
+      assert.deepEqual(ids(r.incomplete, 'pw-link-purpose-only'), ['#l-samea'], 'the same text to two places');
+      assert.deepEqual(ids(r.violations, 'pw-alt-quality'), ['#img-cms', '#img-file', '#img-ph'], 'a CMS placeholder fails; “Test kitchen…” doesn’t');
+      assert.deepEqual(ids(r.incomplete, 'pw-alt-quality'), ['#img-dupb', '#img-link', '#img-of']);
+      const why = (id) => r.incomplete.find((x) => x.id === 'pw-alt-quality').nodes.find((n) => n.target[0] === id).failureSummary;
+      assert.match(why('#img-link'), /read out twice/);
+      // On a page with nothing vague, the rules looked but don't pass.
+      await page.goto(`${base}/still`, { waitUntil: 'load' });
+      const ok = empty();
+      await pageSummary(page, ok);
+      await textChecks(page, ok);
+      const out = Object.fromEntries(ruleOutcomes(ok).map((x) => [x.id, x.outcome]));
+      assert.deepEqual([out['pw-link-purpose'], out['pw-alt-quality']], ['looked', 'looked']);
+    }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
+  } finally {
+    server.close();
+  }
+});
+
+test('label in name, clickable things the keyboard can’t reach, and widgets that only open with a click', { skip, timeout: 90000 }, async () => {
+  const { server, base } = await serve();
+  try {
+    await withPage(async (page) => {
+      await page.setViewport({ width: 1366, height: 768 });
+      await page.goto(`${base}/controls`, { waitUntil: 'load' });
+      const r = empty();
+      const t = Date.now();
+      await labelInNameCheck(page, r);
+      await clickables(page, r);
+      const quick = Date.now() - t;
+      await widgetKeys(page, r, { max: 6 });
+      const ids = (list, id) => (list.find((x) => x.id === id)?.nodes ?? []).map((n) => n.target[0]).sort();
+      assert.deepEqual(ids(r.violations, 'pw-label-in-name'), ['#lin-bad', '#lin-lb'], 'not the screen-reader-only extra, the icon or the basket count');
+      assert.deepEqual(ids(r.incomplete, 'pw-label-in-name'), ['#lin-partial']);
+      assert.deepEqual(ids(r.violations, 'pw-clickable-not-focusable'), ['#ck-div', '#ck-role'], 'not the card holding a link, nor inside a button, nor roving tabs');
+      assert.deepEqual(ids(r.incomplete, 'pw-clickable-not-focusable'), ['#ck-img', '#ck-pointer'], 'a link next to it, or only a pointer cursor');
+      assert.deepEqual(ids(r.violations, 'pw-widget-keys'), ['#bt-b', '#wk-div', '#wk-md'], 'click-only div, tabs with no arrow keys, a button acting on mousedown');
+      assert.deepEqual(ids(r.violations, 'pw-widget-state'), ['#wk-state']);
+      // Everything put back as it was.
+      const back = await page.evaluate(() => ['p1', 'p2', 'p3', 'p4', 'bt2', 'gt2'].map((i) => document.getElementById(i).hidden));
+      assert.deepEqual(back, [true, true, true, true, true, true]);
+      assert.ok(quick < 1500, `label and clickable checks took ${quick} ms`);
+      // A page with no controls: nothing judged.
+      await page.goto(`${base}/still`, { waitUntil: 'load' });
+      const none = empty();
+      await labelInNameCheck(page, none);
+      await clickables(page, none);
+      await widgetKeys(page, none);
+      const out = Object.fromEntries(ruleOutcomes(none).map((x) => [x.id, x.outcome]));
+      assert.deepEqual([out['pw-label-in-name'], out['pw-clickable-not-focusable'], out['pw-widget-keys']], ['na', 'looked', 'na']);
+    }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
+  } finally {
+    server.close();
+  }
+});
+
+test('dialogs: focus moves in, stays in a modal, comes back, and there’s a keyboard way out', { skip, timeout: 90000 }, async () => {
+  const { server, base } = await serve();
+  try {
+    await withPage(async (page) => {
+      await page.setViewport({ width: 1366, height: 768 });
+      await page.goto(`${base}/dialogs`, { waitUntil: 'load' });
+      const r = empty();
+      const ctx = {};
+      const t = Date.now();
+      await dialogs(page, r, ctx, { max: 6 });
+      const took = Date.now() - t;
+      const nodes = (id) => r.violations.find((x) => x.id === id)?.nodes ?? [];
+      const ids = (id) => nodes(id).map((n) => n.target[0]).sort();
+      assert.deepEqual(ids('pw-dialog-focus'), ['#d-leak', '#d-nofocus', '#d-noreturn'], 'not the good one or the native <dialog>');
+      const why = (id) => nodes('pw-dialog-focus').find((n) => n.target[0] === id).failureSummary;
+      assert.match(why('#d-nofocus'), /stayed on the button/);
+      assert.match(why('#d-leak'), /Tab moved focus out to a “A link behind/);
+      assert.match(why('#d-noreturn'), /went to the page itself/);
+      assert.deepEqual(ids('pw-dialog-trap'), ['#d-trap']);
+      // Every dialog closed again, so no reload is needed.
+      assert.equal(ctx.reload, undefined);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[role=dialog]')].map((d) => d.hidden).concat(document.getElementById('dlg-native').open)),
+        [true, true, true, true, true, false]);
+      console.log(`dialogs took ${took} ms`);
+      // No dialogs: no outcome.
+      await page.goto(`${base}/still`, { waitUntil: 'load' });
+      const none = empty();
+      await dialogs(page, none);
+      const out = Object.fromEntries(ruleOutcomes(none).map((x) => [x.id, x.outcome]));
+      assert.deepEqual([out['pw-dialog-focus'], out['pw-dialog-trap']], ['na', 'na']);
     }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
   } finally {
     server.close();

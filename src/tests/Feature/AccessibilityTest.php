@@ -945,7 +945,7 @@ class AccessibilityTest extends TestCase
             'pw-on-input', 'pw-orientation', 'pw-target-size-enhanced', 'pw-focus-obscured-enhanced', 'pw-reduced-motion', 'pw-auth', 'pw-media',
             'pw-form-errors', 'pw-error-suggestion', 'pw-gestures', 'pw-pointer-down', 'pw-motion', 'pw-key-shortcuts', 'pw-focus-order', 'pw-non-text-contrast',
             'pw-sensory', 'pw-headings', 'pw-section-headings', 'pw-abbreviations', 'pw-reading', 'pw-images-of-text', 'pw-visual-presentation', 'pw-flashes',
-            ...array_keys(CrossPage::RULES)];
+            'pw-contrast-pixels', 'pw-contrast-pixels-enhanced', 'pw-link-purpose', 'pw-link-purpose-only', 'pw-alt-quality', 'pw-label-in-name', 'pw-clickable-not-focusable', 'pw-widget-keys', 'pw-widget-state', 'pw-dialog-focus', 'pw-dialog-trap', ...array_keys(CrossPage::RULES)];
         $fixes = Registry::fixes();
         foreach ($rules as $id) {
             $this->assertNotEmpty($fixes[$id]['why'] ?? null, $id);
@@ -954,7 +954,7 @@ class AccessibilityTest extends TestCase
         }
         $criteria = ManualChecks::guide()['criteria'];
         foreach (['3.3.1', '3.3.3', '2.5.1', '2.5.2', '2.5.4', '2.5.7', '2.1.4', '2.4.3', '1.4.11', '4.1.3', '1.4.13', '3.2.2',
-            '3.2.3', '3.2.4', '3.2.6', '2.4.5', '2.4.8', '1.3.3', '2.4.6', '2.4.10', '3.1.4', '3.1.5', '1.4.5', '1.4.9', '1.4.8', '2.3.1', '2.3.2'] as $c) {
+            '3.2.3', '3.2.4', '3.2.6', '2.4.5', '2.4.8', '1.3.3', '2.4.6', '2.4.10', '3.1.4', '3.1.5', '1.4.5', '1.4.9', '1.4.8', '2.3.1', '2.3.2', '1.4.3', '1.4.6', '1.1.1', '2.4.2', '2.4.4', '2.4.9', '2.5.3', '2.1.1', '4.1.2', '2.1.2'] as $c) {
             $this->assertStringStartsWith('The scan', $criteria[$c]['steps'][0], $c);
         }
     }
@@ -1049,6 +1049,43 @@ class AccessibilityTest extends TestCase
         $report = collect(\App\Support\A11y\Conformance::build($site->fresh(), $task->fresh(), ClickHouse::make(), '2.2-AAA')['rows'])->keyBy('id');
         $this->assertSame('Automated checks compared the 2 pages scanned and found no failures.', $report['3.2.3']['remarks']);
         $this->assertSame('The scan looks for flashing only when “Look for flashing content” is on in the settings; not yet checked by hand.', $report['2.3.1']['remarks']);
+    }
+
+    public function test_page_titles_are_compared_across_pages(): void
+    {
+        $page = function (string $path, string $title, string $h1) {
+            $s = self::summary(['/']);
+
+            return ['url' => "https://x.example$path", 'path' => $path, 'page_type' => $path === '/' ? 'Home' : 'Page', 'page' => $s['page'] + ['title' => $title, 'h1' => $h1]];
+        };
+        $check = fn (array $pages) => CrossPage::evaluate($pages);
+        $kinds = fn (array $r) => collect($r['instances'])->where('rule', 'pw-page-title')->map(fn ($i) => $i['page']['path'].' '.$i['kind'])->values()->all();
+
+        // Good titles: the page first, then the site. Nothing to flag, and a person still reads them.
+        $good = $check([$page('/', 'Acme – Shoes and bags', 'Shoes and bags for walking'), $page('/shoes', 'Shoes | Acme', 'Shoes'), $page('/bags', 'Bags | Acme', 'Our bags')]);
+        $this->assertSame('looked', $good['outcomes']['2.4.2']);
+        $this->assertSame([], $kinds($good));
+
+        // "Home" on an inner page, the site's name alone, and the home page's title on another page fail.
+        $bad = $check([$page('/', 'Acme – Shoes and bags', 'Shoes and bags'), $page('/shoes', 'Home', 'Shoes'), $page('/bags', 'Acme', 'Bags'),
+            $page('/about', 'Acme – Shoes and bags', 'About us'), $page('/sale', 'Sale | Acme', 'Sale')]);
+        $this->assertSame('fail', $bad['outcomes']['2.4.2']);
+        $this->assertSame(['/shoes fail', '/bags fail', '/about fail'], $kinds($bad));
+        $this->assertStringContainsString('is the home page’s title', collect($bad['instances'])->firstWhere('page.path', '/about')['summary']);
+
+        // Two pages with one title but different headings, and a title unlike the heading, are to check.
+        $check2 = $check([$page('/', 'Acme', 'Welcome to Acme'), $page('/a', 'Products | Acme', 'Walking shoes'), $page('/b', 'Products | Acme', 'Leather bags'), $page('/c', 'Delivery | Acme', 'Returns policy')]);
+        $this->assertSame('review', $check2['outcomes']['2.4.2']);
+        $this->assertSame(['/a review', '/b review', '/c review', '/a review', '/b review'], $kinds($check2));
+        // Plurals match, the address counts as well as the heading, and a home page (by type too) can have a slogan.
+        $soft = $check([$page('/gb/en/', 'Furniture and ideas - Acme', 'Welcome to Acme'), $page('/gb/en/sofas', 'Sofa - Settee - Acme', 'Sofas'),
+            $page('/gb/en/our-story', 'Our Story | Acme', 'Striving for better')]);
+        $this->assertSame([], $kinds($soft));
+        // Error and bot-check pages are left out; pages all titled alike (blocked) aren't "the site name alone".
+        $this->assertSame([], $kinds($check([$page('/', 'Acme Outdoor Gear', 'Gear'), $page('/shop/mens', 'Acme Outdoor Gear', 'Gear'),
+            $page('/c/drills', 'ERROR: The request could not be satisfied', '403 ERROR'), $page('/x', '404 Not Found', 'Not found')])));
+        // Scans from before titles were recorded: no outcome.
+        $this->assertArrayNotHasKey('2.4.2', $check([['url' => 'https://x.example/', 'path' => '/', 'page_type' => 'Home', 'page' => self::summary(['/'])['page']]])['outcomes']);
     }
 
     public function test_cross_page_edge_cases(): void
@@ -1226,6 +1263,23 @@ class AccessibilityTest extends TestCase
         \App\Models\A11yIssueStatus::create(['site_id' => $site->id, 'issue_key' => str_repeat('a', 20), 'status' => 'accepted']);
         $this->artisan('a11y:noisy')->expectsTable(['Rule', 'Marked not a real problem', 'Failing issues in the latest scans'], [['pw-reflow', 1, 2]])->assertSuccessful();
         $this->actingAs($this->admin())->get('/status')->assertOk()->assertInertia(fn ($p) => $p->where('noisy', [['rule' => 'pw-reflow', 'marked' => 1, 'found' => 2]])->etc());
+    }
+
+    public function test_scan_times_are_listed_per_page_and_per_check(): void
+    {
+        $this->artisan('a11y:timings')->expectsOutputToContain('No accessibility scans')->assertSuccessful();
+        $task = $this->task($this->site());
+        $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT], signals: ['tier' => 'full', 'steps' => ['keyboard' => 3000, 'hover' => 20004]]);
+        $this->scanRow($task, '/p/1', 'desktop', [self::IMAGE_ALT], signals: ['tier' => 'full', 'steps' => ['keyboard' => 1000]]);
+        $this->scanRow($task, '/', 'mobile', [], error: 'The page answered 500');
+
+        $this->artisan('a11y:timings')
+            ->expectsTable(['Device', 'Tier', 'Pages', 'p50 s', 'p90 s', 'Errors'], [['desktop', 'full', 2, 1, 1, 0], ['mobile', 'untyped', 1, 1, 1, 1]])
+            ->expectsTable(['Device', 'Check', 'Pages', 'Average s', 'p90 s', 'Ran out of time'], [['desktop', 'hover', 1, 20, 20, 1], ['desktop', 'keyboard', 2, 2, 2.8, 0]])
+            ->assertSuccessful();
+        $this->actingAs($this->admin())->get('/status')->assertOk()->assertInertia(fn ($p) => $p
+            ->where('a11yTimings.steps.0', ['device' => 'desktop', 'step' => 'hover', 'runs' => 1, 'avg' => 20, 'p90' => 20, 'timedOut' => 1])
+            ->has('a11yTimings.pages', 2)->etc());
     }
 
     public function test_marks_follow_an_issue_whose_id_changed(): void

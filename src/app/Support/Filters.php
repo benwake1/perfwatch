@@ -10,15 +10,22 @@ use Illuminate\Http\Request;
  */
 class Filters
 {
-    /** Query-string value => [hours, label]. */
+    /**
+     * Query-string value => [hours, label]. Short ranges follow a site closely in
+     * its first days; 28 days matches CrUX. 90 days is the most offered because
+     * the errors table keeps 90 days (pageviews keep 13 months).
+     */
     public const RANGES = [
         '1h' => [1, 'Last hour'],
         '2h' => [2, 'Last 2 hours'],
         '6h' => [6, 'Last 6 hours'],
         '12h' => [12, 'Last 12 hours'],
         '24h' => [24, 'Last 24 hours'],
+        '3d' => [72, 'Last 3 days'],
         '7d' => [168, 'Last 7 days'],
+        '14d' => [336, 'Last 14 days'],
         '28d' => [672, 'Last 28 days'],
+        '30d' => [720, 'Last 30 days'],
         '90d' => [2160, 'Last 90 days'],
     ];
 
@@ -259,7 +266,11 @@ class Filters
         return $this->to ?? time();
     }
 
-    /** Chart bucket size in minutes: about 12-30 points for short ranges, hourly for a day, daily beyond. */
+    /**
+     * Chart bucket size in minutes: about 12-30 points for short ranges, hourly
+     * for a day, every 3 hours up to 3 days, daily beyond. Every size divides a
+     * day, so slots start at midnight UTC.
+     */
     public function bucketMinutes(): int
     {
         return match (true) {
@@ -267,6 +278,7 @@ class Filters
             $this->hours <= 6 => 15,
             $this->hours <= 12 => 30,
             $this->hours <= 24 => 60,
+            $this->hours <= 72 => 180,
             default => 1440,
         };
     }

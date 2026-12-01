@@ -10,9 +10,10 @@ import { blockedMessage, createGuard } from './ipguard.js';
 import { intercept, withPage } from './tasks.js';
 import { keyboardWalk, pageStates, reflow, screenshots, textSpacing } from './a11y-checks.js';
 import { auth, hoverContent, media, onInput, orientation, reducedMotion, startRecorder, statusAtLoad, statusCollect, targetSizeEnhanced } from './a11y-behaviour.js';
-import { formErrors, gestures, keyShortcuts, nonText, pointerAndMotion } from './a11y-input.js';
+import { clickables, dialogs, formErrors, gestures, keyShortcuts, labelInNameCheck, nonText, pointerAndMotion, widgetKeys } from './a11y-input.js';
 import { pageSummary, textChecks } from './a11y-text.js';
 import { flashes } from './a11y-flashes.js';
+import { contrastPixels } from './a11y-contrast.js';
 import { screenReader } from './screen-reader.js';
 
 const require = createRequire(import.meta.url);
@@ -36,7 +37,40 @@ export const VIEWPORTS = {
 export const MAX_NODES_PER_RULE = 200;
 export const MAX_INSTANCES = 2000;
 const LOAD_TIMEOUT = 45000;
-const SETTLE_MS = 1500;
+/** After load: wait until the page has stopped changing for QUIET_MS, but never longer than SETTLE_MS (the fixed wait this replaced). */
+export const SETTLE_MS = 1500;
+export const QUIET_MS = 300;
+
+/**
+ * Run in the page: resolves once web fonts have loaded and nothing has been
+ * added, removed or re-classed for `quiet` ms, or after `max` ms whatever is
+ * still changing (carousels, tickers). Returns how long it waited.
+ */
+/* c8 ignore start */
+export function settleInPage({ quiet, max }) {
+  return new Promise((resolve) => {
+    const t0 = performance.now();
+    let timer;
+    const done = () => { obs.disconnect(); clearTimeout(timer); clearTimeout(cap); resolve(Math.round(performance.now() - t0)); };
+    const again = () => { clearTimeout(timer); timer = setTimeout(() => document.fonts.ready.then(done), quiet); };
+    const obs = new MutationObserver(again);
+    obs.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['class', 'hidden', 'aria-hidden', 'src', 'srcset'] });
+    const cap = setTimeout(done, max);
+    again();
+  });
+}
+/* c8 ignore stop */
+
+/** Wait for the page to settle (see settleInPage); if that fails, the old fixed wait. Returns the ms waited. */
+export async function settle(page, { quiet = QUIET_MS, max = SETTLE_MS } = {}) {
+  const t0 = Date.now();
+  try {
+    return await page.evaluate(settleInPage, { quiet, max });
+  } catch {
+    await new Promise((r) => setTimeout(r, Math.max(0, max - (Date.now() - t0))));
+    return Date.now() - t0;
+  }
+}
 
 /** "wcag1410" → "1.4.10". Other tags (wcag2aa, cat.color, ACT ids) give nothing. */
 export function criterionOf(tag) {
@@ -268,10 +302,11 @@ export async function scanPage(url, device, { auth = null, guard = createGuard()
     if (guard.blocked.some((b) => b.type === 'Document')) throw new Error(blockedMessage(guard));
     if (!res) throw new Error('The page did not answer');
     if (res.status() >= 400) throw new Error(`The page answered ${res.status()}`);
-    await new Promise((r) => setTimeout(r, SETTLE_MS));
+    const settled = await settle(page);
     await page.evaluate(axe());
     const runAxe = () => page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE });
     const results = await runAxe();
+    results.signals = { ...results.signals, settled };
     const finalUrl = page.url();
     if (extras) await runExtras(page, device, results, runAxe, log, { interact, flashes: recordFlashes, tier: tierOf({ tier, heavy }), url: finalUrl });
     return { results, finalUrl };
@@ -306,10 +341,12 @@ export const STEP_MS = 20000;
  * page for the checks the app makes across pages (navigation, names, help),
  * then page states (menu open, cookie banner answered) while noting text
  * that appears.
- * Desktop: sign-in fields, a keyboard walk (focus, on-focus), content on
+ * Desktop: sign-in fields, a keyboard walk (focus, on-focus), label in name, clickable
+ * elements the keyboard can't reach, content on
  * hover, the text checks (headings, abbreviations, reading level, layout),
  * text spacing, pictures of failing elements, changing controls (when
- * the site allows it: `interact`), then reduced motion, which reloads the page.
+ * the site allows it: `interact`), disclosures, tabs and dialogs used with keys (not light pages),
+ * then reduced motion, which reloads the page.
  * Then (desktop) form errors when interaction is allowed, a reload if forms
  * were submitted, single-key shortcuts, pointer and motion listeners,
  * gestures (both devices) and non-text contrast. Last, flashes, when the
@@ -331,6 +368,8 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
     ['media', () => media(page, results)],
     ['target size (enhanced)', () => targetSizeEnhanced(page, results)],
     ['page summary', () => pageSummary(page, results)],
+    // Before anything opens menus or outlines elements: text axe couldn't judge, measured from pixels.
+    ['contrast over images', () => contrastPixels(page, results)],
   ];
   // On light pages only the recorder starts (status messages need it): no menus or drawers opened.
   const states = ['page states', async () => { await startRecorder(page); if (tier !== 'light') await pageStates(page, results, runAxe); }];
@@ -340,9 +379,9 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
   const swipes = ['gestures', () => gestures(page, results)];
   const steps = device === 'mobile'
     ? [...first, states, collect, swipes, ...used(['orientation', () => orientation(page, results, VIEWPORTS.mobile)]), ['reflow', () => reflow(page, results)]]
-    : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results, ctx)], ...slow(['hover', () => hoverContent(page, results)]),
+    : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results, ctx)], ['label in name', () => labelInNameCheck(page, results)], ['clickable', () => clickables(page, results)], ...slow(['hover', () => hoverContent(page, results)]),
       ['text', () => textChecks(page, results)], ['text spacing', () => textSpacing(page, results)], ...used(['screenshots', () => screenshots(page, results)]), states,
-      ...(interact ? used(['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]) : []), collect, ...used(reload),
+      ...(interact ? used(['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]) : []), collect, ...used(['widget keys', () => widgetKeys(page, results)], ['dialogs', () => dialogs(page, results, ctx)]), ...used(reload),
       ...slow(['key shortcuts', () => keyShortcuts(page, results)]), ['pointer and motion', () => pointerAndMotion(page, results)], swipes,
       ['non-text contrast', () => nonText(page, results, ctx)], ...slow(['reduced motion', () => reducedMotion(page, results, ctx)]),
       ...(recordFlashes && tier !== 'light' ? [['flashes', async () => {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link, router } from "@inertiajs/react";
 import { Check, Link2, ListFilter, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,8 @@ const customDimensions = (f: FilterProps): [string, string][] =>
 /** Range and dimension dropdowns; active filters show as removable chips. Every change is a new, shareable URL. */
 export function FilterBar({ filters: f, path }: { filters: FilterProps; path: string }) {
   const [copied, setCopied] = useState(false);
+  // ids for aria-labelledby; dimension keys such as "dim.plan" are safe in an id.
+  const uid = useId();
   const go = (changes: Record<string, string | null>) =>
     router.get(path, filterQuery(f, changes), { preserveScroll: true, preserveState: false });
 
@@ -62,8 +64,12 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <Select value={f.window ? "__window__" : f.range} onValueChange={(v) => go({ range: v })}>
-          <SelectTrigger size="sm" aria-label="Date range" className="min-w-36 border-primary/40 font-medium">
-            <SelectValue />
+          {/* A combobox isn't named by its contents: name it by a hidden label plus the value it shows (WCAG 4.1.2 and 2.5.3). */}
+          <SelectTrigger size="sm" aria-labelledby={`${uid}-range ${uid}-range-v`} className="min-w-36 border-primary/40 font-medium">
+            <span id={`${uid}-range`} className="sr-only">
+              Date range
+            </span>
+            <SelectValue id={`${uid}-range-v`} />
           </SelectTrigger>
           <SelectContent>
             {f.window && (
@@ -85,8 +91,11 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
           const list = current !== undefined && !values.includes(current) ? [...values, current] : values;
           return (
             <Select key={key} value={current ?? ALL} onValueChange={(v) => go({ [key]: v === ALL ? null : v })}>
-              <SelectTrigger size="sm" aria-label={f.labels[key]} className={cn(current !== undefined && "border-primary/40 font-medium")}>
-                <SelectValue />
+              <SelectTrigger size="sm" aria-labelledby={`${uid}-${key} ${uid}-${key}-v`} className={cn(current !== undefined && "border-primary/40 font-medium")}>
+                <span id={`${uid}-${key}`} className="sr-only">
+                  {f.labels[key]}
+                </span>
+                <SelectValue id={`${uid}-${key}-v`} />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={ALL}>{all}</SelectItem>
