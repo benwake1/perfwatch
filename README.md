@@ -130,7 +130,6 @@ rum/                 rum.js source (web-vitals 6 attribution build + LoAF), bund
 lab-worker/          Lighthouse worker
 deploy/              Server setup, update and backup scripts
 integrations/        GitHub Action for release markers and staging checks
-docs/plans/          Design notes for larger features
 ```
 
 ## Useful commands
