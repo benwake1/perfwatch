@@ -371,6 +371,26 @@
       "before": "<h3>Delivery</h3>\n<p>We deliver in three days.</p>\n<div class=\"cta\"><a href=\"/delivery\">Read more</a></div>",
       "after": "<a href=\"/delivery\">Read more <span class=\"visually-hidden\">about delivery</span></a>\n<!-- or -->\n<a href=\"/delivery\">Delivery times and costs</a>"
     },
+    "pw-label-in-name": {
+      "why": "People using speech control say what they see: \"click Send\". If the button's accessible name is \"Submit form\", saying \"Send\" does nothing. The name must contain the visible words, ideally first.",
+      "before": "<button aria-label=\"Submit form\">Send</button>",
+      "after": "<button>Send</button>\n<!-- or, to add detail -->\n<button aria-label=\"Send message\">Send</button>"
+    },
+    "pw-clickable-not-focusable": {
+      "why": "A div or span with a click handler can't get keyboard focus, so people who use a keyboard, switch or voice control can't reach it. A real button or link gets focus, Enter and Space, and its role, for free.",
+      "before": "<div class=\"btn\" onclick=\"openSizes()\">Size guide</div>",
+      "after": "<button type=\"button\" onclick=\"openSizes()\">Size guide</button>"
+    },
+    "pw-widget-keys": {
+      "why": "Keyboard users open disclosures, accordions and menus with Enter or Space, and move between tabs with the arrow keys. A handler on a div, or on mousedown, only works with a mouse.",
+      "before": "<div tabindex=\"0\" aria-expanded=\"false\" onclick=\"toggle(this)\">Delivery</div>\n<button onmousedown=\"toggle(this)\">Sizes</button>",
+      "after": "<button type=\"button\" aria-expanded=\"false\" aria-controls=\"delivery\" onclick=\"toggle(this)\">Delivery</button>"
+    },
+    "pw-widget-state": {
+      "why": "When a disclosure opens, screen readers announce \"expanded\" from aria-expanded, and \"selected\" for tabs from aria-selected. If the content changes but the attribute doesn't, people hear that nothing happened.",
+      "before": "button.onclick = () => panel.hidden = !panel.hidden;",
+      "after": "button.onclick = () => {\n  panel.hidden = !panel.hidden;\n  button.setAttribute('aria-expanded', String(!panel.hidden));\n};"
+    },
     "pw-link-purpose-only": {
       "why": "At AAA, every link's text says where it goes on its own, and links with the same text go to the same place.",
       "before": "<a href=\"/delivery\">Read more</a>\n<a href=\"/men/shoes\">Shoes</a> <a href=\"/women/shoes\">Shoes</a>",

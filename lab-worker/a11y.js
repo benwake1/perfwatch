@@ -10,7 +10,7 @@ import { blockedMessage, createGuard } from './ipguard.js';
 import { intercept, withPage } from './tasks.js';
 import { keyboardWalk, pageStates, reflow, screenshots, textSpacing } from './a11y-checks.js';
 import { auth, hoverContent, media, onInput, orientation, reducedMotion, startRecorder, statusAtLoad, statusCollect, targetSizeEnhanced } from './a11y-behaviour.js';
-import { formErrors, gestures, keyShortcuts, nonText, pointerAndMotion } from './a11y-input.js';
+import { clickables, formErrors, gestures, keyShortcuts, labelInNameCheck, nonText, pointerAndMotion, widgetKeys } from './a11y-input.js';
 import { pageSummary, textChecks } from './a11y-text.js';
 import { flashes } from './a11y-flashes.js';
 import { contrastPixels } from './a11y-contrast.js';
@@ -341,10 +341,12 @@ export const STEP_MS = 20000;
  * page for the checks the app makes across pages (navigation, names, help),
  * then page states (menu open, cookie banner answered) while noting text
  * that appears.
- * Desktop: sign-in fields, a keyboard walk (focus, on-focus), content on
+ * Desktop: sign-in fields, a keyboard walk (focus, on-focus), label in name, clickable
+ * elements the keyboard can't reach, content on
  * hover, the text checks (headings, abbreviations, reading level, layout),
  * text spacing, pictures of failing elements, changing controls (when
- * the site allows it: `interact`), then reduced motion, which reloads the page.
+ * the site allows it: `interact`), disclosures and tabs pressed with keys (not light pages),
+ * then reduced motion, which reloads the page.
  * Then (desktop) form errors when interaction is allowed, a reload if forms
  * were submitted, single-key shortcuts, pointer and motion listeners,
  * gestures (both devices) and non-text contrast. Last, flashes, when the
@@ -377,9 +379,9 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
   const swipes = ['gestures', () => gestures(page, results)];
   const steps = device === 'mobile'
     ? [...first, states, collect, swipes, ...used(['orientation', () => orientation(page, results, VIEWPORTS.mobile)]), ['reflow', () => reflow(page, results)]]
-    : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results, ctx)], ...slow(['hover', () => hoverContent(page, results)]),
+    : [...first, ['sign-in', () => auth(page, results)], ['keyboard', () => keyboardWalk(page, results, ctx)], ['label in name', () => labelInNameCheck(page, results)], ['clickable', () => clickables(page, results)], ...slow(['hover', () => hoverContent(page, results)]),
       ['text', () => textChecks(page, results)], ['text spacing', () => textSpacing(page, results)], ...used(['screenshots', () => screenshots(page, results)]), states,
-      ...(interact ? used(['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]) : []), collect, ...used(reload),
+      ...(interact ? used(['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]) : []), collect, ...used(['widget keys', () => widgetKeys(page, results)]), ...used(reload),
       ...slow(['key shortcuts', () => keyShortcuts(page, results)]), ['pointer and motion', () => pointerAndMotion(page, results)], swipes,
       ['non-text contrast', () => nonText(page, results, ctx)], ...slow(['reduced motion', () => reducedMotion(page, results, ctx)]),
       ...(recordFlashes && tier !== 'light' ? [['flashes', async () => {

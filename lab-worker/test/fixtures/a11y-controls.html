@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Controls</title>
+<style>
+  body { font: 16px sans-serif; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .click { cursor: pointer; padding: 8px; display: inline-block; }
+  [hidden] { display: none; }
+  .panel { padding: 8px; border: 1px solid #ccc; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Controls</h1>
+  <h2>Label in name</h2>
+  <button id="lin-bad" aria-label="Submit form">Send</button>
+  <a id="lin-ok" href="/sofas" aria-label="Shop sofas now">Shop sofas</a>
+  <a id="lin-partial" href="/sofas-all" aria-label="Shop all sofas">Shop sofas</a>
+  <button id="lin-sr" aria-label="Close dialog">Close<span class="sr-only"> this dialog window</span></button>
+  <button id="lin-icon" aria-label="Search"><svg width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg></button>
+  <button id="lin-lb" aria-labelledby="proceed">Go</button><span id="proceed">Proceed</span>
+  <button id="lin-count" aria-label="Basket, 2 items">Basket 2</button>
+
+  <h2>Clickable</h2>
+  <div class="click" id="ck-div">Open details</div>
+  <span role="button" id="ck-role">Toggle view</span>
+  <div role="button" tabindex="0" id="ck-ok">Fine</div>
+  <div class="click" id="ck-card" onclick="void 0"><a href="/p">Product one</a></div>
+  <div><img class="click" id="ck-img" alt="Zoom" width="40" height="40" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"> <a href="/p2">Product two</a></div>
+  <p><span class="click" id="ck-pointer">Just a pointer</span></p>
+  <button><span class="click" id="ck-inside">Inside a button</span></button>
+  <button class="click" id="ck-disabled" disabled>Previous</button>
+  <a id="lin-ticker" href="/sale" aria-label="Sale ends soon">Sale ends soon Sale ends soon</a>
+
+  <h2>Widgets</h2>
+  <div id="wk-div" tabindex="0" aria-expanded="false" aria-controls="p1" class="click">Shipping</div>
+  <div id="p1" class="panel" hidden>Shipping takes three days.</div>
+  <button id="wk-ok" aria-expanded="false" aria-controls="p2">Returns</button>
+  <div id="p2" class="panel" hidden>Returns are free.</div>
+  <button id="wk-md" aria-expanded="false" aria-controls="p3">Sizes</button>
+  <div id="p3" class="panel" hidden>Sizes run small.</div>
+  <button id="wk-state" aria-expanded="false" aria-controls="p4">Care</button>
+  <div id="p4" class="panel" hidden>Wash cold.</div>
+
+  <div role="tablist" id="bad-tabs">
+    <div role="tab" tabindex="0" aria-selected="true" aria-controls="bt1" id="bt-a">Details</div>
+    <div role="tab" tabindex="-1" aria-selected="false" aria-controls="bt2" id="bt-b">Reviews</div>
+  </div>
+  <div role="tabpanel" id="bt1" class="panel">Details text</div>
+  <div role="tabpanel" id="bt2" class="panel" hidden>Reviews text</div>
+
+  <div role="tablist" id="good-tabs">
+    <div role="tab" tabindex="0" aria-selected="true" aria-controls="gt1" id="gt-a">Spec</div>
+    <div role="tab" tabindex="-1" aria-selected="false" aria-controls="gt2" id="gt-b">Faq</div>
+  </div>
+  <div role="tabpanel" id="gt1" class="panel">Spec text</div>
+  <div role="tabpanel" id="gt2" class="panel" hidden>Faq text</div>
+</main>
+<script>
+  document.getElementById('ck-div').addEventListener('click', () => {});
+  document.getElementById('ck-img').addEventListener('click', () => {});
+  const toggle = (b, setState = true) => () => {
+    const p = document.getElementById(b.getAttribute('aria-controls'));
+    p.hidden = !p.hidden;
+    if (setState) b.setAttribute('aria-expanded', String(!p.hidden));
+  };
+  const wkDiv = document.getElementById('wk-div');
+  wkDiv.addEventListener('click', toggle(wkDiv));
+  const ok = document.getElementById('wk-ok');
+  ok.addEventListener('click', toggle(ok));
+  const md = document.getElementById('wk-md');
+  md.addEventListener('mousedown', toggle(md));
+  const st = document.getElementById('wk-state');
+  st.addEventListener('click', toggle(st, false));
+  const tabs = (list, keys) => {
+    const all = [...list.querySelectorAll('[role=tab]')];
+    const pick = (t) => {
+      for (const x of all) {
+        const on = x === t;
+        x.setAttribute('aria-selected', String(on));
+        x.tabIndex = on ? 0 : -1;
+        document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+      }
+      if (keys) t.focus();
+    };
+    for (const t of all) t.addEventListener('click', () => pick(t));
+    if (keys) list.addEventListener('keydown', (e) => {
+      const i = all.indexOf(document.activeElement);
+      if (i < 0) return;
+      if (e.key === 'ArrowRight') pick(all[(i + 1) % all.length]);
+      if (e.key === 'ArrowLeft') pick(all[(i - 1 + all.length) % all.length]);
+    });
+  };
+  tabs(document.getElementById('bad-tabs'), false);
+  tabs(document.getElementById('good-tabs'), true);
+</script>
+</body>
+</html>
