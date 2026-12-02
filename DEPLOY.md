@@ -1,6 +1,6 @@
 # Deploying PerfWatch to a server
 
-PerfWatch runs as one Docker Compose stack. On a server, `docker-compose.prod.yml` is layered on top of the local setup. It:
+PerfWatch runs as one Docker Compose stack, from the prebuilt images on GitHub's container registry (`docker-compose.images.yml`). On a server, `docker-compose.prod.yml` is layered on top. It:
 
 - serves the app on ports 80 and 443,
 - gets an HTTPS certificate automatically through FrankenPHP's built-in Caddy, and
@@ -10,7 +10,7 @@ No other ports are opened. Postgres, Redis and ClickHouse are reachable only ins
 
 ## What you need
 
-- A Linux server (Ubuntu 22.04+ or Debian 12+ are simplest) with **at least 2 CPUs and 4 GB RAM**, and 40 GB of disk. 4 CPUs and 8 GB suit most teams; the README's [What you need](README.md#what-you-need) has sizes by number of sites.
+- A Linux server (Ubuntu 22.04+ or Debian 12+ are simplest) with **at least 2 CPUs and 4 GB RAM**, and 30 GB of disk. 4 CPUs and 8 GB suit most teams; the README's [What you need](README.md#what-you-need) has sizes by number of sites.
 - Docker with the Compose plugin, **Compose v2.24.4 or newer** (the production override uses `!override`). Install it with `curl -fsSL https://get.docker.com | sh`.
 - Ports **80 and 443** open to the internet in the cloud firewall. Docker's published ports bypass `ufw`, so the cloud firewall is the one that matters. If you turn `ufw` on, run `ufw allow OpenSSH` first or you'll lock yourself out.
 - **A domain or subdomain** with an A record pointing at the server, e.g. `perf.yourcompany.com`.
@@ -42,16 +42,34 @@ cd /opt/perfwatch
 The script checks Docker, free ports, memory and that the domain points at the server. It then:
 
 1. creates `.env` with generated secrets,
-2. sets `APP_URL`, builds the images and starts everything,
+2. sets `APP_URL`, downloads the images and starts everything,
 3. waits until the app answers, and prints the URL.
 
 Open the URL and create the admin account. To try it with sample data:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec app php artisan perf:demo
+docker compose exec app php artisan perf:demo
 ```
 
+The script writes `COMPOSE_FILE` to `.env`, so plain `docker compose ...` commands in `/opt/perfwatch` use the same files it did.
+
+**Which version.** It runs `latest`, the newest build of `main`. To pin a release, run it as `PERFWATCH_VERSION=1.0.0 ./deploy/setup-server.sh perf.yourcompany.com`; the version is saved in `.env` as `PERFWATCH_VERSION`, so later runs keep it.
+
+**Building from source.** `./deploy/setup-server.sh --build perf.yourcompany.com` builds the images on the server from the checkout instead (`docker-compose.yml` with the same production override). It takes 5 to 10 minutes and about 10 to 15 GB more disk for Docker's build cache; `docker builder prune -f` clears it afterwards.
+
 ## Update
+
+On the server:
+
+```bash
+cd /opt/perfwatch
+git pull
+./deploy/setup-server.sh perf.yourcompany.com     # add --build if you build from source
+```
+
+It keeps `.env`, `backups/` and the data, pulls the newest images (or the pinned `PERFWATCH_VERSION`), restarts, and removes the prebuilt images nothing uses any more. Change `PERFWATCH_VERSION` in `.env` to move a pinned install to another release.
+
+### Deploying your own changes
 
 From your own machine, in the repository, with your changes committed:
 
@@ -60,9 +78,9 @@ echo 'root@your-server:/opt/perfwatch' > deploy/target   # once; this file isn't
 make deploy
 ```
 
-`deploy/update.sh` ships the committed code only (`git archive`, so your local `.env` and edits never reach the server), keeps the server's `.env` and `backups/`, rebuilds, and checks `/up`. If the app doesn't come up healthy, it puts the previous release back by itself. `make rollback` does the same on demand. `REVISION` on the server shows what's live and `.deploy-history` lists past deploys. Migrations run on start-up and a rollback doesn't undo them, so keep migrations additive.
+`deploy/update.sh` ships the committed code only (`git archive`, so your local `.env` and edits never reach the server), keeps the server's `.env` and `backups/`, builds it, and checks `/up`. If the app doesn't come up healthy, it puts the previous release back by itself. `make rollback` does the same on demand. `REVISION` on the server shows what's live and `.deploy-history` lists past deploys. Migrations run on start-up and a rollback doesn't undo them, so keep migrations additive.
 
-It works for both setups: it reuses the compose files the running app was started with.
+It works for every setup: it reuses the compose files the running app was started with. Because it ships code to build, a server on the prebuilt images switches to `docker-compose.yml` on its first `make deploy` (and `COMPOSE_FILE` in `.env` follows); run `./deploy/setup-server.sh` without `--build` on the server to go back to the images.
 
 Data lives in Docker volumes and is kept.
 
@@ -98,7 +116,7 @@ Saving writes a test file first, so a typo shows straight away. A failed copy sh
 **Restore**, with the stack running:
 
 ```bash
-c="docker compose -f docker-compose.yml -f docker-compose.prod.yml"
+c="docker compose"   # in /opt/perfwatch; COMPOSE_FILE in .env picks the files
 env_get() { grep -E "^$1=" .env | head -1 | cut -d= -f2-; }
 gunzip -c backups/<ts>/postgres.sql.gz | $c exec -T postgres psql -U "$(env_get DB_USERNAME)" -d "$(env_get DB_DATABASE)"
 for f in backups/<ts>/clickhouse-*.native.gz; do
