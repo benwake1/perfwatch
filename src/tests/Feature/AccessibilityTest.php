@@ -51,15 +51,17 @@ class AccessibilityTest extends TestCase
     }
 
     /** One page scan as the worker writes it, and its failing elements. */
-    private function scanRow(LabTask $task, string $path, string $device, array $rules, array $instances = [], string $type = 'Home', string $error = '', string $host = 'https://www.shop.example', ?array $signals = null): void
+    private function scanRow(LabTask $task, string $path, string $device, array $rules, array $instances = [], string $type = 'Home', string $error = '', string $host = 'https://www.shop.example', ?array $signals = null, ?string $runAt = null): void
     {
+        // ClickHouse's now() counts whole seconds, so pass runAt where the order of rows matters.
+        $at = $runAt === null ? 'now()' : "toDateTime('$runAt')";
         self::clickhouse(sprintf(
-            "INSERT INTO a11y_scans (site_id, task_id, run_at, url, path, page_type, device, axe_version, rules, violations, incomplete, error, ms, signals) VALUES (%d, '%s', now(), '%s%s', '%s', '%s', '%s', '4.14.0', '%s', %d, 0, '%s', 1000, '%s')",
-            $task->site_id, $task->id, $host, $path, $path, $type, $device, addslashes(json_encode($rules)), count($instances), addslashes($error), $signals === null ? '' : addslashes(json_encode($signals, JSON_UNESCAPED_UNICODE))));
+            "INSERT INTO a11y_scans (site_id, task_id, run_at, url, path, page_type, device, axe_version, rules, violations, incomplete, error, ms, signals) VALUES (%d, '%s', %s, '%s%s', '%s', '%s', '%s', '4.14.0', '%s', %d, 0, '%s', 1000, '%s')",
+            $task->site_id, $task->id, $at, $host, $path, $path, $type, $device, addslashes(json_encode($rules)), count($instances), addslashes($error), $signals === null ? '' : addslashes(json_encode($signals, JSON_UNESCAPED_UNICODE))));
         foreach ($instances as $i) {
             self::clickhouse(sprintf(
-                "INSERT INTO a11y_instances (site_id, task_id, run_at, url, path, page_type, device, fingerprint, component, state, rule, kind, impact, criteria, selector, html, summary, help, help_url) VALUES (%d, '%s', now(), '%s%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', [%s], '%s', '%s', 'Fix it', '%s', 'https://dequeuniversity.com/rules/axe/4.14/%s')",
-                $task->site_id, $task->id, $host, $path, $path, $i['type'] ?? $type, $device, $i['fp'], $i['component'] ?? '', $i['state'] ?? '', $i['rule'], $i['kind'] ?? 'fail', $i['impact'],
+                "INSERT INTO a11y_instances (site_id, task_id, run_at, url, path, page_type, device, fingerprint, component, state, rule, kind, impact, criteria, selector, html, summary, help, help_url) VALUES (%d, '%s', %s, '%s%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', [%s], '%s', '%s', 'Fix it', '%s', 'https://dequeuniversity.com/rules/axe/4.14/%s')",
+                $task->site_id, $task->id, $at, $host, $path, $path, $i['type'] ?? $type, $device, $i['fp'], $i['component'] ?? '', $i['state'] ?? '', $i['rule'], $i['kind'] ?? 'fail', $i['impact'],
                 implode(',', array_map(fn ($c) => "'$c'", $i['criteria'])), addslashes($i['selector'] ?? 'img'), addslashes($i['html'] ?? '<img>'), addslashes($i['help'] ?? 'Images must have alt text'), $i['rule']));
         }
     }
@@ -229,10 +231,12 @@ class AccessibilityTest extends TestCase
         $this->assertSame('full', Scans::tierFor('', 40), 'pages with no type get every check');
 
         // The next release scan keeps each page's tier, even where its place among the pages has moved.
+        // All three ran in the same second, so they're in URL order: /p/1, /p/3, /p/7.
         $task = $this->task($site);
-        $this->scanRow($task, '/p/7', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'light']);
-        $this->scanRow($task, '/p/1', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'full']);
-        $this->scanRow($task, '/p/3', 'desktop', [], [], 'Product', error: 'The page answered 500');
+        $at = now()->utc()->format('Y-m-d H:i:s');
+        $this->scanRow($task, '/p/7', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'light'], runAt: $at);
+        $this->scanRow($task, '/p/1', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'full'], runAt: $at);
+        $this->scanRow($task, '/p/3', 'desktop', [], [], 'Product', error: 'The page answered 500', runAt: $at);
         $this->queued = [];
         Scans::queue($site->fresh(), null, 'release');
         $tiers = collect($this->queued)->where('device', 'desktop')->mapWithKeys(fn ($j) => [$j['url'] => $j['tier']])->all();
