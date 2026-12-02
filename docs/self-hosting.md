@@ -22,7 +22,7 @@ Postgres, Redis and ClickHouse are reachable only inside the project's own Docke
 ## Before you start
 
 - **Resources:** at least 2 CPUs and 4 GB of RAM free for PerfWatch, on top of what your other containers use. ClickHouse and Chromium are the heavy parts. The lab worker gives Chromium 1 GB of shared memory, and runs 2 accessibility scans at once (`A11Y_CONCURRENCY`, below).
-- **Disk:** about 6 GB for the images and build cache, plus data, which grows with traffic. Page views are kept for 13 months. Start with 20 GB free. Nightly backups go in `backups/`, the last 7 of them.
+- **Disk:** about 6 GB for the images and build cache, plus data, which grows with traffic. Page views are kept for 13 months. Start with 40 GB free; the README's [What you need](../README.md#what-you-need) has sizes by number of sites. Nightly backups go in `backups/`, the last 7 of them.
 - **Docker Compose 2.24 or later**: check with `docker compose version`. The older `docker-compose` v1 won't work.
 - **A hostname** pointing at the server, e.g. `perf.example.com`, with HTTPS on your proxy. This matters: sites served over HTTPS can only load `rum.js` and send data to an HTTPS address.
 - **Outbound internet** from the containers, for lab tests, CrUX, email, webhooks and the monthly IP-to-country database.
@@ -32,7 +32,7 @@ Postgres, Redis and ClickHouse are reachable only inside the project's own Docke
 
 ```bash
 sudo mkdir -p /opt/perfwatch && sudo chown "$USER" /opt/perfwatch
-git clone <your PerfWatch repository> /opt/perfwatch
+git clone https://github.com/benwake1/perfwatch.git /opt/perfwatch
 cd /opt/perfwatch
 ```
 
