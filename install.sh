@@ -1,23 +1,28 @@
 #!/usr/bin/env bash
-# One-command setup: creates .env with generated secrets, builds the images,
-# starts everything and prints how to log in.
+# One-command setup: creates .env with generated secrets, downloads the
+# prebuilt images, starts everything and prints how to log in.
 #
 #   ./install.sh                                  # on your own computer: http://localhost:8080
 #   ./install.sh --demo                           # the same, plus a demo site with synthetic data
 #   ./install.sh --url https://perf.example.com   # on a server behind your own proxy (docs/self-hosting.md)
+#   ./install.sh --build                          # build the images from this folder's code instead
 #
 # With --url the app listens on 127.0.0.1 only, for your proxy to forward to.
+# PERFWATCH_VERSION=1.2.0 pins a release of the prebuilt images (default:
+# latest); it's saved in .env. Re-running it is how you update.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 demo=0
+build=0
 url=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --demo) demo=1 ;;
+    --build) build=1 ;;
     --url) url="${2:-}"; shift ;;
     --url=*) url="${1#--url=}" ;;
-    *) echo "Unknown option: $1 (use --demo or --url https://your-domain)" >&2; exit 1 ;;
+    *) echo "Unknown option: $1 (use --demo, --build or --url https://your-domain)" >&2; exit 1 ;;
   esac
   shift
 done
@@ -30,7 +35,9 @@ docker compose version >/dev/null 2>&1 || { echo "Docker Compose v2 is required 
 
 rand_hex() { openssl rand -hex 16 2>/dev/null || LC_ALL=C tr -dc 'a-f0-9' </dev/urandom | head -c 32; }
 rand_b64() { openssl rand -base64 32 2>/dev/null || head -c 32 /dev/urandom | base64; }
-set_env() { sed -i.bak "s|^$1=.*|$1=$2|" .env && rm -f .env.bak; }
+set_env() {
+  if grep -qE "^$1=" .env; then sed -i.bak "s|^$1=.*|$1=$2|" .env && rm -f .env.bak; else echo "$1=$2" >> .env; fi
+}
 get_env() { grep -E "^$1=" .env | head -1 | cut -d= -f2-; }
 port_taken() {
   (lsof -nP -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1) \
@@ -62,8 +69,27 @@ if [ -n "$url" ]; then
   case "$url" in https://*) set_env SESSION_SECURE_COOKIE true ;; *) set_env SESSION_SECURE_COOKIE false ;; esac
 fi
 
-echo "Building and starting PerfWatch (first build takes a few minutes)..."
-docker compose up -d --build
+# Plain "docker compose ..." commands then use the same files as this script.
+# A docker-compose.override.yml (proxy network, labels) still applies.
+if [ "$build" = 1 ]; then files=docker-compose.yml; else files=docker-compose.images.yml; fi
+if [ -f docker-compose.override.yml ]; then files="$files:docker-compose.override.yml"; fi
+set_env COMPOSE_FILE "$files"
+export COMPOSE_FILE="$files"   # in case the shell has another one
+# Backups in ./backups next to this script, whichever compose file runs.
+get_env BACKUP_PATH | grep -q . || set_env BACKUP_PATH "./backups"
+[ -z "${PERFWATCH_VERSION:-}" ] || set_env PERFWATCH_VERSION "$PERFWATCH_VERSION"
+
+if [ "$build" = 1 ]; then
+  echo "Building and starting PerfWatch from this folder's code (the first build takes 5 to 10 minutes)..."
+  docker compose up -d --build --remove-orphans
+else
+  version="${PERFWATCH_VERSION:-$(get_env PERFWATCH_VERSION || true)}"
+  echo "Downloading PerfWatch ${version:-latest} and starting it..."
+  docker compose pull
+  docker compose up -d --remove-orphans
+fi
+# Prebuilt PerfWatch images no container uses any more, e.g. the previous version.
+docker image prune -af --filter "label=org.opencontainers.image.source=https://github.com/benwake1/perfwatch" >/dev/null 2>&1 || true
 
 bind="$(get_env APP_PORT)"; bind="${bind:-8080}"
 port="${bind##*:}"   # APP_PORT may be "8080" or "127.0.0.1:8080"

@@ -8,17 +8,17 @@ PerfWatch runs on any Linux server with Docker. ClickHouse (the database for pag
 
 | Size | Good for | CPUs | RAM | Disk (SSD) |
 | --- | --- | --- | --- | --- |
-| Trying it out | Your own computer, with Docker Desktop | 2 | 4 GB given to Docker | 15 GB free |
-| Small | A few sites, lab tests every few hours | 2 | 4 GB | 40 GB |
+| Trying it out | Your own computer, with Docker Desktop | 2 | 4 GB given to Docker | 10 GB free |
+| Small | A few sites, lab tests every few hours | 2 | 4 GB | 30 GB |
 | **Recommended** | An agency or team with 10 to 30 sites, regular accessibility scans | 4 | 8 GB | 80 GB |
 | Large | 50+ sites, or several million page views a month | 8 | 16 GB | 160 GB or more |
 
-- **Disk:** the images and Docker's build cache take about 15 to 20 GB before any data. After that, data grows with traffic: page views are kept for 13 months, and the last 7 nightly backups are kept on the server. Expect a few GB per million page views (a rough guide). **System status** in the dashboard shows how full the disk is, and `docker builder prune -f` frees the build cache after an update.
+- **Disk:** PerfWatch's ready-made images and the databases' images take about 4 GB before any data. After that, data grows with traffic: page views are kept for 13 months, and the last 7 nightly backups are kept on the server. Expect a few GB per million page views (a rough guide). **System status** in the dashboard shows how full the disk is. Building the images yourself (`--build`, below) needs another 10 to 15 GB for Docker's build cache; `docker builder prune -f` frees it.
 - **CPUs:** more CPUs make accessibility scans faster. Set `A11Y_CONCURRENCY` in `.env` to about one scan per CPU (the default is 2).
 - **Operating system:** Ubuntu 22.04 or 24.04, or Debian 12, are simplest. Any Linux with Docker works.
 - **A web address** such as `perf.yourcompany.com`, served over HTTPS. Your websites can only send data to an HTTPS address, so a bare IP address is fine for trying the dashboard but not for real sites.
 
-These sizes come from a live install: PerfWatch's six containers used about 1.5 GB of RAM between jobs, ClickHouse about 1 GB of that, and Docker's images and build cache about 20 GB of disk.
+These sizes come from a live install: PerfWatch's six containers used about 1.5 GB of RAM between jobs, ClickHouse about 1 GB of that.
 
 A server of the recommended size costs from under £10 to about £50 a month, depending on the provider (Hetzner, OVH, DigitalOcean, Linode, Vultr and so on).
 
@@ -87,7 +87,11 @@ Use your own address:
 ./deploy/setup-server.sh perf.yourcompany.com
 ```
 
-It checks that everything is ready and creates passwords for the databases. Then it builds PerfWatch, gets an HTTPS certificate and starts everything. The first time takes 5 to 10 minutes. When it's finished, it prints your address.
+It checks that everything is ready and creates passwords for the databases. Then it downloads PerfWatch's ready-made images from GitHub's container registry, and the databases' (about 4 GB in all), gets an HTTPS certificate and starts everything. The first time takes a few minutes. When it's finished, it prints your address.
+
+It runs `latest`, the newest version. To stay on one version until you choose to move, put it in front of the command, e.g. `PERFWATCH_VERSION=1.0.0 ./deploy/setup-server.sh perf.yourcompany.com`; the script saves it in `.env`. The versions are on the [Releases page](https://github.com/benwake1/perfwatch/releases).
+
+> Changed the code, or want to build PerfWatch yourself? Add `--build`: `./deploy/setup-server.sh --build perf.yourcompany.com` builds the images on the server from the folder you cloned. That takes 5 to 10 minutes and more disk.
 
 > Already running a website on this server, behind nginx, Caddy or Traefik? The script stops rather than take over ports 80 and 443. Follow [docs/self-hosting.md](docs/self-hosting.md) instead. It also covers Portainer and Coolify.
 
@@ -114,7 +118,7 @@ APP_NAME="Acme Performance"
 Save with **Ctrl+O**, then **Enter**, and leave with **Ctrl+X**. Restart to pick up the change:
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+docker compose up -d
 ```
 
 **Name, logo and colour.** Once you've added a site (next step), open its **Client report** page. Under **Branding**, enter your name, choose an accent colour, upload a logo and a square icon, then tick **Use this branding for the dashboard too**. This replaces PerfWatch's name and colours in the sidebar, on the sign-in page, in the browser tab and in emails, and it wins over `APP_NAME`. [docs/self-hosting.md](docs/self-hosting.md#your-own-name-logo-and-colours) has the details, including changing the theme itself.
@@ -144,10 +148,11 @@ New versions are listed on the [Releases page](https://github.com/benwake1/perfw
 cd /opt/perfwatch
 git pull
 ./deploy/setup-server.sh perf.yourcompany.com
-docker builder prune -f
 ```
 
-The setup script is safe to run again: it keeps your settings, passwords and data and only rebuilds PerfWatch. The last line clears the build leftovers so they don't fill the disk.
+The setup script is safe to run again: it keeps your settings, passwords and data, downloads the newest images and restarts PerfWatch with them. Old images are removed, so they don't fill the disk.
+
+If you pinned a version with `PERFWATCH_VERSION`, change it in `.env` (or put the new one in front of the command, as in step 6) to move to that release. If you installed with `--build`, add `--build` again, then run `docker builder prune -f` to clear the build leftovers.
 
 ### Trying it on your own computer first
 
@@ -159,12 +164,12 @@ cd perfwatch
 ./install.sh --demo
 ```
 
-This creates `.env` with generated secrets and picks a free port. It then builds and starts everything, loads a demo site with made-up data, and prints the address, usually `http://localhost:8080`. Leave out `--demo` for an empty install. Your computer can't collect data from real websites, because they need an HTTPS address they can reach, but it's a good way to look around.
+This creates `.env` with generated secrets and picks a free port. It then downloads the ready-made images, starts everything, loads a demo site with made-up data, and prints the address, usually `http://localhost:8080`. Leave out `--demo` for an empty install. Your computer can't collect data from real websites, because they need an HTTPS address they can reach, but it's a good way to look around.
 
 ### Other ways to install
 
 - **A server that already runs other websites** behind nginx, Caddy or Traefik: [docs/self-hosting.md](docs/self-hosting.md).
-- **Portainer, Coolify or prebuilt images** (no build on the server): [docs/self-hosting.md, Portainer, Coolify and other platforms](docs/self-hosting.md#portainer-coolify-and-other-platforms). The images are `ghcr.io/benwake1/perfwatch-app` and `ghcr.io/benwake1/perfwatch-lab-worker`; pin a release with `PERFWATCH_VERSION=1.0.0`.
+- **Portainer or Coolify:** [docs/self-hosting.md, Portainer, Coolify and other platforms](docs/self-hosting.md#portainer-coolify-and-other-platforms). The images the install scripts use are `ghcr.io/benwake1/perfwatch-app` and `ghcr.io/benwake1/perfwatch-lab-worker`, built from every release; pin one with `PERFWATCH_VERSION=1.0.0`.
 - **More about the server setup**, including updating from your own machine with `make deploy`, backups and restoring: [DEPLOY.md](DEPLOY.md).
 
 ## Users and sign-in

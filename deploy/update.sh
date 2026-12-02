@@ -2,7 +2,7 @@
 # Deploy the committed code to a server that was installed with DEPLOY.md.
 # Run it on your own machine, from the repository:
 #
-#   ./deploy/update.sh               # ship HEAD, rebuild, health check, roll back if it fails
+#   ./deploy/update.sh               # ship HEAD, build it, health check, roll back if it fails
 #   ./deploy/update.sh --rollback    # put the previous release back
 #
 # The server is DEPLOY_HOST, or the first line of deploy/target (not in git),
@@ -65,7 +65,20 @@ snapshot() { # copy the live code into $1
     --exclude=/.release-failed/ --exclude=/.deploy-history --exclude=/REVISION ./ "$1/"
 }
 
-source_compose() { source deploy/compose.sh; }
+# This ships code to build, so an install running the prebuilt images
+# (docker-compose.images.yml) switches to building from it.
+source_compose() {
+  if grep -qE '^COMPOSE_FILE=.*docker-compose\.images\.yml' .env 2>/dev/null; then
+    sed -i.bak '/^COMPOSE_FILE=/s/docker-compose\.images\.yml/docker-compose.yml/' .env && rm -f .env.bak
+  fi
+  source deploy/compose.sh
+  local i
+  for i in "${!compose[@]}"; do
+    case "${compose[$i]}" in
+      *docker-compose.images.yml) compose[$i]="${compose[$i]%docker-compose.images.yml}docker-compose.yml" ;;
+    esac
+  done
+}
 
 up() {
   source_compose

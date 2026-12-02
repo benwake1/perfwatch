@@ -19,7 +19,7 @@ You're in a local Claude Code session on Ben's Mac, in `~/Sites/perfwatch`, with
 ## Steps
 
 1. **Check the server:** `uname -a`, `cat /etc/os-release`, `free -h`, `df -h /`, `ss -ltnp | grep -E ':(80|443) '`, `docker --version`, `docker compose version`.
-   - Under 4 GB of RAM or 20 GB of free disk: stop and ask Ben. The first build can run out of memory on 2 GB.
+   - Under 4 GB of RAM or 20 GB of free disk: stop and ask Ben. ClickHouse and Chromium struggle on 2 GB.
    - Docker Compose must be v2.24.4 or newer (`docker-compose.prod.yml` uses `!override`). If it's older, ask Ben before upgrading.
 2. **Docker:** if it's missing, ask Ben, then install it with `curl -fsSL https://get.docker.com | sh` and add the SSH user to the `docker` group (`sudo usermod -aG docker $(whoami)`, run on the server). Group membership only applies to new logins, so open a fresh SSH connection and check `docker info` works without `sudo`.
 3. **DNS:** if there's a domain, confirm it resolves to the server: `dig +short A <domain>` should give the server's IP, and `dig +short AAAA <domain>` should be empty or the server's IPv6 address. A stale AAAA record pointing elsewhere breaks the Let's Encrypt certificate. If DNS isn't right yet, tell Ben what record to create or remove, and wait.
@@ -28,8 +28,8 @@ You're in a local Claude Code session on Ben's Mac, in `~/Sites/perfwatch`, with
    `rsync -az --exclude node_modules --exclude .env --exclude backups ./ <ssh>:/opt/perfwatch/`
    If the folder doesn't exist or isn't writable, create it first. Use single quotes so `whoami` runs on the server, not the Mac:
    `ssh <ssh> 'sudo mkdir -p /opt/perfwatch && sudo chown $(whoami) /opt/perfwatch'`
-6. **Install:** `ssh <ssh> 'cd /opt/perfwatch && ./deploy/setup-server.sh <domain>'` (leave out `<domain>` if there isn't one). The first build takes 5 to 10 minutes. Run it so you can see the output, or with nohup and then follow the logs.
-7. **Verify.** On the server, `docker compose -f docker-compose.yml -f docker-compose.prod.yml ps` shows all six services running (app, scheduler, lab-worker, postgres, redis, clickhouse). Then, from the Mac:
+6. **Install:** `ssh <ssh> 'cd /opt/perfwatch && ./deploy/setup-server.sh <domain>'` (leave out `<domain>` if there isn't one). It downloads the prebuilt images, which takes a few minutes; `--build` builds from the copied code instead, 5 to 10 minutes. Run it so you can see the output, or with nohup and then follow the logs.
+7. **Verify.** On the server, `cd /opt/perfwatch && docker compose ps` shows all six services running (app, scheduler, lab-worker, postgres, redis, clickhouse). Then, from the Mac:
    - With a domain:
      - `curl -sI https://<domain>/up` gives 200, and the certificate is valid (no `-k` needed).
      - `curl -s https://<domain>/rum.js | head -c 100` returns JavaScript.

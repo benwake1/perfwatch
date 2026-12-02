@@ -22,7 +22,7 @@ Postgres, Redis and ClickHouse are reachable only inside the project's own Docke
 ## Before you start
 
 - **Resources:** at least 2 CPUs and 4 GB of RAM free for PerfWatch, on top of what your other containers use. ClickHouse and Chromium are the heavy parts. The lab worker gives Chromium 1 GB of shared memory, and runs 2 accessibility scans at once (`A11Y_CONCURRENCY`, below).
-- **Disk:** about 6 GB for the images and build cache, plus data, which grows with traffic. Page views are kept for 13 months. Start with 40 GB free; the README's [What you need](../README.md#what-you-need) has sizes by number of sites. Nightly backups go in `backups/`, the last 7 of them.
+- **Disk:** about 4 GB for the images, plus data, which grows with traffic. Page views are kept for 13 months. Start with 30 GB free (10 to 15 GB more if you build the images yourself with `--build`); the README's [What you need](../README.md#what-you-need) has sizes by number of sites. Nightly backups go in `backups/`, the last 7 of them.
 - **Docker Compose 2.24 or later**: check with `docker compose version`. The older `docker-compose` v1 won't work.
 - **A hostname** pointing at the server, e.g. `perf.example.com`, with HTTPS on your proxy. This matters: sites served over HTTPS can only load `rum.js` and send data to an HTTPS address.
 - **Outbound internet** from the containers, for lab tests, CrUX, email, webhooks and the monthly IP-to-country database.
@@ -55,10 +55,13 @@ It:
 1. creates `.env` with generated secrets (the app key and the database passwords),
 2. picks the first free port from 8080 up and binds it to **127.0.0.1 only**, e.g. `APP_PORT=127.0.0.1:8081`,
 3. sets `APP_URL` to your address and turns on secure cookies,
-4. builds the two images and starts everything (the first build takes 5 to 10 minutes),
-5. waits for the app to answer, and prints the port for your proxy.
+4. writes `COMPOSE_FILE` to `.env`, so plain `docker compose ...` commands use the prebuilt images (and your `docker-compose.override.yml`, if there is one when you run it),
+5. downloads the prebuilt images from `ghcr.io/benwake1` and starts everything,
+6. waits for the app to answer, and prints the port for your proxy.
 
 Note the port it prints. The rest of this guide uses `8081`.
+
+It runs `latest`. To pin a release, run it as `PERFWATCH_VERSION=1.0.0 ./install.sh --url https://perf.example.com`; the version is saved in `.env`. To build the images on the server from your checkout instead, add `--build` (5 to 10 minutes the first time).
 
 Binding to `127.0.0.1` matters. A bare `APP_PORT=8081` publishes the port on every interface. Docker's published ports go around `ufw` and most host firewalls, so anyone could reach PerfWatch without your proxy's HTTPS.
 
@@ -78,12 +81,17 @@ CLICKHOUSE_PASSWORD=<output of: openssl rand -hex 16>
 APP_URL=https://perf.example.com
 APP_PORT=127.0.0.1:8081
 SESSION_SECURE_COOKIE=true
+COMPOSE_FILE=docker-compose.images.yml
+BACKUP_PATH=./backups
 ```
+
+`COMPOSE_FILE` makes plain `docker compose` commands use the prebuilt images; use `docker-compose.yml` there to build them yourself (and `up -d --build` below).
 
 Leave `APP_DOMAIN` empty. It's only for the production override, which gets its own certificate. Then start it:
 
 ```bash
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 curl -fsS http://127.0.0.1:8081/up && echo ok
 ```
 
@@ -139,7 +147,7 @@ Caddy gets the certificate itself and sends the forwarded headers by default. Ru
 
 ### Traefik, or Caddy or nginx running in a container
 
-A proxy inside a container can't reach the host's `127.0.0.1`. Instead, put the PerfWatch app on the proxy's Docker network. Create `docker-compose.override.yml` next to `docker-compose.yml`. Compose reads it automatically, Git ignores it, and `make deploy` leaves it alone on the server.
+A proxy inside a container can't reach the host's `127.0.0.1`. Instead, put the PerfWatch app on the proxy's Docker network. Create `docker-compose.override.yml` next to `docker-compose.yml`. Git ignores it, and `make deploy` leaves it alone on the server.
 
 ```yaml
 # docker-compose.override.yml
@@ -166,11 +174,13 @@ Change `proxy`, `websecure` and `letsencrypt` to the network, entry point and ce
 
 For Caddy in a container, use `reverse_proxy perfwatch:8080`. For nginx in a container, use `proxy_pass http://perfwatch:8080;` with the headers shown above.
 
-Apply it:
+Apply it by running the installer again. It adds the file to `COMPOSE_FILE` in `.env` and restarts the app on the proxy's network:
 
 ```bash
-docker compose up -d
+./install.sh --url https://perf.example.com
 ```
+
+(Set up `.env` by hand? Add it yourself: `COMPOSE_FILE=docker-compose.images.yml:docker-compose.override.yml`, then `docker compose up -d`.)
 
 `APP_PORT` still publishes on `127.0.0.1`, which is handy for health checks from the host and does no harm.
 
@@ -295,13 +305,14 @@ From the server, in `/opt/perfwatch`:
 
 ```bash
 git pull
-docker compose up -d --build
-docker image prune -f
+./install.sh --url https://perf.example.com     # add --build if you build from source
 ```
+
+It keeps `.env` and the data, pulls the newest images (or the pinned `PERFWATCH_VERSION`), restarts, and removes the prebuilt images nothing uses any more. The same by hand: `docker compose pull && docker compose up -d`.
 
 Migrations run when the app starts, and data in the Docker volumes is kept. `.env`, `backups/` and `docker-compose.override.yml` aren't in Git, so a pull never touches them.
 
-From a development machine with the repository, `make deploy` does the same over SSH. It ships only committed code, checks `/up`, and puts the previous release back by itself if the new one isn't healthy. See [DEPLOY.md, Update](../DEPLOY.md#update).
+From a development machine with the repository, `make deploy` ships your own committed code over SSH and builds it there (so an install on the prebuilt images switches to building). It checks `/up`, and puts the previous release back by itself if the new one isn't healthy. See [DEPLOY.md, Update](../DEPLOY.md#update).
 
 ## Day to day
 
@@ -315,7 +326,7 @@ docker compose down                                 # stop; data stays in the vo
 
 The volumes are `perfwatch_postgres`, `perfwatch_redis`, `perfwatch_clickhouse` and `perfwatch_geo`. `docker compose down -v` deletes them and **all data** with them.
 
-Restoring a backup is described in [DEPLOY.md, Backups](../DEPLOY.md#backups). That section uses both compose files; on this setup, use `c="docker compose"` instead.
+Restoring a backup is described in [DEPLOY.md, Backups](../DEPLOY.md#backups). Run it in `/opt/perfwatch`, where `COMPOSE_FILE` in `.env` picks the right files.
 
 ## Visitor IPs and countries
 

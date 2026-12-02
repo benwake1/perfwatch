@@ -3,17 +3,37 @@
 #
 #   ./deploy/setup-server.sh perf.example.com   # HTTPS on a domain (recommended)
 #   ./deploy/setup-server.sh                    # plain HTTP on the server's IP
+#   ./deploy/setup-server.sh --build perf.example.com   # build the images here from this folder's code
+#
+# It runs the prebuilt images from ghcr.io (docker-compose.images.yml) unless
+# you pass --build. PERFWATCH_VERSION=1.2.0 pins a release (default: latest);
+# it's saved in .env, so later runs keep it.
 #
 # Safe to re-run: an existing .env is kept (only APP_DOMAIN / APP_URL are
-# updated when you pass a domain), data volumes are kept, images are rebuilt.
+# updated when you pass a domain), data volumes are kept, and the images are
+# pulled again (or rebuilt with --build), which is how you update.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-domain="${1:-}"
-compose=(docker compose -f docker-compose.yml -f docker-compose.prod.yml)
-
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+
+domain=""
+build=0
+for arg in "$@"; do
+  case "$arg" in
+    --build) build=1 ;;
+    -*) fail "Unknown option: $arg (use --build, or pass just your domain)" ;;
+    *) [ -z "$domain" ] || fail "Pass one domain, e.g. ./deploy/setup-server.sh perf.example.com"; domain="$arg" ;;
+  esac
+done
+if [ "$build" = 1 ]; then
+  files=(docker-compose.yml docker-compose.prod.yml)
+else
+  files=(docker-compose.images.yml docker-compose.prod.yml)
+fi
+compose=(docker compose)
+for f in "${files[@]}"; do compose+=(-f "$f"); done
 
 # --- Checks ------------------------------------------------------------------
 command -v docker >/dev/null || fail "Docker isn't installed. Install it first: curl -fsSL https://get.docker.com | sh"
@@ -71,11 +91,25 @@ else
 fi
 set_env APP_ENV "production"
 set_env APP_DEBUG "false"
+# Plain "docker compose ..." commands then use the same files as this script.
+set_env COMPOSE_FILE "$(IFS=:; echo "${files[*]}")"
+# Backups in ./backups on the server's disk, whichever compose file runs.
+grep -qE '^BACKUP_PATH=.+' .env || set_env BACKUP_PATH "./backups"
+[ -z "${PERFWATCH_VERSION:-}" ] || set_env PERFWATCH_VERSION "$PERFWATCH_VERSION"
 url=$(grep -E '^APP_URL=' .env | cut -d= -f2-)
 
-# --- Build and start -----------------------------------------------------------
-say "Building and starting PerfWatch (the first build takes a few minutes)"
-"${compose[@]}" up -d --build --remove-orphans
+# --- Pull (or build) and start -------------------------------------------------
+if [ "$build" = 1 ]; then
+  say "Building and starting PerfWatch from this folder's code (the first build takes 5 to 10 minutes)"
+  "${compose[@]}" up -d --build --remove-orphans
+else
+  version="${PERFWATCH_VERSION:-$(grep -E '^PERFWATCH_VERSION=' .env | cut -d= -f2- || true)}"
+  say "Downloading PerfWatch ${version:-latest} and starting it"
+  "${compose[@]}" pull
+  "${compose[@]}" up -d --remove-orphans
+fi
+# Prebuilt PerfWatch images no container uses any more, e.g. the previous version.
+docker image prune -af --filter "label=org.opencontainers.image.source=https://github.com/benwake1/perfwatch" >/dev/null 2>&1 || true
 
 say "Waiting for the app to answer"
 ok=""
@@ -90,13 +124,16 @@ done
 
 "${compose[@]}" ps
 
+rerun=""
+[ "$build" = 0 ] || rerun+=" --build"
+[ -z "$domain" ] || rerun+=" $domain"
 cat <<EOF
 
 PerfWatch is running at $url
 
   - First visit: create the admin account.
   - Add a site, then follow its Install page.
-  - Logs:    docker compose -f docker-compose.yml -f docker-compose.prod.yml logs -f
+  - Logs:    docker compose logs -f   (run in this folder)
   - Backup:  ./deploy/backup.sh
-  - Update:  copy the new files over this folder (keep .env), then re-run this script.
+  - Update:  git pull && ./deploy/setup-server.sh$rerun
 EOF
