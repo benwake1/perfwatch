@@ -10,7 +10,7 @@ No other ports are opened. Postgres, Redis and ClickHouse are reachable only ins
 
 ## What you need
 
-- A Linux server (Ubuntu 22.04+ or Debian 12+ are simplest) with **at least 2 CPUs and 4 GB RAM**, and about 20 GB of disk to start with.
+- A Linux server (Ubuntu 22.04+ or Debian 12+ are simplest) with **at least 2 CPUs and 4 GB RAM**, and 40 GB of disk. 4 CPUs and 8 GB suit most teams; the README's [What you need](README.md#what-you-need) has sizes by number of sites.
 - Docker with the Compose plugin, **Compose v2.24.4 or newer** (the production override uses `!override`). Install it with `curl -fsSL https://get.docker.com | sh`.
 - Ports **80 and 443** open to the internet in the cloud firewall. Docker's published ports bypass `ufw`, so the cloud firewall is the one that matters. If you turn `ufw` on, run `ufw allow OpenSSH` first or you'll lock yourself out.
 - **A domain or subdomain** with an A record pointing at the server, e.g. `perf.yourcompany.com`.
@@ -19,7 +19,13 @@ Sites served over HTTPS can only load `rum.js` from HTTPS. Without a domain the 
 
 ## Install
 
-From your machine, copy the project to the server. Leave out `node_modules` and your local `.env`:
+On the server, download PerfWatch:
+
+```bash
+git clone https://github.com/benwake1/perfwatch.git /opt/perfwatch
+```
+
+Or, from your own machine, copy a checkout to the server, leaving out `node_modules` and your local `.env`:
 
 ```bash
 rsync -az --exclude node_modules --exclude .env --exclude backups \

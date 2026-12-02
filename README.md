@@ -2,23 +2,170 @@
 
 A self-hosted web-performance tool that combines real-user monitoring (RUM), scheduled Lighthouse lab tests and Google CrUX data in one dashboard. It is built for frontend teams: one script tag per site, results broken down by page template and owning team.
 
-## Quick start
+## What you need
 
-Requirements: Docker with Compose v2.
+PerfWatch runs on any Linux server with Docker. ClickHouse (the database for page views) and the Chromium browser behind lab tests and accessibility scans need the most memory. A quiet install uses about 1.5 GB of RAM. Each lab test or scan opens its own Chromium, which needs another 300 to 500 MB while it runs.
+
+| Size | Good for | CPUs | RAM | Disk (SSD) |
+| --- | --- | --- | --- | --- |
+| Trying it out | Your own computer, with Docker Desktop | 2 | 4 GB given to Docker | 15 GB free |
+| Small | A few sites, lab tests every few hours | 2 | 4 GB | 40 GB |
+| **Recommended** | An agency or team with 10 to 30 sites, regular accessibility scans | 4 | 8 GB | 80 GB |
+| Large | 50+ sites, or several million page views a month | 8 | 16 GB | 160 GB or more |
+
+- **Disk:** the images and Docker's build cache take about 15 to 20 GB before any data. After that, data grows with traffic: page views are kept for 13 months, and the last 7 nightly backups are kept on the server. Expect a few GB per million page views (a rough guide). **System status** in the dashboard shows how full the disk is, and `docker builder prune -f` frees the build cache after an update.
+- **CPUs:** more CPUs make accessibility scans faster. Set `A11Y_CONCURRENCY` in `.env` to about one scan per CPU (the default is 2).
+- **Operating system:** Ubuntu 22.04 or 24.04, or Debian 12, are simplest. Any Linux with Docker works.
+- **A web address** such as `perf.yourcompany.com`, served over HTTPS. Your websites can only send data to an HTTPS address, so a bare IP address is fine for trying the dashboard but not for real sites.
+
+These sizes come from a live install: PerfWatch's six containers used about 1.5 GB of RAM between jobs, ClickHouse about 1 GB of that, and Docker's images and build cache about 20 GB of disk.
+
+A server of the recommended size costs from under £10 to about £50 a month, depending on the provider (Hetzner, OVH, DigitalOcean, Linode, Vultr and so on).
+
+## Installation guide
+
+This takes about 30 minutes, most of it waiting. Every step says what it's for, so you can follow it without having set up a server before.
+
+**The big picture:** you rent a computer that's always on (a *server*), give it a web address, and run PerfWatch on it. Then you add one line to your website, so that every visitor's browser tells PerfWatch how fast the page felt.
+
+### 1. Get a server
+
+Sign up with a cloud provider and create a server ("droplet", "instance" or "VPS", depending on the provider):
+
+- **Image / operating system:** Ubuntu 24.04.
+- **Size:** see [What you need](#what-you-need). 4 CPUs and 8 GB is a good default.
+- **Login:** add your SSH key if the provider offers it. Otherwise it gives you a root password.
+
+When it's ready, the provider shows the server's **IP address**, four numbers like `203.0.113.10`. Write it down.
+
+### 2. Give it a web address
+
+Where you manage your domain's DNS (your registrar, Cloudflare and so on), add a record:
+
+| Type | Name | Value |
+| --- | --- | --- |
+| `A` | `perf` | your server's IP address |
+
+That makes `perf.yourcompany.com` point at your server. Use any name you like. It usually works within a few minutes. To check, run `ping perf.yourcompany.com` on your computer: it should show your server's IP.
+
+On Cloudflare, leave the cloud icon **grey** (DNS only) for now, so PerfWatch can get its HTTPS certificate. You can turn it orange afterwards.
+
+### 3. Open the doors
+
+In your provider's firewall settings, allow incoming **22** (SSH, so you can log in), **80** and **443** (the web). Many providers allow everything by default, in which case there's nothing to do.
+
+### 4. Log in to the server and install Docker
+
+On your computer, open a terminal (Terminal on a Mac, PowerShell on Windows) and connect to the server. Use your own IP:
 
 ```bash
-./install.sh          # or: ./install.sh --demo   to load a demo site with synthetic data
+ssh root@203.0.113.10
 ```
 
-This creates `.env` with generated secrets, picks a free port, builds the images, starts everything and prints the dashboard URL. The first build takes a few minutes, because it installs Laravel and Chromium.
+Type `yes` if it asks whether to trust the server. Everything from now on runs **on the server**.
 
-On your first visit, PerfWatch asks you to create the admin account.
+Install Docker, the tool that runs PerfWatch's parts in neat boxes called *containers*:
 
-## Deploying to a server
+```bash
+curl -fsSL https://get.docker.com | sh
+```
 
-See [DEPLOY.md](DEPLOY.md). In short, copy the folder to a Linux server with Docker and run `./deploy/setup-server.sh perf.yourcompany.com`. You get HTTPS automatically, plus backups with `./deploy/backup.sh`.
+### 5. Download PerfWatch
 
-Already running Docker with nginx, Caddy or Traefik in front? See [docs/self-hosting.md](docs/self-hosting.md): `./install.sh --url https://perf.yourcompany.com`, then point your proxy at the port it prints. On Portainer or Coolify, the same guide has a [section for each](docs/self-hosting.md#portainer-coolify-and-other-platforms).
+```bash
+git clone https://github.com/benwake1/perfwatch.git /opt/perfwatch
+cd /opt/perfwatch
+```
+
+If it says `git: command not found`, run `apt update && apt install -y git` and try again.
+
+### 6. Start it
+
+Use your own address:
+
+```bash
+./deploy/setup-server.sh perf.yourcompany.com
+```
+
+It checks that everything is ready and creates passwords for the databases. Then it builds PerfWatch, gets an HTTPS certificate and starts everything. The first time takes 5 to 10 minutes. When it's finished, it prints your address.
+
+> Already running a website on this server, behind nginx, Caddy or Traefik? The script stops rather than take over ports 80 and 443. Follow [docs/self-hosting.md](docs/self-hosting.md) instead. It also covers Portainer and Coolify.
+
+### 7. Create your admin account
+
+Open `https://perf.yourcompany.com` in your browser. The first visit asks you to create the **admin account**. That's you.
+
+### 8. Give it your own name (optional)
+
+PerfWatch can carry your company's name instead of its own, which is handy when clients sign in.
+
+**Just the name.** On the server, open the settings file:
+
+```bash
+nano .env
+```
+
+Find the line `APP_NAME=PerfWatch` and change it, using quotes if the name has spaces:
+
+```ini
+APP_NAME="Acme Performance"
+```
+
+Save with **Ctrl+O**, then **Enter**, and leave with **Ctrl+X**. Restart to pick up the change:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+```
+
+**Name, logo and colour.** Once you've added a site (next step), open its **Client report** page. Under **Branding**, enter your name, choose an accent colour, upload a logo and a square icon, then tick **Use this branding for the dashboard too**. This replaces PerfWatch's name and colours in the sidebar, on the sign-in page, in the browser tab and in emails, and it wins over `APP_NAME`. [docs/self-hosting.md](docs/self-hosting.md#your-own-name-logo-and-colours) has the details, including changing the theme itself.
+
+### 9. Add your first website
+
+1. In the dashboard, click **Add site** and enter the site's name and address.
+2. The **Install** page gives you one line of code. Paste it into your website's `<head>`, on every page. There are guides for plain HTML, Google Tag Manager, WordPress, Shopify, Magento and Next.js. On Magento you can install the [module](#magento) instead.
+3. Visit a page of your website, then switch to another tab. Within about 20 seconds, the Install page says **Receiving data**.
+
+### 10. Things worth doing on day one
+
+All of these are on the admin **Settings** page:
+
+- **Email**, so alerts, weekly summaries, monthly reports and "forgot password" work. Use any SMTP service (Postmark, Mailgun, Amazon SES, Microsoft 365 and so on) and send yourself the test email.
+- **Off-server backups.** PerfWatch backs itself up every night, but a backup on the same server doesn't help if the server is lost. Add S3-compatible storage (Cloudflare R2 has 10 GB free) or Google Drive. See [DEPLOY.md, Backups](DEPLOY.md#backups).
+- **A CrUX API key**, free from Google, for the Chrome UX Report data that Google Search uses. Create one at [developer.chrome.com/docs/crux/api](https://developer.chrome.com/docs/crux/api).
+- **Users:** add your colleagues and clients on the **Users** page.
+
+[DEPLOY.md](DEPLOY.md#checklist-after-installing) has a full checklist.
+
+### Keeping it up to date
+
+New versions are listed on the [Releases page](https://github.com/benwake1/perfwatch/releases). To update, log in to the server and run:
+
+```bash
+cd /opt/perfwatch
+git pull
+./deploy/setup-server.sh perf.yourcompany.com
+docker builder prune -f
+```
+
+The setup script is safe to run again: it keeps your settings, passwords and data and only rebuilds PerfWatch. The last line clears the build leftovers so they don't fill the disk.
+
+### Trying it on your own computer first
+
+With [Docker Desktop](https://www.docker.com/products/docker-desktop/) installed and running:
+
+```bash
+git clone https://github.com/benwake1/perfwatch.git
+cd perfwatch
+./install.sh --demo
+```
+
+This creates `.env` with generated secrets and picks a free port. It then builds and starts everything, loads a demo site with made-up data, and prints the address, usually `http://localhost:8080`. Leave out `--demo` for an empty install. Your computer can't collect data from real websites, because they need an HTTPS address they can reach, but it's a good way to look around.
+
+### Other ways to install
+
+- **A server that already runs other websites** behind nginx, Caddy or Traefik: [docs/self-hosting.md](docs/self-hosting.md).
+- **Portainer, Coolify or prebuilt images** (no build on the server): [docs/self-hosting.md, Portainer, Coolify and other platforms](docs/self-hosting.md#portainer-coolify-and-other-platforms). The images are `ghcr.io/benwake1/perfwatch-app` and `ghcr.io/benwake1/perfwatch-lab-worker`; pin a release with `PERFWATCH_VERSION=1.0.0`.
+- **More about the server setup**, including updating from your own machine with `make deploy`, backups and restoring: [DEPLOY.md](DEPLOY.md).
 
 ## Users and sign-in
 
