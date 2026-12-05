@@ -14,6 +14,14 @@ return [
     'geoip' => (bool) env('GEOIP', true),
 
     'mcp_log' => (bool) env('MCP_LOG', false),
+
+    // This install's version: 1.2.3, or 1.2.3-4-gabc1234 for commits after that release. The build writes
+    // it to VERSION (git describe); "dev" when built some other way. PERFWATCH_APP_VERSION overrides it.
+    'version' => env('PERFWATCH_APP_VERSION') ?: (is_file(base_path('VERSION')) ? trim((string) file_get_contents(base_path('VERSION'))) : '') ?: 'dev',
+
+    // Where the Upgrade page looks for new releases (GitHub's public API, no token). UPDATE_CHECK=false stops it.
+    'release_repo' => env('PERFWATCH_RELEASE_REPO', 'benwake1/perfwatch'),
+    'update_check' => (bool) env('UPDATE_CHECK', true),
     'clickhouse' => [
         'url' => env('CLICKHOUSE_URL', 'http://clickhouse:8123'),
         'database' => env('CLICKHOUSE_DB', 'perf'),

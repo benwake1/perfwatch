@@ -1,5 +1,5 @@
 import { usePage } from "@inertiajs/react";
-import { HeartPulse } from "lucide-react";
+import { ArrowUpCircle, HeartPulse } from "lucide-react";
 import { AppLink } from "@/components/app-link";
 import { SHAPE, TEXT } from "@/components/rating";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
@@ -32,6 +32,24 @@ export function HealthLink({ active }: { active?: boolean }) {
             <HeartPulse />
             <span>System status</span>
             {health.level !== "ok" && health.level !== "off" && <LevelMark level={health.level} className="ml-auto" />}
+          </AppLink>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
+  );
+}
+
+/** "Update available" in the sidebar for admins, shown only when a newer release is out. */
+export function UpdateLink({ active }: { active?: boolean }) {
+  const { update } = usePage<SharedProps>().props;
+  if (!update?.available) return null;
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton asChild isActive={active} tooltip="Update available">
+          <AppLink href={update.url}>
+            <ArrowUpCircle className="text-primary" />
+            <span>Update available</span>
           </AppLink>
         </SidebarMenuButton>
       </SidebarMenuItem>

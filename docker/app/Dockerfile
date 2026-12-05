@@ -56,6 +56,8 @@ COPY --from=rum /rum/dist/rum.js /app/resources/rum/rum.js
 COPY --from=frontend /frontend/dist /app/public/build
 # The ClickHouse tables, created by "php artisan perf:schema" when the app starts.
 COPY docker/clickhouse/init.sql /app/database/clickhouse/schema.sql
+# Shown on the admin Upgrade page. src/VERSION (git describe, written by the build) says which release this is.
+COPY CHANGELOG.md /app/CHANGELOG.md
 
 RUN composer dump-autoload --optimize --no-dev \
     && mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \

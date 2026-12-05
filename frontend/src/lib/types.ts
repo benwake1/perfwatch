@@ -43,7 +43,7 @@ export type Routes = {
   settings: string;
 };
 
-export type Nav = { sites: string; account: string; users: string; appSettings: string; audit: string; newSite: string; logout: string };
+export type Nav = { sites: string; account: string; users: string; appSettings: string; audit: string; upgrade: string; newSite: string; logout: string };
 
 /** Props every page inside the site shell gets. */
 export type ShellProps = {
@@ -80,6 +80,8 @@ export type SharedProps = {
   ingest: Ingest | null;
   /** Overall system status for admins (sidebar link); null for everyone else. */
   health: { level: HealthLevel; url: string } | null;
+  /** Admins: whether a newer PerfWatch release is out (sidebar badge); null for everyone else. */
+  update: { available: boolean; url: string } | null;
   nav: Nav | null;
   errors: Record<string, string>;
 };
