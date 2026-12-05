@@ -1,6 +1,6 @@
 # Plan: move PerfWatch from `benwake1` to a GitHub organisation
 
-Status: planned, not started. Organisation name still to choose (`<org>` below).
+Status: organisation `getperfwatch` created (2026-12-05); repo not transferred yet.
 
 Why: move the project off a personal account. Now is a cheap time: only one public release (v1.1.0), so few installs depend on the old names.
 
@@ -17,14 +17,14 @@ The redirects only last while nothing new is created at `benwake1/perfwatch`, so
 
 Container packages on `ghcr.io/benwake1` neither move nor redirect. `docker-compose.images.yml` defaults to `ghcr.io/benwake1/perfwatch-app` and `perfwatch-lab-worker`.
 
-`.github/workflows/images.yml` publishes to `ghcr.io/${{ github.repository_owner }}`, so after the transfer new images go to `ghcr.io/<org>` automatically. Existing installs then sit on the last `benwake1` image without any error. Pick one:
+`.github/workflows/images.yml` publishes to `ghcr.io/${{ github.repository_owner }}`, so after the transfer new images go to `ghcr.io/getperfwatch` automatically. Existing installs then sit on the last `benwake1` image without any error. Pick one:
 
-- **Announce the switch (simpler).** Leave the last `benwake1` images in place. The first release from the organisation says in its notes to `git pull` (which brings the new default registry) or set `PERFWATCH_REGISTRY=ghcr.io/<org>`. The Upgrade page shows those notes to admins.
+- **Announce the switch (simpler).** Leave the last `benwake1` images in place. The first release from the organisation says in its notes to `git pull` (which brings the new default registry) or set `PERFWATCH_REGISTRY=ghcr.io/getperfwatch`. The Upgrade page shows those notes to admins.
 - **Publish to both for a release or two.** Add `ghcr.io/benwake1/...` as a second image name in the workflow. The organisation's `GITHUB_TOKEN` can't write to a personal account's packages, so this needs a personal access token with `write:packages` stored as an organisation secret. Remove it after the overlap.
 
 ## References to change
 
-Point all of these at `<org>`:
+Point all of these at `getperfwatch`:
 
 | File | What |
 | --- | --- |
@@ -41,14 +41,14 @@ Note the image prune filter: images built before the move carry the old source l
 
 ## Steps
 
-1. Create the organisation (the free plan is enough).
+1. ~~Create the organisation~~ Done: `getperfwatch`, free plan, created 2026-12-05.
 2. Transfer `benwake1/perfwatch` to it. Transfer `benwake1/magento2-perfwatch-meta` too, so everything is in one place.
 3. Check Actions are allowed in the organisation and that workflow permissions let `GITHUB_TOKEN` write packages.
 4. On a branch: change the references above, and the workflow if publishing to both. Merge.
-5. Cut a release. Check the images appear under `ghcr.io/<org>` and make each package public (Package settings → Change visibility); new packages start private.
+5. Cut a release. Check the images appear under `ghcr.io/getperfwatch` and make each package public (Package settings → Change visibility); new packages start private.
 6. Update the release notes with how existing installs switch registry.
 7. Check from a fresh server: `install.sh` pulls from the new registry, and the Upgrade page finds the release.
 
 ## Order with the `upgrade-page` branch
 
-That branch moves with the repo. Point its `release_repo` default at `<org>` before merging it, so the Upgrade page never depends on the redirect.
+That branch moves with the repo. Point its `release_repo` default at `getperfwatch` before merging it, so the Upgrade page never depends on the redirect.
