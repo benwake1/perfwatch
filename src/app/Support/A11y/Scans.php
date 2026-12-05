@@ -149,6 +149,11 @@ class Scans
 
             return [];
         }
+        // In the order the scan queued its pages: the order rows were written in is when the worker finished each one.
+        // Scans from before the order was saved keep the order they were written in.
+        if ($order = array_flip($task->spec['urls'] ?? [])) {
+            usort($rows, fn ($a, $b) => ($order[$a['url']] ?? PHP_INT_MAX) <=> ($order[$b['url']] ?? PHP_INT_MAX) ?: strcmp($a['url'], $b['url']));
+        }
 
         return array_values(array_filter(array_map(fn ($r) => ['url' => (string) $r['url'], 'page_type' => (string) $r['page_type'], 'source' => 'previous', 'tier' => (string) ($r['tier'] ?? '')], $rows),
             fn ($p) => LabTasks::allowed($site, $p['url'])));
@@ -165,7 +170,9 @@ class Scans
         $task = LabTask::create([
             'site_id' => $site->id, 'kind' => 'a11y', 'name' => 'Accessibility scan',
             'spec' => ['pages' => count($pages), 'devices' => self::DEVICES, 'trigger' => $trigger,
-                'types' => count(array_unique(array_column($pages, 'page_type')))],
+                'types' => count(array_unique(array_column($pages, 'page_type'))),
+                // The order pages were queued in, which sets the tier of a page the next release scan has no tier for.
+                'urls' => array_column($pages, 'url')],
             'expected' => count($pages) * count(self::DEVICES), 'created_by' => $by?->id,
         ]);
         $jobs = [];

@@ -245,6 +245,24 @@ class AccessibilityTest extends TestCase
         $this->assertSame('full', $tiers['https://www.shop.example/p/3'], 'a page that failed gets one by its place');
     }
 
+    public function test_a_page_that_failed_gets_its_tier_by_its_place_in_the_queue_not_when_it_finished(): void
+    {
+        $site = $this->site(['a11y_sample' => 0]);
+        $task = $this->task($site);
+        $task->update(['spec' => $task->spec + ['urls' => array_map(fn ($i) => "https://www.shop.example/p/$i", [9, 2, 5, 1])]]);
+        // The worker finished them in another order, a second apart, and /p/1 (fourth in the queue) failed first.
+        $at = now()->utc()->subMinute();
+        $this->scanRow($task, '/p/1', 'desktop', [], [], 'Product', error: 'The page answered 500', runAt: $at->format('Y-m-d H:i:s'));
+        $this->scanRow($task, '/p/5', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'standard'], runAt: $at->addSecond()->format('Y-m-d H:i:s'));
+        $this->scanRow($task, '/p/2', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'full'], runAt: $at->addSecond()->format('Y-m-d H:i:s'));
+        $this->scanRow($task, '/p/9', 'desktop', [self::IMAGE_ALT], [], 'Product', signals: ['tier' => 'full'], runAt: $at->addSecond()->format('Y-m-d H:i:s'));
+        $this->queued = [];
+        Scans::queue($site->fresh(), null, 'release');
+        $jobs = collect($this->queued)->where('device', 'desktop');
+        $this->assertSame(array_map(fn ($i) => "https://www.shop.example/p/$i", [9, 2, 5, 1]), $jobs->pluck('url')->values()->all());
+        $this->assertSame(['full', 'full', 'standard', 'standard'], $jobs->pluck('tier')->values()->all());
+    }
+
     public function test_a_scan_finishes_when_every_page_has_reported_and_is_graded(): void
     {
         $site = $this->site();
