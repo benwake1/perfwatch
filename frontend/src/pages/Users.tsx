@@ -1,5 +1,6 @@
 import { Fragment, useState } from "react";
 import { router, useForm, usePage } from "@inertiajs/react";
+import { Check } from "lucide-react";
 import { PlainShell } from "@/layouts/PlainShell";
 import { ErrorBox } from "@/components/flash";
 import { CheckField, Code, ConfirmAction, Field, NativeSelect, Section, Tag } from "@/components/kit";
@@ -51,7 +52,7 @@ export default function Users({ users, roles, sites, providers, domains, callbac
     <PlainShell
       section="users"
       title="Users"
-      intro="Admins add sites, change settings and manage users, and see every site. Viewers see the dashboards of the sites they’re given (every site, unless you pick some) and can run lab tests. Accessibility testers are viewers who can also record accessibility results by hand, with screenshots, and mark issues."
+      intro="Admins add sites, change settings and manage users, and see every site. Viewers see the dashboards of the sites they’re given (every site, unless you pick some) and can run tests. Accessibility testers are viewers who can also record accessibility results by hand. What each role can do is listed below the users."
     >
       <ErrorBox errors={[errors.role, errors.user]} />
       <Section>
@@ -147,6 +148,8 @@ export default function Users({ users, roles, sites, providers, domains, callbac
           </Table>
         </div>
       </Section>
+
+      <RoleGrid />
 
       <Section
         title="Add a person"
@@ -280,5 +283,84 @@ function SitePicker({
         </div>
       )}
     </fieldset>
+  );
+}
+
+/** What each role can do. Keep in step with routes/web.php and the README's "Users and roles". */
+const ROLE_GRID: [string, Cell, Cell, Cell][] = [
+  [
+    "See dashboards, real-visitor data, lab results, uptime, releases and reports",
+    "Their sites",
+    "Their sites",
+    "All sites",
+  ],
+  ["Run lab tests, staging checks, experiments, user flows and accessibility scans", true, true, true],
+  ["Download PDF reports and accessibility statements", true, true, true],
+  ["Add release notes, review releases and dismiss notices", true, true, true],
+  ["Delete release notes", "Their own", "Their own", "Any"],
+  ["Own account: password, two-factor, weekly email, alerts, API and MCP tokens", true, true, true],
+  ["Record accessibility results by hand, add screenshot evidence, mark issues", false, true, true],
+  ["Add, change or delete sites, page templates, targets, budgets, flows, staging and scan URLs", false, false, true],
+  ["Share links, public status pages, webhooks and monthly report emails", false, false, true],
+  ["Users and roles, install settings, email, backups, audit log and system status", false, false, true],
+];
+
+type Cell = boolean | string;
+
+function GridCell({ value }: { value: Cell }) {
+  if (value === true) {
+    return (
+      <>
+        <Check className="size-4 text-primary" aria-hidden="true" />
+        <span className="sr-only">Yes</span>
+      </>
+    );
+  }
+  if (value === false) {
+    return (
+      <>
+        <span className="text-muted-foreground" aria-hidden="true">
+          –
+        </span>
+        <span className="sr-only">No</span>
+      </>
+    );
+  }
+  return <>{value}</>;
+}
+
+function RoleGrid() {
+  return (
+    <Section
+      title="What each role can do"
+      description="“Their sites” is every site unless you pick some for that person. Anyone without an account can be given a read-only share link to one site instead (Site settings)."
+    >
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Can…</TableHead>
+              <TableHead>Viewer</TableHead>
+              <TableHead>Accessibility tester</TableHead>
+              <TableHead>Admin</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {ROLE_GRID.map(([what, ...cells]) => (
+              <TableRow key={what}>
+                <TableHead scope="row" className="whitespace-normal font-normal">
+                  {what}
+                </TableHead>
+                {cells.map((c, i) => (
+                  <TableCell key={i}>
+                    <GridCell value={c} />
+                  </TableCell>
+                ))}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </Section>
   );
 }

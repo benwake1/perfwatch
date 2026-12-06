@@ -174,7 +174,23 @@ This creates `.env` with generated secrets and picks a free port. It then downlo
 
 ## Users and sign-in
 
-- **Admins** add sites, change settings and manage users. **Viewers** see dashboards and can run lab tests, staging checks, experiments and user flows. Each viewer sees every site, or only the sites ticked for them on the **Users** page (useful for client logins).
+There are three roles. Only an admin can add people or change anyone's role, and there is always at least one admin. Viewers and accessibility testers see every site, or only the sites ticked for them on the **Users** page (useful for client logins). The Users page shows the same grid.
+
+| Can… | Viewer | Accessibility tester | Admin |
+| --- | :-: | :-: | :-: |
+| See dashboards, real-visitor data, lab results, uptime, releases and reports | Their sites | Their sites | All sites |
+| Run lab tests, staging checks, experiments, user flows and accessibility scans | ✓ | ✓ | ✓ |
+| Download PDF reports and accessibility statements | ✓ | ✓ | ✓ |
+| Add release notes, review releases and dismiss notices | ✓ | ✓ | ✓ |
+| Delete release notes | Their own | Their own | Any |
+| Own account: password, two-factor, weekly email, alerts, API and MCP tokens | ✓ | ✓ | ✓ |
+| Record accessibility results by hand, add screenshot evidence, mark issues | – | ✓ | ✓ |
+| Add, change or delete sites, page templates, targets, budgets, flows, staging and scan URLs | – | – | ✓ |
+| Share links, public status pages, webhooks and monthly report emails | – | – | ✓ |
+| Users and roles, install settings, email, backups, audit log and system status | – | – | ✓ |
+
+For someone who should only look, such as a client, a read-only **share link** to one site (Site settings) needs no account at all.
+
 - Add people on the **Users** page. Each new person gets a temporary password, shown once, and can change it on their account page.
 - **Google or GitHub sign-in (optional):** set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (or the `GITHUB_` pair) in `.env`. Use `APP_URL/auth/google/callback` as the redirect URL. Set `SSO_ALLOWED_DOMAINS=yourcompany.com` to give anyone with that email domain a viewer account on their first sign-in. Then run `docker compose up -d`.
 - **Two-factor:** password sign-ins can add an authenticator app (with one-time recovery codes) on the Account page, and an admin can require it under **Settings**. Google and GitHub sign-ins don't ask for a code; those providers have their own. An admin can reset someone's two-factor on the Users page.
