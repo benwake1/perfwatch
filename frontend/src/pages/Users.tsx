@@ -2,25 +2,10 @@ import { Fragment, useState } from "react";
 import { router, useForm, usePage } from "@inertiajs/react";
 import { PlainShell } from "@/layouts/PlainShell";
 import { ErrorBox } from "@/components/flash";
-import {
-  CheckField,
-  Code,
-  ConfirmAction,
-  Field,
-  NativeSelect,
-  Section,
-  Tag,
-} from "@/components/kit";
+import { CheckField, Code, ConfirmAction, Field, NativeSelect, Section, Tag } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { SharedProps } from "@/lib/types";
 
 type User = {
@@ -49,19 +34,9 @@ type Props = {
 };
 
 const join = (xs: string[], last = " or ") =>
-  xs.length < 2
-    ? xs.join("")
-    : `${xs.slice(0, -1).join(", ")}${last}${xs[xs.length - 1]}`;
+  xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")}${last}${xs[xs.length - 1]}`;
 
-export default function Users({
-  users,
-  roles,
-  sites,
-  providers,
-  domains,
-  callback,
-  storeUrl,
-}: Props) {
+export default function Users({ users, roles, sites, providers, domains, callback, storeUrl }: Props) {
   const { errors } = usePage<SharedProps>().props;
   const form = useForm({
     name: "",
@@ -105,13 +80,7 @@ export default function Users({
                         className="h-8 w-36"
                         aria-label={`Role for ${u.name}`}
                         value={u.role}
-                        onChange={(e) =>
-                          router.put(
-                            u.url,
-                            { role: e.target.value },
-                            { preserveScroll: true },
-                          )
-                        }
+                        onChange={(e) => router.put(u.url, { role: e.target.value }, { preserveScroll: true })}
                       >
                         {Object.entries(roles).map(([v, l]) => (
                           <option key={v} value={v}>
@@ -122,9 +91,7 @@ export default function Users({
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       {u.role === "admin" ? (
-                        <span className="text-muted-foreground">
-                          All (admin)
-                        </span>
+                        <span className="text-muted-foreground">All (admin)</span>
                       ) : (
                         <Button
                           variant="outline"
@@ -132,15 +99,11 @@ export default function Users({
                           aria-expanded={open === u.id}
                           onClick={() => setOpen(open === u.id ? null : u.id)}
                         >
-                          {u.allSites
-                            ? "All sites"
-                            : `${u.siteIds.length} of ${sites.length}`}
+                          {u.allSites ? "All sites" : `${u.siteIds.length} of ${sites.length}`}
                         </Button>
                       )}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">
-                      {u.lastLogin}
-                    </TableCell>
+                    <TableCell className="text-muted-foreground">{u.lastLogin}</TableCell>
                     <TableCell className="text-right whitespace-nowrap">
                       {u.twoFactor && !u.me && (
                         <ConfirmAction
@@ -172,11 +135,7 @@ export default function Users({
                           all={u.allSites}
                           picked={u.siteIds}
                           onChange={(all, picked) =>
-                            router.put(
-                              u.url,
-                              { all_sites: all, sites: picked },
-                              { preserveScroll: true },
-                            )
+                            router.put(u.url, { all_sites: all, sites: picked }, { preserveScroll: true })
                           }
                         />
                       </TableCell>
@@ -194,8 +153,7 @@ export default function Users({
         description={
           <>
             They get a temporary password, shown once after you add them.
-            {providers.length > 0 &&
-              ` They can also sign in with ${join(providers)} using this email.`}
+            {providers.length > 0 && ` They can also sign in with ${join(providers)} using this email.`}
           </>
         }
       >
@@ -228,11 +186,7 @@ export default function Users({
             />
           </Field>
           <Field label="Role" htmlFor="u-role" error={form.errors.role}>
-            <NativeSelect
-              id="u-role"
-              value={form.data.role}
-              onChange={(e) => form.setData("role", e.target.value)}
-            >
+            <NativeSelect id="u-role" value={form.data.role} onChange={(e) => form.setData("role", e.target.value)}>
               {Object.entries(roles).map(([v, l]) => (
                 <option key={v} value={v}>
                   {l}
@@ -250,9 +204,7 @@ export default function Users({
                 sites={sites}
                 all={form.data.all_sites}
                 picked={form.data.sites}
-                onChange={(all, picked) =>
-                  form.setData((d) => ({ ...d, all_sites: all, sites: picked }))
-                }
+                onChange={(all, picked) => form.setData((d) => ({ ...d, all_sites: all, sites: picked }))}
               />
             </div>
           )}
@@ -267,19 +219,16 @@ export default function Users({
               `Anyone with an email at ${domains.join(", ")} gets a viewer account the first time they sign in.`
             ) : (
               <>
-                Only people already added here can sign in with it. Set{" "}
-                <Code>SSO_ALLOWED_DOMAINS</Code> in <Code>.env</Code> to let
-                your whole company in.
+                Only people already added here can sign in with it. Set <Code>SSO_ALLOWED_DOMAINS</Code> in{" "}
+                <Code>.env</Code> to let your whole company in.
               </>
             )}
           </p>
         ) : (
           <p className="text-sm leading-relaxed">
-            Off. To let people sign in with Google or GitHub, set{" "}
-            <Code>GOOGLE_CLIENT_ID</Code> and <Code>GOOGLE_CLIENT_SECRET</Code>{" "}
-            (or the <Code>GITHUB_</Code> pair) in <Code>.env</Code> and run{" "}
-            <Code>docker compose up -d</Code>. Use <Code>{callback}</Code> as
-            the redirect URL.
+            Off. To let people sign in with Google or GitHub, set <Code>GOOGLE_CLIENT_ID</Code> and{" "}
+            <Code>GOOGLE_CLIENT_SECRET</Code> (or the <Code>GITHUB_</Code> pair) in <Code>.env</Code> and run{" "}
+            <Code>docker compose up -d</Code>. Use <Code>{callback}</Code> as the redirect URL.
           </p>
         )}
       </Section>
@@ -303,9 +252,7 @@ function SitePicker({
 }) {
   return (
     <fieldset className="grid gap-2">
-      <legend className="mb-1 text-xs font-medium text-muted-foreground">
-        Sites they can see
-      </legend>
+      <legend className="mb-1 text-xs font-medium text-muted-foreground">Sites they can see</legend>
       <CheckField
         id={`${idPrefix}-all`}
         checked={all}
@@ -325,12 +272,7 @@ function SitePicker({
               key={s.id}
               id={`${idPrefix}-site-${s.id}`}
               checked={picked.includes(s.id)}
-              onChange={(v) =>
-                onChange(
-                  false,
-                  v ? [...picked, s.id] : picked.filter((id) => id !== s.id),
-                )
-              }
+              onChange={(v) => onChange(false, v ? [...picked, s.id] : picked.filter((id) => id !== s.id))}
             >
               {s.name}
             </CheckField>
