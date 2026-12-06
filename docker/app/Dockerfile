@@ -28,8 +28,10 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/* \
     && install-php-extensions pdo_pgsql redis pcntl intl zip opcache
-# Don't announce the PHP version in every response (X-Powered-By).
-RUN echo "expose_php = Off" > "$PHP_INI_DIR/conf.d/zz-perfwatch.ini"
+# Don't announce the PHP version in every response (X-Powered-By). Let uploads
+# reach the app's own limit: sitemap files may be up to 20 MB, and PHP's
+# defaults (2 MB a file, 8 MB a request) turned bigger ones away first.
+RUN printf 'expose_php = Off\nupload_max_filesize = 20M\npost_max_size = 25M\n' > "$PHP_INI_DIR/conf.d/zz-perfwatch.ini"
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 # rclone copies backups to S3-compatible storage or Google Drive.
 COPY --from=rclone/rclone:1.68.2 /usr/local/bin/rclone /usr/local/bin/rclone
