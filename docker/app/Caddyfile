@@ -1,0 +1,40 @@
+# PerfWatch's Caddyfile: FrankenPHP's own, with Laravel in worker mode
+# (Laravel Octane). Each PHP worker boots the app once and then serves
+# requests from memory, keeping its Redis, Postgres and ClickHouse
+# connections open, instead of starting Laravel again for every beacon.
+#
+# SERVER_NAME says which addresses to serve: ":8080" by default, and
+# docker-compose.prod.yml sets the domain (HTTPS) or ":80" plus ":8080".
+# PHP_WORKERS sets how many workers run; 0 means FrankenPHP's own default
+# (twice the CPU count). Each worker restarts after MAX_REQUESTS requests
+# (default 1000), so slow memory growth never adds up.
+{
+	skip_install_trust
+
+	{$CADDY_GLOBAL_OPTIONS}
+
+	frankenphp {
+		worker {
+			file /app/public/frankenphp-worker.php
+			num {$PHP_WORKERS:0}
+		}
+		{$FRANKENPHP_CONFIG}
+	}
+}
+
+{$CADDY_EXTRA_CONFIG}
+
+{$SERVER_NAME::8080} {
+	root {$SERVER_ROOT:/app/public}
+	encode zstd br gzip
+
+	{$CADDY_SERVER_EXTRA_DIRECTIVES}
+
+	php_server {
+		index frankenphp-worker.php
+		try_files {path} frankenphp-worker.php
+	}
+}
+
+# Extra site blocks, as in the FrankenPHP base image.
+import Caddyfile.d/*.caddyfile

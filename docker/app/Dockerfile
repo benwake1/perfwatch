@@ -46,8 +46,9 @@ RUN composer create-project "laravel/laravel:${LARAVEL_VERSION}" /tmp/laravel \
     && rm -rf /app/tests /app/database/database.sqlite /app/resources/views/welcome.blade.php
 WORKDIR /app
 
-# Google / GitHub sign-in; Sanctum tokens; the MCP server for AI assistants; the IP-to-country reader.
-RUN composer require "laravel/socialite:^5.0" "inertiajs/inertia-laravel:^3.0" "laravel/sanctum:^4.5" "laravel/mcp:^1.2" "maxmind-db/reader:^1.15" --update-no-dev --no-scripts --no-interaction --no-progress
+# Google / GitHub sign-in; Sanctum tokens; the MCP server for AI assistants; the IP-to-country reader;
+# Octane, which runs Laravel in FrankenPHP's worker mode (see docker/app/Caddyfile).
+RUN composer require "laravel/socialite:^5.0" "inertiajs/inertia-laravel:^3.0" "laravel/sanctum:^4.5" "laravel/mcp:^1.2" "maxmind-db/reader:^1.15" "laravel/octane:^2.26" --update-no-dev --no-scripts --no-interaction --no-progress
 
 # Our application code overlays the skeleton (routes, bootstrap, app/, views, migrations).
 COPY src/ /app/
@@ -63,10 +64,12 @@ RUN composer dump-autoload --optimize --no-dev \
 
 COPY docker/app/entrypoint.sh /usr/local/bin/perfwatch-entrypoint
 RUN chmod +x /usr/local/bin/perfwatch-entrypoint
+# Worker mode: Laravel boots once per worker instead of once per request.
+COPY docker/app/Caddyfile /etc/frankenphp/Caddyfile
 
 EXPOSE 8080
 ENTRYPOINT ["perfwatch-entrypoint"]
-CMD ["frankenphp", "php-server", "--listen", ":8080", "--root", "/app/public"]
+CMD ["frankenphp", "run", "--config", "/etc/frankenphp/Caddyfile"]
 
 # 3. Test image: the app plus PHPUnit. Run with "make test"; never deployed.
 FROM app AS test
