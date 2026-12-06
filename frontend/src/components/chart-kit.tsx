@@ -29,7 +29,10 @@ export function ChartFrame<T>({
       const s = v == null ? "" : String(v);
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const lines = [columns.map((c) => esc(c.label)).join(","), ...rows.map((r) => columns.map((c) => esc(c.get(r))).join(","))];
+    const lines = [
+      columns.map((c) => esc(c.label)).join(","),
+      ...rows.map((r) => columns.map((c) => esc(c.get(r))).join(",")),
+    ];
     const a = Object.assign(document.createElement("a"), {
       href: URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/csv" })),
       download: `${filename}.csv`,
@@ -42,7 +45,13 @@ export function ChartFrame<T>({
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex items-center gap-1">
         {hint && <span className="mr-auto text-xs text-muted-foreground">{hint}</span>}
-        <Button variant="ghost" size="sm" className="ml-auto h-7 text-xs" onClick={() => setTable(!table)} aria-pressed={table}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="ml-auto h-7 text-xs"
+          onClick={() => setTable(!table)}
+          aria-pressed={table}
+        >
           <Table2 /> {table ? "Chart" : "Table"}
         </Button>
         <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={csv}>
@@ -95,7 +104,12 @@ export function markerLines(markers: Marker[], times: string[]) {
         stroke={d.kind === "note" ? "var(--muted-foreground)" : "var(--foreground)"}
         strokeOpacity={0.55}
         strokeDasharray={d.kind === "note" ? "4 3" : undefined}
-        label={{ value: d.kind === "note" ? `✎ ${d.release}` : d.release, position: "insideTopLeft", fill: "var(--muted-foreground)", fontSize: 10 }}
+        label={{
+          value: d.kind === "note" ? `✎ ${d.release}` : d.release,
+          position: "insideTopLeft",
+          fill: "var(--muted-foreground)",
+          fontSize: 10,
+        }}
       />
     );
   });
@@ -135,7 +149,14 @@ export function RatingPatterns({ prefix }: { prefix: string }) {
   );
 }
 
-export const ratingFill = (prefix: string, r: string) => (r === "good" ? "var(--good)" : r === "ni" ? `url(#${prefix}-ni)` : r === "poor" ? `url(#${prefix}-poor)` : "var(--muted)");
+export const ratingFill = (prefix: string, r: string) =>
+  r === "good"
+    ? "var(--good)"
+    : r === "ni"
+      ? `url(#${prefix}-ni)`
+      : r === "poor"
+        ? `url(#${prefix}-poor)`
+        : "var(--muted)";
 
 /** Tooltip box used by the custom tooltips. */
 export function TipBox({ title, children }: { title: ReactNode; children: ReactNode }) {
@@ -147,7 +168,17 @@ export function TipBox({ title, children }: { title: ReactNode; children: ReactN
   );
 }
 
-export function TipRow({ swatch, label, value, dashed }: { swatch?: string; label: ReactNode; value: ReactNode; dashed?: boolean }) {
+export function TipRow({
+  swatch,
+  label,
+  value,
+  dashed,
+}: {
+  swatch?: string;
+  label: ReactNode;
+  value: ReactNode;
+  dashed?: boolean;
+}) {
   return (
     <div className="flex items-center gap-2">
       {swatch && (

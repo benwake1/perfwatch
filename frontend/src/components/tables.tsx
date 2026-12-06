@@ -15,7 +15,15 @@ export const trimUrl = (u: unknown, max = 60) => {
 };
 
 /** A table row that follows a link when clicked anywhere; the first cell holds a real link for keyboards. */
-export function LinkRow({ href, children, className }: { href?: string | null; children: ReactNode; className?: string }) {
+export function LinkRow({
+  href,
+  children,
+  className,
+}: {
+  href?: string | null;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <TableRow
       className={cn(href && "cursor-pointer", className)}
@@ -58,7 +66,19 @@ export function Views({ row }: { row: Row }) {
 }
 
 /** Tiny p75 line over time; higher is worse, as in the charts. The last point carries the rating shape. */
-export function Sparkline({ m, values, thresholds, w = 72, h = 20 }: { m: string; values: (number | string | null)[]; thresholds: Thresholds; w?: number; h?: number }) {
+export function Sparkline({
+  m,
+  values,
+  thresholds,
+  w = 72,
+  h = 20,
+}: {
+  m: string;
+  values: (number | string | null)[];
+  thresholds: Thresholds;
+  w?: number;
+  h?: number;
+}) {
   const pts = values.map((v, i) => [i, maybe(v)] as const).filter((p): p is readonly [number, number] => p[1] !== null);
   if (pts.length < 2) return <span className="text-xs text-muted-foreground">–</span>;
   const ys = pts.map((p) => p[1]);
@@ -73,8 +93,21 @@ export function Sparkline({ m, values, thresholds, w = 72, h = 20 }: { m: string
   return (
     <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label} className="overflow-visible">
       <title>{label}</title>
-      <polyline points={xy.map((p) => p.join(",")).join(" ")} fill="none" stroke="var(--muted-foreground)" strokeWidth="1.5" strokeLinejoin="round" />
-      <circle cx={lx} cy={ly} r="2.75" fill={r === "none" ? "var(--muted-foreground)" : `var(--${r})`} stroke="var(--card)" strokeWidth="1" />
+      <polyline
+        points={xy.map((p) => p.join(",")).join(" ")}
+        fill="none"
+        stroke="var(--muted-foreground)"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+      <circle
+        cx={lx}
+        cy={ly}
+        r="2.75"
+        fill={r === "none" ? "var(--muted-foreground)" : `var(--${r})`}
+        stroke="var(--card)"
+        strokeWidth="1"
+      />
     </svg>
   );
 }
@@ -148,7 +181,12 @@ export function SplitTable({
         </TableBody>
       </Table>
       {rows.length > limit && (
-        <Button variant="ghost" size="sm" className="mt-1 h-7 text-xs text-muted-foreground" onClick={() => setAll(!all)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-1 h-7 text-xs text-muted-foreground"
+          onClick={() => setAll(!all)}
+        >
           {all ? "Show fewer" : `Show all ${rows.length}`}
         </Button>
       )}
@@ -177,7 +215,8 @@ export function ScriptsTable({ scripts, thresholds }: { scripts: Row[]; threshol
           {scripts.map((s, i) => (
             <TableRow key={i}>
               <TableCell className="whitespace-nowrap">
-                <span className="font-medium">{s.host}</span> <Tag>{num(s.third_party) ? "3rd party" : "1st party"}</Tag>
+                <span className="font-medium">{s.host}</span>{" "}
+                <Tag>{num(s.third_party) ? "3rd party" : "1st party"}</Tag>
               </TableCell>
               <TableCell className="text-right tabular-nums">{int(num(s.interactions))}</TableCell>
               <TableCell className="text-right tabular-nums">{int(num(s.slow))}</TableCell>
@@ -189,7 +228,9 @@ export function ScriptsTable({ scripts, thresholds }: { scripts: Row[]; threshol
               <TableCell className="text-right tabular-nums">{int(num(s.pages))}</TableCell>
               <TableCell className="max-w-72">
                 <Code>{trimUrl(s.example_url, 50)}</Code>
-                {s.invoker && <div className="mt-0.5 truncate text-xs text-muted-foreground">{trimUrl(s.invoker, 50)}</div>}
+                {s.invoker && (
+                  <div className="mt-0.5 truncate text-xs text-muted-foreground">{trimUrl(s.invoker, 50)}</div>
+                )}
               </TableCell>
             </TableRow>
           ))}
@@ -207,10 +248,25 @@ export function CardList({ children, className }: { children: ReactNode; classNa
   return <ul className={cn("grid gap-2", className)}>{children}</ul>;
 }
 
-export function CardItem({ href, title, aside, meta, children }: { href: string; title: ReactNode; aside?: ReactNode; meta?: ReactNode; children?: ReactNode }) {
+export function CardItem({
+  href,
+  title,
+  aside,
+  meta,
+  children,
+}: {
+  href: string;
+  title: ReactNode;
+  aside?: ReactNode;
+  meta?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
     <li>
-      <AppLink href={href} className="block rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/40 active:bg-muted/60">
+      <AppLink
+        href={href}
+        className="block rounded-lg border px-3 py-2.5 transition-colors hover:bg-muted/40 active:bg-muted/60"
+      >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1 font-medium break-words">{title}</div>
           {aside && <div className="shrink-0">{aside}</div>}

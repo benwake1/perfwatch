@@ -27,7 +27,9 @@ const MORE_KEY = "pw.morefilters";
 
 /** The site's own dimensions (PerfWatch.dimension), which arrive as "dim.plan" keys in the options. */
 const customDimensions = (f: FilterProps): [string, string][] =>
-  [...new Set([...Object.keys(f.options), ...Object.keys(f.active)])].filter((k) => k.startsWith("dim.")).map((k) => [k, `All ${k.slice(4)}`]);
+  [...new Set([...Object.keys(f.options), ...Object.keys(f.active)])]
+    .filter((k) => k.startsWith("dim."))
+    .map((k) => [k, `All ${k.slice(4)}`]);
 
 /** Range and dimension dropdowns; active filters show as removable chips. Every change is a new, shareable URL. */
 export function FilterBar({ filters: f, path }: { filters: FilterProps; path: string }) {
@@ -55,7 +57,9 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
   };
 
   // Only dimensions with a choice to make; a filter in use always shows.
-  const usable = [...DIMENSIONS, ...customDimensions(f)].filter(([key]) => (f.options[key] ?? []).length >= 2 || f.active[key] !== undefined);
+  const usable = [...DIMENSIONS, ...customDimensions(f)].filter(
+    ([key]) => (f.options[key] ?? []).length >= 2 || f.active[key] !== undefined,
+  );
   const secondary = usable.filter(([key]) => !PRIMARY.includes(key));
   const hiddenActive = secondary.filter(([key]) => f.active[key] !== undefined).length;
   const shown = usable.filter(([key]) => PRIMARY.includes(key) || more || f.active[key] !== undefined);
@@ -65,7 +69,11 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
       <div className="flex flex-wrap items-center gap-2">
         <Select value={f.window ? "__window__" : f.range} onValueChange={(v) => go({ range: v })}>
           {/* A combobox isn't named by its contents: name it by a hidden label plus the value it shows (WCAG 4.1.2 and 2.5.3). */}
-          <SelectTrigger size="sm" aria-labelledby={`${uid}-range ${uid}-range-v`} className="min-w-36 border-primary/40 font-medium">
+          <SelectTrigger
+            size="sm"
+            aria-labelledby={`${uid}-range ${uid}-range-v`}
+            className="min-w-36 border-primary/40 font-medium"
+          >
             <span id={`${uid}-range`} className="sr-only">
               Date range
             </span>
@@ -91,7 +99,11 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
           const list = current !== undefined && !values.includes(current) ? [...values, current] : values;
           return (
             <Select key={key} value={current ?? ALL} onValueChange={(v) => go({ [key]: v === ALL ? null : v })}>
-              <SelectTrigger size="sm" aria-labelledby={`${uid}-${key} ${uid}-${key}-v`} className={cn(current !== undefined && "border-primary/40 font-medium")}>
+              <SelectTrigger
+                size="sm"
+                aria-labelledby={`${uid}-${key} ${uid}-${key}-v`}
+                className={cn(current !== undefined && "border-primary/40 font-medium")}
+              >
                 <span id={`${uid}-${key}`} className="sr-only">
                   {f.labels[key]}
                 </span>
@@ -136,13 +148,28 @@ export function FilterBar({ filters: f, path }: { filters: FilterProps; path: st
       {(active.length > 0 || f.window) && (
         <div className="flex flex-wrap items-center gap-1.5">
           {f.window && (
-            <Chip label="Time" value={f.label} href={withFilters(path, f, { range: f.range })} remove={`Back to ${f.ranges.find((r) => r.value === f.range)?.label.toLowerCase()}`} />
+            <Chip
+              label="Time"
+              value={f.label}
+              href={withFilters(path, f, { range: f.range })}
+              remove={`Back to ${f.ranges.find((r) => r.value === f.range)?.label.toLowerCase()}`}
+            />
           )}
           {active.map(([k, v]) => (
-            <Chip key={k} label={f.labels[k] ?? k} value={valueName(k, v)} href={withFilters(path, f, { [k]: null })} remove={`Remove ${f.labels[k] ?? k} filter`} />
+            <Chip
+              key={k}
+              label={f.labels[k] ?? k}
+              value={valueName(k, v)}
+              href={withFilters(path, f, { [k]: null })}
+              remove={`Remove ${f.labels[k] ?? k} filter`}
+            />
           ))}
           {active.length > 1 && (
-            <Link href={withFilters(path, { ...f, active: {}, window: null })} className="px-1 text-xs text-muted-foreground underline-offset-2 hover:underline" preserveScroll>
+            <Link
+              href={withFilters(path, { ...f, active: {}, window: null })}
+              className="px-1 text-xs text-muted-foreground underline-offset-2 hover:underline"
+              preserveScroll
+            >
               Clear all
             </Link>
           )}
@@ -157,7 +184,13 @@ function Chip({ label, value, href, remove }: { label: string; value: string; hr
     <span className="inline-flex items-center gap-1 rounded-full border bg-secondary/60 py-0.5 pr-1 pl-2.5 text-xs">
       <span className="text-muted-foreground">{label}:</span>
       <strong className="font-medium">{value}</strong>
-      <Link href={href} preserveScroll aria-label={remove} title={remove} className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground">
+      <Link
+        href={href}
+        preserveScroll
+        aria-label={remove}
+        title={remove}
+        className="rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+      >
         <X className="size-3" />
       </Link>
     </span>

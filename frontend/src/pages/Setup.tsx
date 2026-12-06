@@ -10,7 +10,10 @@ export default function Setup() {
   const brandName = useBrandName();
   const set = (k: keyof typeof form.data) => (e: { target: { value: string } }) => form.setData(k, e.target.value);
   return (
-    <AuthLayout title={`Welcome to ${brandName}`} description="Create the first admin account. You can add your team from the Users page afterwards.">
+    <AuthLayout
+      title={`Welcome to ${brandName}`}
+      description="Create the first admin account. You can add your team from the Users page afterwards."
+    >
       <form
         className="grid gap-4"
         onSubmit={(e) => {
@@ -22,10 +25,25 @@ export default function Setup() {
           <Input id="name" required maxLength={100} autoFocus value={form.data.name} onChange={set("name")} />
         </Field>
         <Field label="Email" htmlFor="email" error={form.errors.email}>
-          <Input id="email" type="email" required autoComplete="username" value={form.data.email} onChange={set("email")} />
+          <Input
+            id="email"
+            type="email"
+            required
+            autoComplete="username"
+            value={form.data.email}
+            onChange={set("email")}
+          />
         </Field>
         <Field label="Password" htmlFor="password" hint="At least 10 characters." error={form.errors.password}>
-          <Input id="password" type="password" required minLength={10} autoComplete="new-password" value={form.data.password} onChange={set("password")} />
+          <Input
+            id="password"
+            type="password"
+            required
+            minLength={10}
+            autoComplete="new-password"
+            value={form.data.password}
+            onChange={set("password")}
+          />
         </Field>
         <Field label="Confirm password" htmlFor="password_confirmation" error={form.errors.password_confirmation}>
           <Input
