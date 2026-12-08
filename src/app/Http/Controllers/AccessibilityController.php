@@ -86,6 +86,7 @@ class AccessibilityController extends Controller
                 // Share visitors see results, not who recorded them or the evidence.
                 'manual' => (object) array_map(fn ($m) => auth()->check() ? $m : ['by' => null, 'evidence' => [], 'tools' => null] + $m, ManualChecks::forSite($site->id, $task, $ch)),
                 'absent' => (object) ManualChecks::absent($site),
+                'absentWhy' => (object) $in['absent'],
                 'reportUrl' => route('site.a11y', [$site, 'scan' => $task->id]),
                 'fixed' => Scans::fixed($task, $ch),
                 'pageRows' => Scans::pageRows($task, $ch),

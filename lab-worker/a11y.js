@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as constants from 'lighthouse/core/config/constants.js';
 import { blockedMessage, createGuard } from './ipguard.js';
-import { intercept, withPage } from './tasks.js';
+import { intercept, withPage, MOUSE_FLAGS } from './tasks.js';
 import { keyboardWalk, pageStates, reflow, resizeText, screenshots, textSpacing } from './a11y-checks.js';
 import { auth, hoverContent, judgeMotion, media, motionInTabs, onInput, orientation, reducedMotion, startRecorder, statusAtLoad, statusCollect, targetSizeEnhanced } from './a11y-behaviour.js';
 import { autocompletePurpose, clickables, colourOnly, dialogs, formErrors, gestures, keyShortcuts, labelInNameCheck, nonText, pointerAndMotion, widgetKeys } from './a11y-input.js';
@@ -27,6 +27,16 @@ export const AXE_VERSION = require('axe-core/package.json').version;
 
 /** WCAG 2.0, 2.1 and 2.2 at A, AA and AAA (axe has only a few AAA rules). Best-practice rules are left out: they aren't WCAG. */
 export const TAGS = ['wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag21aaa', 'wcag22a', 'wcag22aa', 'wcag22aaa'];
+
+/**
+ * A few of axe's best-practice rules, run by name and reported for review, never as failures: each points at a
+ * WCAG criterion a person then judges (a page with no h1 may still be well structured). The rest of best-practice
+ * (landmarks, region) would fire on most pages, so it stays off.
+ */
+export const BEST_PRACTICE = {
+  'page-has-heading-one': 'wcag131', 'empty-heading': 'wcag131', 'heading-order': 'wcag131', 'empty-table-header': 'wcag131',
+  'presentation-role-conflict': 'wcag131', 'accesskeys': 'wcag211', 'tabindex': 'wcag243', 'image-redundant-alt': 'wcag111',
+};
 
 export const VIEWPORTS = {
   desktop: { width: 1366, height: 768, deviceScaleFactor: 1, isMobile: false, hasTouch: false },
@@ -249,9 +259,18 @@ export function toA11yRows(job, results, { error = '', ms = 0, finalUrl = null }
  * same component matches across pages even when its text differs.
  */
 /* c8 ignore start */
-async function inPage({ tags, maxNodes }) {
+async function inPage({ tags, maxNodes, best = {} }) {
   // css-orientation-lock (1.3.4) is experimental in axe, so off unless asked for.
   const results = await window.axe.run(document, { runOnly: { type: 'tag', values: tags }, rules: { 'css-orientation-lock': { enabled: true } }, resultTypes: ['violations', 'incomplete'] });
+  const looked = [];
+  if (Object.keys(best).length) {
+    // Best-practice rules: what they find is for a person to judge, under the criterion it bears on.
+    const bp = await window.axe.run(document, { runOnly: { type: 'rule', values: Object.keys(best) }, resultTypes: ['violations', 'incomplete'] });
+    const withTag = (r) => ({ ...r, tags: [...r.tags, best[r.id]] });
+    results.incomplete.push(...bp.violations.map(withTag), ...bp.incomplete.map(withTag));
+    // Nothing found is not a pass: they look, they don't judge.
+    looked.push(...bp.passes.map(withTag));
+  }
   const find = (target) => {
     let root = document;
     let el = null;
@@ -281,7 +300,7 @@ async function inPage({ tags, maxNodes }) {
   }
   // Passed and not-applicable rules: ids and tags only, for coverage.
   const slim = (l) => l.map((r) => ({ id: r.id, tags: r.tags, impact: r.impact }));
-  return { testEngine: results.testEngine, violations: results.violations, incomplete: results.incomplete, passes: slim(results.passes), inapplicable: slim(results.inapplicable), looked: [] };
+  return { testEngine: results.testEngine, violations: results.violations, incomplete: results.incomplete, passes: slim(results.passes), inapplicable: slim(results.inapplicable), looked: slim(looked) };
 }
 /* c8 ignore stop */
 
@@ -387,6 +406,8 @@ export async function scanPage(url, device, { auth = null, guard: outer = create
     const prepare = async (p) => {
       await intercept(p, { auth, url, guard });
       await p.setViewport(VIEWPORTS[device] ?? VIEWPORTS.desktop);
+      // Phones report 5 touch points; Puppeteer's hasTouch reports 1, and some sites check for more.
+      if (device === 'mobile') await (await p.createCDPSession()).send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
       await p.setUserAgent(`${constants.userAgents[device === 'mobile' ? 'mobile' : 'desktop']} ${userAgentMarker}`);
       // axe goes in through DevTools, which a page's Content-Security-Policy doesn't block, but its own scripts would be.
       await p.setBypassCSP(true);
@@ -409,14 +430,16 @@ export async function scanPage(url, device, { auth = null, guard: outer = create
     const settled = await settle(page);
     const still = await steady(page);
     await page.evaluate(axe());
-    const runAxe = () => page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE });
+    const runAxe = () => page.evaluate(inPage, { tags: TAGS, maxNodes: MAX_NODES_PER_RULE, best: BEST_PRACTICE });
     const results = await runAxe();
-    results.signals = { ...results.signals, settled, steady: still };
+    // What the page took the device to be: a desktop with a mouse, or a phone with touch.
+    const input = await page.evaluate(() => ({ hover: matchMedia('(hover: hover)').matches, fine: matchMedia('(pointer: fine)').matches, touch: navigator.maxTouchPoints })).catch(() => null);
+    results.signals = { ...results.signals, settled, steady: still, input };
     const finalUrl = page.url();
     if (extras) await runExtras(page, device, results, runAxe, log, { interact, flashes: recordFlashes, tier: tierOf({ tier, heavy }), url: finalUrl, openTab });
     if (guard.quieted.size) results.signals.quieted = [...guard.quieted].sort().slice(0, 20);
     return { results, finalUrl };
-  }, { guard });
+  }, { guard, flags: MOUSE_FLAGS });
 }
 
 /**

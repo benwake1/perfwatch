@@ -1,7 +1,8 @@
 name: Accessibility calibration
 
 # Once a week, scans the same public pages with the accessibility scanner as it
-# is on main (lab-worker/calibrate.js) and publishes what it found on the
+# is on main (lab-worker/calibrate.js), and GOV.UK's accessibility tool audit
+# (lab-worker/benchmark.js), and publishes what it found on the
 # a11y-calibration branch: a README anyone can read, and one JSON file per run in
 # runs/. The job fails, so GitHub sends a notice, when the known-answer tests
 # fail or a rule's count on a page moved by more than half with no change to the
@@ -24,7 +25,7 @@ jobs:
   calibrate:
     name: Scan the calibration pages
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +52,13 @@ jobs:
           echo "$(wc -l < this.jsonl) page scans"
           test -s this.jsonl
 
+      # GOV.UK's accessibility tool audit: 138 test pages at desktop size, three at a time.
+      - name: Scan the GOV.UK audit's test pages
+        run: |
+          docker run --rm --shm-size=2g -e CALIBRATE_REVISION="$(git log -1 --format=%H -- lab-worker)" perfwatch-lab-worker:cal node benchmark.js --json | grep '^{' > bench.jsonl
+          echo "$(wc -l < bench.jsonl) test pages"
+          test -s bench.jsonl
+
       - name: Get the published runs
         run: |
           if git ls-remote --exit-code --heads origin a11y-calibration >/dev/null; then
@@ -61,6 +69,7 @@ jobs:
           fi
           mkdir -p pages/runs
           cp this.jsonl "pages/runs/$(date -u +%F).jsonl"
+          cp bench.jsonl "pages/runs/$(date -u +%F).bench.jsonl"
 
       - name: Write the page
         run: |

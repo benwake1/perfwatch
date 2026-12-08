@@ -963,6 +963,38 @@ class AccessibilityTest extends TestCase
         $this->assertStringContainsString('found nothing to flag', $rows['4.1.3']['remarks']);
     }
 
+    public function test_what_the_scan_found_none_of_on_every_page_is_not_on_the_pages_scanned(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site);
+        $none = ['present' => ['fields' => 0, 'formFields' => 0, 'drag' => 0, 'motion' => 0, 'keys' => 0]];
+        $motion = ['id' => 'pw-motion', 'outcome' => 'looked', 'impact' => null, 'criteria' => ['2.5.4']];
+        $flagged = ['id' => 'pw-key-shortcuts', 'outcome' => 'review', 'impact' => 'moderate', 'criteria' => ['2.1.4']];
+        $this->scanRow($task, '/', 'desktop', [self::CONTRAST_PASS, $motion, $flagged], signals: $none);
+        // A search box on the second page: fields, but no form; drag measured on mobile only there; one page wide drag listener.
+        $this->scanRow($task, '/about', 'desktop', [self::CONTRAST_PASS, $motion], signals: ['present' => ['fields' => 1, 'formFields' => 0, 'motion' => 0, 'keys' => 0]]);
+        $this->scanRow($task, '/about', 'mobile', [self::CONTRAST_PASS], signals: ['present' => ['fields' => 1, 'formFields' => 0, 'drag' => 0]]);
+        $in = Scans::gradeInputs($task, ClickHouse::make());
+        $this->assertSame('No forms (other than search or filters) on the 2 pages scanned.', $in['absent']['3.3.1']);
+        $this->assertArrayNotHasKey('3.3.2', $in['absent'], 'a search box has a field');
+        $this->assertArrayHasKey('2.5.7', $in['absent']);
+        $this->assertArrayHasKey('2.5.4', $in['absent']);
+        $this->assertArrayNotHasKey('2.1.4', $in['absent'], 'a hint flagged for a person still goes to a person');
+        $rows = collect(Grade::compute(['3.3.1', '3.3.2', '2.5.4', '2.1.4'], $in['outcomes'], $in['failures'], $in['types'], manual: $in['manual'])['criteria'])->keyBy('id');
+        $this->assertSame(['na', 'untested', 'na', 'review'], $rows->pluck('status')->all());
+        $this->assertTrue($rows['3.3.1']['absent']);
+        $this->assertTrue($rows['2.5.4']['absent']);
+        $this->assertFalse($rows['2.5.4']['looked']);
+        // A person's result overrides it, and a page not measured decides nothing.
+        $g = Grade::compute(['3.3.1'], $in['outcomes'], [], 1, manual: ['3.3.1' => ['result' => 'fail', 'impact' => 'serious']]);
+        $this->assertSame('fail', $g['criteria'][0]['status']);
+        $this->assertFalse($g['criteria'][0]['absent']);
+        $this->scanRow($task, '/contact', 'desktop', [self::CONTRAST_PASS]);
+        $this->assertSame([], Scans::gradeInputs($task, ClickHouse::make())['absent']);
+        $rows = collect(\App\Support\A11y\Conformance::build($site->fresh(), $task, ClickHouse::make())['rows'])->keyBy('id');
+        $this->assertSame('none', $rows['3.3.1']['conformance']);
+    }
+
     public function test_trying_forms_and_filters_is_on_by_default_and_can_be_turned_off(): void
     {
         $site = $this->site();
@@ -988,7 +1020,7 @@ class AccessibilityTest extends TestCase
             'pw-form-errors', 'pw-error-suggestion', 'pw-gestures', 'pw-pointer-down', 'pw-motion', 'pw-key-shortcuts', 'pw-focus-order', 'pw-non-text-contrast',
             'pw-sensory', 'pw-headings', 'pw-section-headings', 'pw-abbreviations', 'pw-reading', 'pw-images-of-text', 'pw-visual-presentation', 'pw-flashes',
             'pw-contrast-pixels', 'pw-contrast-pixels-enhanced', 'pw-link-purpose', 'pw-link-purpose-only', 'pw-alt-quality', 'pw-label-in-name', 'pw-clickable-not-focusable', 'pw-widget-keys', 'pw-widget-state', 'pw-dialog-focus', 'pw-dialog-trap', 'pw-resize-text', 'pw-resize-overlap', 'pw-language', 'pw-language-parts',
-            'pw-autocomplete-purpose', 'pw-colour-only', 'pw-reading-order', ...array_keys(CrossPage::RULES)];
+            'pw-autocomplete-purpose', 'pw-colour-only', 'pw-reading-order', 'pw-table-structure', 'pw-focus-appearance', ...array_keys(CrossPage::RULES)];
         $fixes = Registry::fixes();
         foreach ($rules as $id) {
             $this->assertNotEmpty($fixes[$id]['why'] ?? null, $id);
@@ -998,7 +1030,7 @@ class AccessibilityTest extends TestCase
         $criteria = ManualChecks::guide()['criteria'];
         foreach (['3.3.1', '3.3.3', '2.5.1', '2.5.2', '2.5.4', '2.5.7', '2.1.4', '2.4.3', '1.4.11', '4.1.3', '1.4.13', '3.2.2',
             '3.2.3', '3.2.4', '3.2.6', '2.4.5', '2.4.8', '1.3.3', '2.4.6', '2.4.10', '3.1.4', '3.1.5', '1.4.5', '1.4.9', '1.4.8', '2.3.1', '2.3.2', '1.4.3', '1.4.6', '1.1.1', '2.4.2', '2.4.4', '2.4.9', '2.5.3', '2.1.1', '4.1.2', '2.1.2',
-            '1.3.2', '1.3.5', '1.4.1', '1.4.4', '3.1.1', '3.1.2'] as $c) {
+            '1.3.1', '1.3.2', '1.3.5', '2.4.13', '1.4.1', '1.4.4', '3.1.1', '3.1.2'] as $c) {
             $this->assertStringStartsWith('The scan', $criteria[$c]['steps'][0], $c);
         }
     }

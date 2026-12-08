@@ -42,6 +42,7 @@ export const CUSTOM_RULES = {
   'pw-focus-order': { kind: 'hint', tags: ['wcag2a', 'wcag243'], impact: 'moderate', help: 'Keyboard focus should move in an order that makes sense (PerfWatch check: jumps back up the page, positive tabindex, focus on hidden elements)', url: 'focus-order' },
   'pw-contrast-pixels': { kind: 'judge', tags: ['wcag2aa', 'wcag143'], impact: 'serious', help: 'Text needs a contrast of at least 4.5:1 with what\u2019s behind it, 3:1 when large (PerfWatch check: text over images or gradients, measured from the page\u2019s pixels)', url: 'contrast-minimum' },
   'pw-contrast-pixels-enhanced': { kind: 'judge', tags: ['wcag2aaa', 'wcag146'], impact: 'serious', help: 'Text needs a contrast of at least 7:1 with what\u2019s behind it, 4.5:1 when large (PerfWatch check: text over images or gradients, measured from the page\u2019s pixels)', url: 'contrast-enhanced' },
+  'pw-focus-appearance': { kind: 'judge', tags: ['wcag22aaa', 'wcag2413'], impact: 'moderate', help: 'The focus indicator should be at least 2 CSS pixels thick around the element and have a contrast of at least 3:1 with how it looked before (PerfWatch check: outlines and borders measured on each element Tab reaches; the browser\u2019s own focus ring is exempt)', url: 'focus-appearance' },
   'pw-non-text-contrast': { kind: 'judge', tags: ['wcag21aa', 'wcag1411'], impact: 'serious', help: 'Form field edges, icons and focus indicators need a contrast of at least 3:1 with what\u2019s next to them (PerfWatch check)', url: 'non-text-contrast' },
   'pw-sensory': { kind: 'hint', tags: ['wcag2a', 'wcag133'], impact: 'moderate', help: 'Instructions must not rely only on shape, colour, size, position or sound (PerfWatch check: phrases like \u201cthe green button\u201d or \u201con the right\u201d; English pages only)', url: 'sensory-characteristics' },
   'pw-headings': { kind: 'hint', tags: ['wcag2aa', 'wcag246'], impact: 'moderate', help: 'Headings and labels should say what their section or field is about (PerfWatch check: empty, generic or repeated headings, and fields in one form with the same label)', url: 'headings-and-labels' },
@@ -63,6 +64,7 @@ export const CUSTOM_RULES = {
   'pw-language-parts': { kind: 'hint', tags: ['wcag2aa', 'wcag312'], impact: 'moderate', help: 'Passages in another language should have their own lang attribute (PerfWatch check: paragraphs whose words look like a different language from the page)', url: 'language-of-parts' },
   'pw-autocomplete-purpose': { kind: 'judge', tags: ['wcag21aa', 'wcag135'], impact: 'serious', help: 'Fields that ask for the person’s own details need the right autocomplete value, so browsers can fill them in (PerfWatch check: what a field asks for, from its type, name and label)', url: 'identify-input-purpose' },
   'pw-colour-only': { kind: 'hint', tags: ['wcag2a', 'wcag141'], impact: 'moderate', help: 'Colour must not be the only way something is shown (PerfWatch check: links in text told apart only by colour, and form fields marked wrong only by turning red)', url: 'use-of-color' },
+  'pw-table-structure': { kind: 'hint', tags: ['wcag2a', 'wcag131'], impact: 'moderate', help: 'Data tables need header cells, and tables shouldn’t be used for layout (PerfWatch check: tables with rows and columns but no th, tables holding headings, lists or forms, and tables inside tables)', url: 'info-and-relationships' },
   'pw-reading-order': { kind: 'hint', tags: ['wcag2a', 'wcag132'], impact: 'moderate', help: 'Content should be read in an order that makes sense (PerfWatch check: content CSS shows in a different order from the code, which screen readers follow)', url: 'meaningful-sequence' },
   'pw-images-of-text': { kind: 'hint', tags: ['wcag2aa', 'wcag145', 'wcag2aaa', 'wcag149'], impact: 'moderate', help: 'Use real text rather than pictures of text (PerfWatch check: large images and banners whose text alternative reads like copy)', url: 'images-of-text' },
   'pw-visual-presentation': { kind: 'judge', tags: ['wcag2aaa', 'wcag148'], impact: 'minor', help: 'Paragraphs should not be justified, should have line spacing of at least 1.5, and lines of no more than 80 characters (PerfWatch check)', url: 'visual-presentation' },
@@ -383,16 +385,19 @@ function focusExtra() {
   const was = pw.beforeStyle.get(el);
   let indicator = null;
   const shadows = pw.shadowColours(s.boxShadow);
+  let browser = false;
   if (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 1) {
-    indicator = s.outlineStyle === 'auto' ? null : { how: 'outline', ratio: pw.contrast(pw.rgba(s.outlineColor), around) };
+    browser = s.outlineStyle === 'auto';
+    indicator = browser ? null : { how: 'outline', ratio: pw.contrast(pw.rgba(s.outlineColor), around), width: parseFloat(s.outlineWidth) };
   } else if (shadows.length) {
     indicator = { how: 'shadow', ratio: Math.max(...shadows.map((c) => pw.contrast(c, around) ?? 0)) };
   } else if (was) {
     const bg = pw.bgOf(el);
     if (was.bg && bg && was.bg.join() !== bg.join()) indicator = { how: 'background', ratio: pw.contrast(bg, was.bg) };
-    else if (was.border !== s.borderTopColor && parseFloat(s.borderTopWidth) >= 1) indicator = { how: 'border', ratio: pw.contrast(pw.rgba(s.borderTopColor), pw.rgba(was.border)) };
+    else if (was.border !== s.borderTopColor && parseFloat(s.borderTopWidth) >= 1) indicator = { how: 'border', ratio: pw.contrast(pw.rgba(s.borderTopColor), pw.rgba(was.border)), width: Math.min(...[s.borderTopWidth, s.borderRightWidth, s.borderBottomWidth, s.borderLeftWidth].map(parseFloat)) };
   }
-  return { y: r.top + scrollY, h: r.height, vh: innerHeight, fixed, hidden, indicator: indicator && indicator.ratio !== null ? { how: indicator.how, ratio: Math.round(indicator.ratio * 100) / 100 } : null };
+  return { y: r.top + scrollY, h: r.height, vh: innerHeight, fixed, hidden, browser,
+    indicator: indicator && indicator.ratio !== null ? { how: indicator.how, ratio: Math.round(indicator.ratio * 100) / 100, width: indicator.width ?? null } : null };
 }
 
 /** Elements with a positive tabindex: they come first in the Tab order, whatever their place on the page. */
@@ -707,7 +712,7 @@ export async function settle(page, ms) {
 export async function keyboardWalk(page, results, ctx = {}) {
   await page.evaluate(installHelpers);
   const count = await page.evaluate(snapshotFocusables);
-  const ids = ['pw-focus-visible', 'pw-focus-obscured', 'pw-focus-obscured-enhanced', 'pw-keyboard-trap', 'pw-on-focus', 'pw-focus-order'];
+  const ids = ['pw-focus-visible', 'pw-focus-appearance', 'pw-focus-obscured', 'pw-focus-obscured-enhanced', 'pw-keyboard-trap', 'pw-on-focus', 'pw-focus-order'];
   ctx.weakFocus = [];
   if (!count) {
     for (const id of ids) place(results, id, { tested: false });
@@ -720,6 +725,7 @@ export async function keyboardWalk(page, results, ctx = {}) {
   const partly = [];
   const trapped = [];
   const onFocus = [];
+  const appearance = { fail: [], review: [], judged: 0, ok: 0 };
   const seen = new Set();
   const { watch } = await guarded(page, async (w) => {
     await page.evaluate(focusLog, true);
@@ -770,6 +776,16 @@ export async function keyboardWalk(page, results, ctx = {}) {
       }
       if (!s.visible) continue; // skip links and the like are off screen until focused; covered elsewhere
       if (!s.changed) invisible.push({ ...s.node, why: 'Nothing about this element (or its parent) looked different with keyboard focus on it.' });
+      // Focus appearance (2.4.13): a ring at least 2 px thick with 3:1 against how it looked; the browser's own is exempt.
+      else if (x && !x.hidden) {
+        const ind = x.indicator;
+        appearance.judged++;
+        if (x.browser) appearance.ok++;
+        else if (ind && ind.width !== null) {
+          if (ind.width >= 2 && ind.ratio >= 3) appearance.ok++;
+          else appearance.fail.push({ ...s.node, why: `The focus indicator is ${ind.width < 2 ? `a ${ind.width} px ${ind.how}` : `${/^[aeiou]/.test(ind.how) ? 'an' : 'a'} ${ind.how}`}${ind.ratio < 3 ? ` with a contrast of ${ind.ratio}:1` : ''}. 2.4.13 asks for at least 2 CSS pixels all round, with 3:1 against how it looked before.` });
+        } else appearance.review.push({ ...s.node, why: ind ? `The focus indicator is a change of ${ind.how} (contrast ${ind.ratio}:1). Check it’s at least as big as a 2 px line round the element, with 3:1 against how it looked before.` : 'Something changed with focus, but not an outline, border, shadow or background. Check the change is at least as big as a 2 px line round the element, with 3:1 against how it looked before.' });
+      }
       if (s.covered) covered.push({ ...s.node, why: `With focus on it, this element was completely behind a fixed or sticky element${s.by ? ` (${s.by})` : ''}.` });
       else if (s.partly) partly.push({ ...s.node, why: `With focus on it, part of this element was behind a fixed or sticky element${s.by ? ` (${s.by})` : ''}.` });
     }
@@ -777,6 +793,8 @@ export async function keyboardWalk(page, results, ctx = {}) {
   });
   const tested = seen.size > 0;
   place(results, 'pw-focus-visible', { fail: invisible, tested });
+  // Elements with no visible focus fail 2.4.7, and so 2.4.13 too.
+  place(results, 'pw-focus-appearance', { fail: dedupe([...appearance.fail, ...invisible]).slice(0, 20), review: dedupe(appearance.review).slice(0, 10), tested: tested && appearance.judged + invisible.length > 0 });
   place(results, 'pw-focus-obscured', { fail: covered, tested });
   // Fully hidden is partly hidden too.
   place(results, 'pw-focus-obscured-enhanced', { fail: [...covered, ...partly], tested });
@@ -891,9 +909,10 @@ export async function listeners(page, selector = null, { max = 300 } = {}) {
   const cdp = await page.createCDPSession();
   try {
     const types = async (objectId) => [...new Set((await cdp.send('DOMDebugger.getEventListeners', { objectId, depth: 0 })).listeners.map((l) => l.type))].sort();
-    if (!selector) {
-      const { result } = await cdp.send('Runtime.evaluate', { expression: 'window' });
-      return [{ path: 'window', types: await types(result.objectId) }];
+    if (!selector || selector === 'document') {
+      const what = selector ?? 'window';
+      const { result } = await cdp.send('Runtime.evaluate', { expression: what });
+      return [{ path: what, types: await types(result.objectId) }];
     }
     const { result } = await cdp.send('Runtime.evaluate', { expression: `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).slice(0, ${Number(max)})` });
     const { result: props } = await cdp.send('Runtime.getProperties', { objectId: result.objectId, ownProperties: true });

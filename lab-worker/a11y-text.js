@@ -136,7 +136,7 @@ function textState({ english, max }) {
   const BLOCK = 'p, li, dd, dt, td, th, figcaption, blockquote, label, legend';
   const leaf = (el) => !el.querySelector('p, li, dd, blockquote, div, ul, ol, table');
   const out = { sensory: [], headings: [], sections: [], abbr: [], reading: null, images: [], fail: [], review: [],
-    links: { fail: [], review: [], only: [], onlyReview: [] }, alt: { fail: [], review: [] } };
+    links: { fail: [], review: [], only: [], onlyReview: [] }, tables: [], alt: { fail: [], review: [] } };
   const quote = (s) => `“${clean(s).slice(0, 80)}”`;
 
   // 1.3.3: instructions that point at colour, shape, position or sound. A short list, to keep the noise down.
@@ -268,9 +268,44 @@ function textState({ english, max }) {
     out.images.push(pw.describe(el, `This banner is a background picture with a label that reads like copy (${quote(label)}). Use real text over the picture where you can.`));
   }
 
-  // 2.4.4, 2.4.9: links whose text says nothing about where they go (English).
+  // 1.3.1: tables. A grid of rows and columns with no header cell; a table holding headings, lists or forms
+  // (layout) that hasn't said so with role="presentation"; a table inside another.
+  for (const t of document.querySelectorAll('table')) {
+    if (out.tables.length >= max) break;
+    if (!vis(t) || t.closest('[aria-hidden=true]') || /^(presentation|none)$/.test(t.getAttribute('role') ?? '')) continue;
+    const rows = [...t.rows].filter((r) => r.closest('table') === t);
+    const cols = Math.max(0, ...rows.map((r) => r.cells.length));
+    const own = (sel) => [...t.querySelectorAll(sel)].filter((e) => e.closest('table') === t);
+    const headed = own('th, [role=columnheader], [role=rowheader]').length > 0;
+    if (t.parentElement?.closest('table')) {
+      out.tables.push(pw.describe(t, 'This table is inside another table. Screen readers struggle to tell which cells belong to which; use one table, or lay the page out with CSS.'));
+    } else if (!headed && own('h1, h2, h3, h4, h5, h6, ul, ol, form, nav').length) {
+      out.tables.push(pw.describe(t, 'This table holds headings, lists or a form, so it looks like it’s used to lay out the page. Screen readers announce it as a table of data. Lay the page out with CSS, or add role="presentation" to the table.'));
+    } else if (!headed && rows.length >= 2 && cols >= 2) {
+      out.tables.push(pw.describe(t, `This table has ${rows.length} rows and ${cols} columns but no header cells (th), so screen readers can’t say which heading each value is under. Mark the header row or column with <th>.`));
+    }
+  }
+
+  // 2.4.4, any language: a link that's only punctuation (a full stop), and a picture and a text link side by side
+  // going to the same place (two stops, and the picture's alt said twice).
   const ids = (el, attr) => (el.getAttribute(attr) ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ');
   const bare = (t) => clean(t).toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const hrefOf = (a) => { try { return new URL(a.getAttribute('href') ?? '', location.href).href.replace(/#.*$/, ''); } catch { return ''; } };
+  for (const a of document.querySelectorAll('a[href]')) {
+    if (out.links.fail.length + out.links.review.length >= max) break;
+    if (!vis(a) || a.closest('[aria-hidden=true]')) continue;
+    const raw = clean(a.innerText);
+    if (raw && !bare(raw) && !a.querySelector('img[alt]:not([alt=""]), svg') && !clean(a.getAttribute('aria-label') || ids(a, 'aria-labelledby') || a.title)) {
+      out.links.fail.push(pw.describe(a, `This link’s text is only ${quote(raw)}, which says nothing about where it goes and is hard to see and click. Put the link on words that name the destination.`));
+      continue;
+    }
+    let next = a.nextSibling;
+    while (next && next.nodeType === Node.TEXT_NODE && !next.textContent.trim()) next = next.nextSibling;
+    if (next?.nodeType === Node.ELEMENT_NODE && next.matches('a[href]') && vis(next) && hrefOf(next) && hrefOf(next) === hrefOf(a) && (a.querySelector('img') || next.querySelector('img'))) {
+      out.links.review.push(pw.describe(a, `This link and the one after it go to the same place (a picture and its text). Keyboard and screen reader users meet it twice. Put both in one link, or hide the picture’s link from them (tabindex="-1" and aria-hidden="true").`));
+    }
+  }
+  // Links whose text says nothing about where they go (English).
   if (english) {
     const GENERIC_LINK = /^(read more|more|click here|click|here|this|link|this link|learn more|find out more|more info|more information|info|details|more details|view|view more|view details|see more|see all|view all|shop now|shop|go|continue|continue reading|start now|discover more|explore|get started|download|open)$/;
     const bySame = new Map();
@@ -493,13 +528,13 @@ export const UNLIKE = 0.9;
  * What language a piece of text is in, compared with the language it's marked as (franc code):
  * 'same', the franc code of a clearly different language, or null when it can't tell.
  */
-export function judgeLanguage(text, marked) {
+export function judgeLanguage(text, marked, unlike = UNLIKE) {
   const all = francAll(String(text).slice(0, CHUNK), { only: ONLY, minLength: 40 });
   const [top] = all[0] ?? [];
   if (!top || top === 'und') return null;
   if (group(top) === group(marked)) return 'same';
   const score = Math.max(0, ...all.filter(([c]) => group(c) === group(marked)).map(([, s]) => s));
-  return score <= UNLIKE ? top : null;
+  return score <= unlike ? top : null;
 }
 
 /** Text cut into pieces of about CHUNK characters, at spaces. */
@@ -517,6 +552,11 @@ export function chunks(text, size = CHUNK, max = 12) {
 
 /** At least this many pieces of main text (about 200 words) before judging the page's language. */
 export const MIN_CHUNKS = 4;
+/**
+ * A short page (one to three pieces, from about 40 words) is judged only when every piece is
+ * plainly one other language: the marked one scoring at most this, well under UNLIKE.
+ */
+export const SHORT_UNLIKE = 0.8;
 
 /**
  * The page's language (3.1.1) from its main text marked with the page's own
@@ -539,6 +579,10 @@ export function languageVerdict({ lang, blocks }) {
     const topGroup = top ? votes.filter((v) => v && v !== 'same' && group(v) === group(top)).length : 0;
     if (top && topGroup >= pieces.length * 0.75) page = { outcome: 'fail', found: top };
     else if (count('same') >= pieces.length * 0.5) page = { outcome: 'pass' };
+  } else if (pieces.length) {
+    const strict = pieces.map((p) => judgeLanguage(p, marked, SHORT_UNLIKE));
+    const top = strict[0];
+    if (top && top !== 'same' && strict.every((v) => v && v !== 'same' && group(v) === group(top))) page = { outcome: 'fail', found: top };
   }
   const parts = [];
   for (const b of blocks) {
@@ -554,11 +598,24 @@ export function languageVerdict({ lang, blocks }) {
   return { page, parts, pieces: pieces.length, same: count('same') };
 }
 
+/**
+ * Form fields on the page, for "not on the pages scanned": every field people fill in or choose from (3.3.2), and
+ * those outside search and filters (3.3.1, 3.3.3, 3.3.4, 3.3.6, 3.3.7), which is where errors and submissions are.
+ */
+function fieldCount() {
+  // Hidden ones count too (a sign-in form in a closed drawer is still on the page): "none" has to mean none.
+  const SEARCH = /search|query|^q$|filter|sort|facet|refine/i;
+  const all = [...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image]), select, textarea, [contenteditable=""], [contenteditable=true], [role=textbox], [role=combobox]')];
+  const search = (f) => f.type === 'search' || !!f.closest('[role=search], form[action*=search i], form[class*=search i], form[class*=filter i], [class*=filter i], [class*=facet i]')
+    || SEARCH.test(`${f.name ?? ''} ${f.id ?? ''} ${f.getAttribute('aria-label') ?? ''} ${f.placeholder ?? ''}`);
+  return { fields: all.length, formFields: all.filter((f) => !search(f)).length };
+}
+
 /** The cross-page summary into `results.signals.page`. */
 export async function pageSummary(page, results) {
   await page.evaluate(installHelpers);
   const s = await page.evaluate(pageSignals, { maxNav: MAX_NAV, maxNames: MAX_NAMES, maxHelp: MAX_HELP });
-  results.signals = { ...results.signals, page: s };
+  results.signals = { ...results.signals, page: s, present: { ...results.signals?.present, ...await page.evaluate(fieldCount) } };
 }
 
 /** English, by the page's lang (en, en-GB, en-US…). No lang: not English, so the English-only checks don't run. */
@@ -579,7 +636,9 @@ export async function textChecks(page, results) {
     results.signals = { ...results.signals, reading: t.reading ? { grade: t.reading.grade, words: t.reading.words } : null };
   } else {
     const no = 'page isn’t in English';
-    results.signals = { ...results.signals, notChecked: { 'pw-sensory': no, 'pw-reading': no, 'pw-link-purpose': no, 'pw-link-purpose-only': no } };
+    // Only what any language can be checked for (a link that's only punctuation, side-by-side links); never a pass.
+    place(results, 'pw-link-purpose', { fail: dedupe(t.links.fail), review: dedupe(t.links.review), pass: false });
+    results.signals = { ...results.signals, notChecked: { 'pw-sensory': no, 'pw-reading': no, 'pw-link-purpose-only': no } };
   }
   place(results, 'pw-headings', { review: dedupe(t.headings) });
   place(results, 'pw-section-headings', { review: dedupe(t.sections) });
@@ -597,5 +656,6 @@ export async function textChecks(page, results) {
     place(results, 'pw-language-parts', { review: dedupe(lv.parts) });
     results.signals = { ...results.signals, language: { pieces: lv.pieces, same: lv.same, found: lv.page?.found ?? null } };
   }
+  place(results, 'pw-table-structure', { review: dedupe(t.tables) });
   place(results, 'pw-reading-order', { review: dedupe(await page.evaluate(readingOrderState, { max: MAX_FOUND })) });
 }
