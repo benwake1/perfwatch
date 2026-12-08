@@ -431,6 +431,16 @@
       "before": "a { color: #0066cc; text-decoration: none; }\n.invalid { border-color: red; }",
       "after": "p a { text-decoration: underline; }\n.invalid { border: 2px solid #c00; }\n<!-- and a message saying what's wrong next to the field -->"
     },
+    "pw-focus-appearance": {
+      "why": "People who use a keyboard follow the focus indicator to know where they are. A thin or faint ring is easy to lose, especially for people with low vision or on a bright screen.",
+      "before": "a:focus { outline: 1px dotted #ccc; }",
+      "after": "a:focus-visible { outline: 3px solid #1d70b8; outline-offset: 2px; }"
+    },
+    "pw-table-structure": {
+      "why": "Screen readers read each cell of a data table with the header it sits under, so people hear \"Age: 8\" rather than a lone \"8\". Without th cells there's nothing to read, and a table used for layout is announced as data with rows and columns that mean nothing.",
+      "before": "<table>\n  <tr><td>Name</td><td>Age</td></tr>\n  <tr><td>Beth</td><td>8</td></tr>\n</table>",
+      "after": "<table>\n  <tr><th scope=\"col\">Name</th><th scope=\"col\">Age</th></tr>\n  <tr><td>Beth</td><td>8</td></tr>\n</table>"
+    },
     "pw-reading-order": {
       "why": "Screen readers and the keyboard follow the order of the HTML, not where CSS puts things. If CSS shows step two before step one, people who can't see the screen meet them the other way round.",
       "before": "<div style=\"display: flex; flex-direction: row-reverse\">\n  <p>Step one</p><p>Step two</p>\n</div>",

@@ -66,6 +66,9 @@ class Accessibility extends PerfWatchTool
                     'extra_criteria' => $u['extra'], 'extra_failing_now' => $u['extraFailing'], 'grade' => $u['grade']], $l['upcoming']),
                 'deadlines' => $l['deadlines'], 'verified' => $l['verified_at'] !== null,
             ], $grades['laws']),
+            'questions_left_for_a_person' => $g['counts']['review'] + $g['counts']['untested'],
+            'not_on_pages_scanned' => array_values(array_map(fn ($c) => ['id' => $c['id'], 'name' => $c['name'], 'why' => $in['absent'][$c['id']] ?? null],
+                array_filter($g['criteria'], fn ($c) => $c['absent'] ?? false))),
             'failing_criteria' => array_values(array_map(fn ($c) => ['id' => $c['id'], 'name' => $c['name'], 'level' => $c['level'], 'worst_impact' => $c['impact'], 'elements' => $c['elements']],
                 array_filter($g['criteria'], fn ($c) => $c['status'] === 'fail'))),
             'issues' => array_map(fn ($i) => [
@@ -82,7 +85,7 @@ class Accessibility extends PerfWatchTool
         $label = Registry::targets()[$view]['label'];
         $text = "{$site->name}, scan of {$in['pages']} pages ".$task->created_at->diffForHumans().": grade {$g['grade']} ({$g['score']}/100) at $label"
             .($view === $target ? ' (the site\'s target)' : '').". {$g['counts']['fail']} criteria fail, {$g['counts']['review']} need a check, "
-            ."{$g['coverage']['auto']} of {$g['coverage']['total']} were tested automatically and {$g['coverage']['byHand']} checked by hand. ".count($issues).' issues to fix'
+            ."{$g['coverage']['auto']} of {$g['coverage']['total']} were tested automatically and {$g['coverage']['byHand']} checked by hand; ".($g['counts']['review'] + $g['counts']['untested'])." questions left for a person. ".count($issues).' issues to fix'
             .($issues ? ', most serious: '.self::clip($issues[0]['help'], 100).'.' : '.')
             .' Guidance only, not legal advice.';
 

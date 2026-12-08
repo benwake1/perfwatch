@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createGuard } from '../ipguard.js';
 import { withPage } from '../tasks.js';
 import {
-  criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, isNoise, mergeRuns, quietGuard, RETRY_NOTE, runExtras, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, settle, tierOf, toA11yRows,
+  BEST_PRACTICE, criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, isNoise, mergeRuns, quietGuard, RETRY_NOTE, runExtras, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, settle, tierOf, toA11yRows,
 } from '../a11y.js';
 
 test('tierOf reads a job\'s tier, and heavy from jobs queued before tiers', async () => {
@@ -209,11 +209,12 @@ test('a steady page: animations end or pause, videos pause, carousels hear the p
 const chrome = process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH);
 test('the broken fixture fails exactly its seeded rules and the clean one passes', { skip: !chrome && 'no Chrome here (run in the lab-worker image)' }, async () => {
   const pages = { '/broken': 'a11y-broken.html', '/ok': 'a11y-ok.html', '/extras': 'a11y-extras.html' };
+  const NO_H1 = '<!doctype html><html lang="en"><title>No h1</title><main><h2>Section</h2><h4>Skipped a level</h4><p>Text</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" alt="Image of a cat"></main>';
   const server = createServer((req, res) => {
     const file = pages[req.url];
-    if (!file) { res.writeHead(404); res.end(); return; }
+    if (!file && req.url !== '/no-h1') { res.writeHead(404); res.end(); return; }
     res.writeHead(200, { 'Content-Type': 'text/html' });
-    res.end(readFileSync(new URL(`./fixtures/${file}`, import.meta.url)));
+    res.end(file ? readFileSync(new URL(`./fixtures/${file}`, import.meta.url)) : NO_H1);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -231,11 +232,17 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
         ['button-name', 'color-contrast', 'document-title', 'html-has-lang', 'image-alt', 'label', 'link-name'], device);
       const ok = await scanPage(`${base}/ok`, device, { guard: guard() });
       assert.deepEqual(ids(ok.results.violations), [], device);
+      // A few of axe's best-practice rules, for review under a criterion; never failures, and finding nothing isn't a pass.
+      const bp = await scanPage(`${base}/no-h1`, device, { guard: guard(), extras: false });
+      assert.deepEqual(bp.results.incomplete.map((r) => r.id).filter((id) => id in BEST_PRACTICE).sort(), ['heading-order', 'page-has-heading-one'], device);
+      assert.ok(bp.results.incomplete.find((r) => r.id === 'page-has-heading-one').tags.includes('wcag131'));
+      assert.ok(!bp.results.violations.some((r) => r.id in BEST_PRACTICE) && !bp.results.passes.some((r) => r.id in BEST_PRACTICE));
+      assert.ok(bp.results.looked.some((r) => r.id === 'empty-heading'), 'looked, not passed');
       // Our own checks: keyboard focus and text spacing on desktop, reflow on mobile, and the menu opened on both.
       const extras = await scanPage(`${base}/extras`, device, { guard: guard(), log: (...a) => console.log(...a) });
       const failing = Object.fromEntries(extras.results.violations.map((v) => [v.id, v]));
       assert.deepEqual(Object.keys(failing).filter((id) => !behaviour.has(id)).sort(), device === 'desktop'
-        ? ['image-alt', 'label', 'link-name', 'pw-dialog-focus', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'label', 'link-name', 'pw-reflow'], device);
+        ? ['image-alt', 'label', 'link-name', 'pw-dialog-focus', 'pw-focus-appearance', 'pw-focus-visible', 'pw-text-spacing'] : ['image-alt', 'label', 'link-name', 'pw-reflow'], device);
       assert.ok(['image-alt', 'link-name'].every((id) => failing[id].nodes.every((n) => n.state === 'menu open')), 'the menu link is only there with the menu open');
       // The basket drawer is a dialog that doesn't take focus when it opens.
       if (device === 'desktop') assert.deepEqual(failing['pw-dialog-focus'].nodes.map((n) => n.target[0]), ['#basket']);
@@ -259,6 +266,9 @@ test('the broken fixture fails exactly its seeded rules and the clean one passes
       }
       // Light: the page's own content is checked, but no menus or drawers are opened and nothing is pictured.
       const lite = await scanPage(`${base}/extras`, device, { guard: guard(), tier: 'light' });
+      assert.deepEqual(lite.results.signals.input, device === 'mobile' ? { hover: false, fine: false, touch: 5 } : { hover: true, fine: true, touch: 0 }, 'a desktop with a mouse, a phone with touch');
+      const present = lite.results.signals.present ?? {};
+      assert.deepEqual(Object.keys(present).filter((k) => Number.isInteger(present[k])).sort(), (device === 'mobile' ? ['drag', 'fields', 'formFields'] : ['drag', 'fields', 'formFields', 'keys', 'motion']), `what the page has, counted on every tier: ${JSON.stringify(present)}`);
       const liteFailing = new Set(lite.results.violations.map((v) => v.id));
       assert.equal(lite.results.signals.tier, 'light');
       assert.equal(lite.results.signals.heavy, false);

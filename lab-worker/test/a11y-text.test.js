@@ -85,6 +85,7 @@ function serve() {
     '/controls': () => readFileSync(new URL('./fixtures/a11y-controls.html', import.meta.url)),
     '/dialogs': () => readFileSync(new URL('./fixtures/a11y-dialogs.html', import.meta.url)),
     '/c1': () => readFileSync(new URL('./fixtures/a11y-c1.html', import.meta.url)),
+    '/bench': () => readFileSync(new URL('./fixtures/a11y-bench.html', import.meta.url)),
     '/c1-de': () => String(readFileSync(new URL('./fixtures/a11y-c1.html', import.meta.url))).replace('<html lang="en">', '<html lang="de">'),
     '/ac-ok': () => '<!doctype html><html lang="en"><title>Sign up</title><main><form><label for="e">Email</label><input id="e" type="email" autocomplete="email"><label for="n">Name</label><input id="n" name="name" autocomplete="name"></form></main>',
     '/still': () => '<!doctype html><html lang="en"><title>Still</title><main><h1>Nothing moves here</h1><p>Just text.</p></main>',
@@ -148,7 +149,7 @@ test('on a page that isn’t in English, the English-only checks record nothing'
       assert.equal(out['pw-sensory'], undefined);
       assert.equal(out['pw-reading'], undefined);
       assert.equal(r.signals.notChecked['pw-sensory'], 'page isn’t in English');
-      assert.equal(out['pw-link-purpose'], undefined);
+      assert.equal(out['pw-link-purpose'], 'looked', 'only the checks any language allows (a link that’s a full stop), never a pass');
       assert.equal(out['pw-link-purpose-only'], undefined);
       // The rest run in any language.
       assert.equal(out['pw-abbreviations'], 'review');
@@ -285,7 +286,9 @@ test('language: lang codes, pieces of text, and what each piece reads as', () =>
   const block = (text, extra = {}) => ({ text, lang: '', main: true, node: { target: ['p'] }, ...extra });
   assert.equal(languageVerdict({ lang: 'en', blocks: [block(EN.repeat(6))] }).page.outcome, 'pass');
   assert.deepEqual(languageVerdict({ lang: 'de', blocks: [block(EN.repeat(6))] }).page, { outcome: 'fail', found: 'eng' });
-  assert.equal(languageVerdict({ lang: 'en', blocks: [block(EN)] }).page, null, 'too little text to judge the page');
+  assert.equal(languageVerdict({ lang: 'en', blocks: [block(EN)] }).page, null, 'a short page in its own language: no verdict');
+  assert.deepEqual(languageVerdict({ lang: 'fr', blocks: [block(EN)] }).page, { outcome: 'fail', found: 'eng' }, 'a short page plainly in another language');
+  assert.equal(languageVerdict({ lang: 'fr', blocks: [block('Nike Air Max 90 Trainers £120 Adidas Ultraboost 22 £150 New Balance 574 £85 Puma Suede Classic £65 Converse Chuck Taylor All Star £55 Vans Old Skool £60 Reebok Classic £70')] }).page, null, 'short shop copy: no verdict');
   assert.equal(languageVerdict({ lang: 'en', blocks: [block(EN.repeat(6)), block(FR)] }).parts.length, 1);
   assert.equal(languageVerdict({ lang: 'en', blocks: [block(EN.repeat(6)), block(FR, { lang: 'fr' })] }).parts.length, 0);
   assert.match(languageVerdict({ lang: '', blocks: [] }).why, /no lang/);
@@ -341,6 +344,30 @@ test('C1: autocomplete, language, reading order, colour only and text zoomed to 
       await colourOnly(page, none);
       const out = Object.fromEntries(ruleOutcomes(none).map((x) => [x.id, x.outcome]));
       assert.deepEqual([out['pw-autocomplete-purpose'], out['pw-language'], out['pw-reading-order'], out['pw-resize-text'], out['pw-colour-only']], ['na', 'looked', 'looked', 'pass', 'looked']);
+    }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
+  } finally {
+    server.close();
+  }
+});
+
+test('benchmark misses: punctuation and side-by-side links, tables, jQuery clicks, role=button and errors shown by colour', { skip, timeout: 90000 }, async () => {
+  const { server, base } = await serve();
+  try {
+    await withPage(async (page) => {
+      await page.setViewport({ width: 1366, height: 768 });
+      await page.goto(`${base}/bench`, { waitUntil: 'load' });
+      const r = empty();
+      await textChecks(page, r);
+      await clickables(page, r);
+      await widgetKeys(page, r, { wait: 100 });
+      await colourOnly(page, r);
+      const ids = (list, id) => list.filter((x) => x.id === id).flatMap((x) => x.nodes).map((n) => n.target[0]).sort();
+      assert.deepEqual(ids(r.violations, 'pw-link-purpose'), ['#lk-dot'], 'only the full stop, not the number');
+      assert.deepEqual(ids(r.incomplete, 'pw-link-purpose'), ['#lk-pic'], 'a picture and its text going to one place; not two text links');
+      assert.deepEqual(ids(r.incomplete, 'pw-table-structure'), ['#tb-inner', '#tb-layout', '#tb-noth'], 'not the table with headers, role="presentation", or one cell');
+      assert.deepEqual(ids(r.violations, 'pw-clickable-not-focusable'), ['body > main > dl.concertina > dt:nth-of-type(1)', 'body > main > dl.concertina > dt:nth-of-type(2)'], 'jQuery click handlers');
+      assert.deepEqual(ids(r.violations, 'pw-widget-keys'), ['#rb-link'], 'Space does nothing; not the one that handles Space, nor the native button');
+      assert.deepEqual(ids(r.incomplete, 'pw-colour-only'), ['#er-colour'], 'not a thicker border, nor a field with its message');
     }, { guard: createGuard({ allow: ['127.0.0.1'] }) });
   } finally {
     server.close();

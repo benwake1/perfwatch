@@ -11,6 +11,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compareRuns, parseRuns, report } from './calibrate-compare.js';
+import { scoreBenchmark } from './benchmark.js';
 
 /** Weeks shown in the history table. */
 export const HISTORY = 12;
@@ -43,7 +44,7 @@ function commit(rev, repo) {
  * The page, from every run so far: [{ date: '2026-12-08', rows }], oldest first.
  * Returns { markdown, flagged }.
  */
-export function calibrationPage(runs, { testsPassed = '', repo = '' } = {}) {
+export function calibrationPage(runs, { testsPassed = '', repo = '', bench = [] } = {}) {
   const latest = runs.at(-1);
   if (!latest) return { markdown: '# Accessibility scanner calibration\n\nNo runs yet.\n', flagged: false };
   const rows = latest.rows;
@@ -102,6 +103,8 @@ export function calibrationPage(runs, { testsPassed = '', repo = '' } = {}) {
     out.push(report(result, { pages: rows.length, heading: `## Since the last run (${previous.date})` }), '');
   }
 
+  if (bench.length) out.push(...benchmarkSection(bench, repo));
+
   out.push('## History', '', '| Run | Scanner code | axe-core | Pages loaded | Elements failing (A, AA) | Elements failing AAA | To check by hand | Average scan time |', '|---|---|---|---:|---:|---:|---:|---:|');
   for (const run of runs.slice(-HISTORY).reverse()) {
     const ok = run.rows.filter((r) => !r.error);
@@ -115,6 +118,42 @@ export function calibrationPage(runs, { testsPassed = '', repo = '' } = {}) {
   return { markdown: out.join('\n'), flagged };
 }
 
+const TOOLS = { sortsite: 'SortSite', tenon: 'Tenon', axe: 'axe', fae: 'FAE', wave: 'WAVE' };
+
+/** GOV.UK's audit: the score this run, the last run's, the 2018 tools', and what was missed. bench: [{ date, rows }], oldest first. */
+function benchmarkSection(bench, repo) {
+  const now = bench.at(-1);
+  const s = scoreBenchmark(now.rows);
+  const before = bench.length > 1 ? scoreBenchmark(bench.at(-2).rows) : null;
+  const share = (n) => `${n} (${Math.round((100 * n) / s.total)}%)`;
+  const out = ['## GOV.UK\'s accessibility tool audit', '',
+    `GDS's [accessibility tool audit](https://alphagov.github.io/accessibility-tool-audit/) has ${s.total} test pages, each with one accessibility barrier put there on purpose, and published how 13 tools did on them in 2018. Each week we scan every test page at desktop size. A test counts as found when a rule about that barrier fails, and flagged when a rule about it asks a person to check; a rule failing on the page for another reason doesn't count. Which rules count for each test is in ${repo ? `[\`lab-worker/benchmark.json\`](https://github.com/${repo}/blob/main/lab-worker/benchmark.json)` : '`lab-worker/benchmark.json`'}.`, '',
+    '| Tool | Found | Found or flagged |', '|---|---:|---:|',
+    `| **PerfWatch, ${now.date}** | **${share(s.found.length)}** | **${share(s.found.length + s.flagged.length)}** |`];
+  if (before) out.push(`| PerfWatch, ${bench.at(-2).date} | ${share(before.found.length)} | ${share(before.found.length + before.flagged.length)} |`);
+  for (const [id, name] of Object.entries(TOOLS)) {
+    const t = s.tools2018?.[id];
+    if (t) out.push(`| ${name} (2018) | ${Math.round((100 * t.found) / s.total)}% | ${Math.round((100 * t.flagged) / s.total)}% |`);
+  }
+  const first = s.found.filter((t) => !t.found2018?.length);
+  out.push('', 'The 2018 figures come from GDS\'s `tests.json`, scored the same way.');
+  if (first.length) out.push('', `Found here and by no tool in 2018: ${first.map((t) => cell(t.name)).join('; ')}.`);
+  if (s.failed.length) out.push('', `Pages that didn't load: ${s.failed.length}.`);
+  const missed = new Map();
+  for (const t of s.missed) missed.set(t.category, [...(missed.get(t.category) ?? []), t.name]);
+  out.push('', `<details><summary>Not found or flagged: ${s.missed.length}</summary>`, '');
+  for (const [cat, names] of missed) out.push(`- **${cell(cat)}:** ${names.map(cell).join('; ')}`);
+  out.push('', '</details>', '');
+  return out;
+}
+
+/** Every runs/YYYY-MM-DD.bench.jsonl in a folder (benchmark.js --json), oldest first. */
+export function readBench(dir) {
+  return readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.bench\.jsonl$/.test(f)).sort()
+    .map((f) => ({ date: f.slice(0, 10), rows: parseRuns(readFileSync(join(dir, f), 'utf8')) }))
+    .filter((r) => r.rows.length);
+}
+
 /** Every runs/YYYY-MM-DD.jsonl in a folder, oldest first. */
 export function readRuns(dir) {
   return readdirSync(dir).filter((f) => /^\d{4}-\d{2}-\d{2}\.jsonl$/.test(f)).sort()
@@ -124,7 +163,7 @@ export function readRuns(dir) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const { markdown, flagged } = calibrationPage(readRuns(process.argv[2] ?? 'runs'), {
-    testsPassed: process.env.TESTS_PASSED ?? '', repo: process.env.GITHUB_REPOSITORY ?? '',
+    testsPassed: process.env.TESTS_PASSED ?? '', repo: process.env.GITHUB_REPOSITORY ?? '', bench: readBench(process.argv[2] ?? 'runs'),
   });
   console.log(markdown);
   process.exit(flagged ? 1 : 0);

@@ -136,6 +136,44 @@ function colourOnlyFields(formPath) {
 }
 
 /**
+ * Fields already shown as wrong when the page loads (a form sent back with errors): marked invalid by
+ * aria-invalid or an error class on the field or its wrapper, and told apart from an unmarked field of the
+ * same kind in the same form only by colour, with no message of their own.
+ */
+function staticColourFields() {
+  const pw = window.__pw;
+  // A class saying this one is wrong (has-error, is-invalid, field--error), not one naming a kind of form or message.
+  const ERR = /^(error|invalid|has-errors?|is-invalid|is-error|.*[-_](error|invalid))$/i;
+  const marked = (e) => !!e && [...e.classList].some((c) => ERR.test(c));
+  const out = [];
+  for (const form of document.querySelectorAll('form')) {
+    const fields = [...form.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=image]):not([type=checkbox]):not([type=radio]), select, textarea')].filter((f) => f.getBoundingClientRect().width > 0);
+    const up = (f, n) => { let e = f; for (let i = 0; i < n && e; i++) e = e.parentElement; return e && e !== form && form.contains(e) ? e : null; };
+    const wrong = (f) => f.getAttribute('aria-invalid') === 'true' || marked(f) || marked(up(f, 1)) || marked(up(f, 2));
+    for (const f of fields) {
+      if (out.length >= 10 || !wrong(f)) continue;
+      const peer = fields.find((g) => !wrong(g) && g.tagName === f.tagName && g.type === f.type);
+      if (!peer) continue;
+      // As markFieldLooks compares a field before and after a submit.
+      const s1 = getComputedStyle(f); const s2 = getComputedStyle(peer);
+      const colour = (s) => [s.borderTopColor, s.borderBottomColor, s.outlineColor, s.backgroundColor, s.color, s.boxShadow.replace(/-?[\d.]+px/g, '')].join('|');
+      // A cue besides colour: a thicker border, an outline, a background picture (an icon) or a shadow. A plain
+      // border in place of the browser's inset one, or a thinner one, isn't one.
+      const width = (s) => Math.max(...[s.borderTopWidth, s.borderBottomWidth, s.borderLeftWidth, s.borderRightWidth].map(parseFloat));
+      const shape = (s) => [s.outlineStyle, s.outlineWidth, s.backgroundImage, s.boxShadow.replace(/rgba?\([^)]*\)|#[0-9a-f]+/gi, '')].join('|');
+      if (colour(s1) === colour(s2) || shape(s1) !== shape(s2) || width(s1) > width(s2) + 0.5) continue;
+      // Its own message: described by text, or an error message or icon in its label or wrapper.
+      const described = (f.getAttribute('aria-describedby') ?? '').split(/\s+/).some((id) => document.getElementById(id)?.textContent.trim());
+      const box = f.closest('label') ?? f.parentElement;
+      const near = box && [...box.querySelectorAll('svg, img, [class*=icon i], [class*=error i], [class*=message i]')].some((e) => e !== f);
+      if (described || near) continue;
+      out.push(pw.describe(f, 'This field is shown as wrong only by its colour: it’s marked as an error but looks like the other fields apart from that. People who can’t tell the colours apart won’t see which field is wrong. Add a message next to it saying what’s wrong, tied to it with aria-describedby.'));
+    }
+  }
+  return out;
+}
+
+/**
  * Fields asking for the person's own details (1.3.5), from the field's type,
  * name and id (strong) or its label, placeholder and aria-label (weak), with
  * the autocomplete value each should have. Skips search, filters, and fields
@@ -452,6 +490,8 @@ export async function formErrors(page, results, ctx = {}) {
         await page.evaluate(markText);
         await page.evaluate(markFieldLooks, f.form);
         try {
+          // Centred first: a button already in view may sit under a sticky header, where page.click would land on the header.
+          await page.$eval(f.button, (b) => b.scrollIntoView({ block: 'center', inline: 'center' }));
           await page.click(f.button);
         } catch {
           continue;
@@ -486,7 +526,20 @@ export async function gestures(page, results) {
     swipe = ls.filter((l) => l.types.some((t) => /^(touchstart|pointerdown|mousedown)$/.test(t)) && l.types.some((t) => /^(touchmove|pointermove|mousemove)$/.test(t))).map((l) => l.path);
     await page.evaluate(markSwipeAreas, false);
   }
-  place(results, 'pw-gestures', { review: await page.evaluate(gestureCandidates, swipe) });
+  const found = await page.evaluate(gestureCandidates, swipe);
+  place(results, 'pw-gestures', { review: found });
+  // What there is to drag or swipe, for "not on the pages scanned" (2.5.1, 2.5.7). A move listener on the
+  // document or window could be anything (often analytics), so it means "can't tell": -1.
+  const top = [...(await listeners(page))[0]?.types ?? [], ...(await listeners(page, 'document'))[0]?.types ?? []];
+  const delegated = top.some((t) => /^(pointermove|mousemove|touchmove|drag|dragstart)$/.test(t));
+  const drag = delegated ? -1 : swipe.length + found.length + await page.evaluate(dragCount);
+  results.signals = { ...results.signals, present: { ...results.signals?.present, drag } };
+}
+
+/** Things that can be dragged or swiped: draggable elements, sliders, range inputs, carousels. */
+function dragCount() {
+  // Hidden ones count too: "none" has to mean none.
+  return document.querySelectorAll('[draggable=true], [role=slider], input[type=range], .swiper, .slick-slider, .splide, .glide, .flickity-enabled, .owl-carousel, .keen-slider, [aria-roledescription=carousel], .noUi-target, .ui-slider, .ui-draggable, .ui-sortable, [data-draggable], [data-sortable]').length;
 }
 
 /**
@@ -500,6 +553,10 @@ export async function pointerAndMotion(page, results) {
   place(results, 'pw-pointer-down', { review: await page.evaluate(describePaths, down.slice(0, 15), 'This control listens for the pointer being pressed (mousedown, pointerdown or touchstart) and not for a click. Check it acts on release, or can be cancelled by sliding off, or that the press can be undone.') });
   const win = (await listeners(page))[0]?.types ?? [];
   const motion = win.filter((t) => /^(devicemotion|deviceorientation|deviceorientationabsolute)$/.test(t));
+  // For "not on the pages scanned": motion listeners (2.5.4), and key listeners on the window, document or body,
+  // where a single-key shortcut would have to be (2.1.4; one only when something has focus is allowed).
+  const pageWide = [...win, ...(await listeners(page, 'document'))[0]?.types ?? [], ...(await listeners(page, 'body'))[0]?.types ?? []];
+  results.signals = { ...results.signals, present: { ...results.signals?.present, motion: motion.length, keys: pageWide.filter((t) => /^key(down|up|press)$/.test(t)).length } };
   place(results, 'pw-motion', { review: motion.length ? [{ target: ['html'], html: '<html>', structure: 'window|motion', why: `The page listens for ${motion.join(' and ')}: something happens when the device is shaken or tilted. Check there's a button that does the same, and a way to turn the motion off.` }] : [] });
 }
 
@@ -657,7 +714,12 @@ function markClickables(on) {
       if (k.startsWith('__reactProps$')) { const p = e[k]; if (p && (p.onClick || p.onMouseDown || p.onPointerDown || p.onMouseUp)) return true; }
     }
     const v = e._vei;
-    return !!(v && (v.onClick || v.onMousedown || v.onPointerdown));
+    if (v && (v.onClick || v.onMousedown || v.onPointerdown)) return true;
+    // jQuery's .click() and .on('click'): its own handler is what the browser sees, on every element it binds.
+    const jq = window.jQuery ?? window.$;
+    let ev = null;
+    try { ev = jq?._data?.(e, 'events'); } catch {}
+    return !!(ev && (ev.click || ev.mousedown || ev.pointerdown));
   };
   let n = 0;
   for (const el of document.body.querySelectorAll('*')) {
@@ -751,6 +813,68 @@ function keyWidgets(max) {
   return out.slice(0, max);
 }
 
+/** Mark role="button" elements that aren't native buttons, and everything above them, for listeners(). */
+function markRoleButtons(on) {
+  for (const el of document.querySelectorAll('[data-pw-rb], [data-pw-rb-up]')) { el.removeAttribute('data-pw-rb'); el.removeAttribute('data-pw-rb-up'); }
+  if (!on) return 0;
+  let n = 0;
+  for (const el of document.querySelectorAll('[role=button]:not(button):not(input):not(summary)')) {
+    if (n >= 20) break;
+    if (el.tabIndex < 0 || el.closest('[aria-hidden=true], [inert]') || el.getBoundingClientRect().width < 4 || !el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) continue;
+    el.setAttribute('data-pw-rb', '');
+    for (let p = el.parentElement; p; p = p.parentElement) p.setAttribute('data-pw-rb-up', '');
+    n++;
+  }
+  return n;
+}
+
+/** The marked role="button" elements with no key listener on them or above them. */
+function judgeRoleButtons(withKeys, withClicks) {
+  const pw = window.__pw;
+  const keyed = new Set(withKeys);
+  const clicked = new Set(withClicks);
+  const out = [];
+  for (const el of document.querySelectorAll('[data-pw-rb]')) {
+    // A link goes somewhere when clicked; anything else has to be seen doing something on a click.
+    if (!el.matches('a[href]') && !clicked.has(pw.cssPath(el)) && !el.hasAttribute('onclick')) continue;
+    let heard = false;
+    for (let e = el; e && !heard; e = e.parentElement) heard = keyed.has(pw.cssPath(e));
+    if (heard) continue;
+    const what = el.textContent.replace(/\s+/g, ' ').trim().slice(0, 50) || el.getAttribute('aria-label') || el.tagName.toLowerCase();
+    out.push({ path: pw.cssPath(el), node: pw.describe(el, el.matches('a[href]')
+      ? `This link (“${what}”) says it’s a button (role="button"), so people will press Space, but Space doesn’t press it, only Enter. Use a <button>, or remove role="button" if it goes to another page.`
+      : `This element (“${what}”) says it’s a button (role="button"), but Space doesn’t press it. Use a <button>, or handle Enter and Space.`) });
+  }
+  return out;
+}
+
+/** Focus a role="button" element and watch what Space does (start), then whether anything happened (stop). */
+function spaceWatch(path, start) {
+  const pw = window.__pw;
+  if (start) {
+    const el = document.querySelector(path);
+    if (!el) return false;
+    el.scrollIntoView({ block: 'center', behavior: 'instant' });
+    el.focus({ preventScroll: true });
+    if (document.activeElement !== el) return false;
+    const w = { heard: false };
+    const mark = () => { w.heard = true; };
+    const key = (e) => { if (e.key === ' ' && e.defaultPrevented) w.heard = true; };
+    w.off = () => { el.removeEventListener('click', mark, true); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key); window.removeEventListener('keypress', key); w.mo.disconnect(); };
+    el.addEventListener('click', mark, true);
+    for (const t of ['keydown', 'keyup', 'keypress']) window.addEventListener(t, key);
+    w.mo = new MutationObserver((m) => { if (m.some((r) => !(r.type === 'attributes' && /^data-pw/.test(r.attributeName ?? '')))) w.heard = true; });
+    w.mo.observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
+    pw.spaceWatch = w;
+    return true;
+  }
+  const w = pw.spaceWatch;
+  if (!w) return true;
+  w.off();
+  pw.spaceWatch = null;
+  return w.heard;
+}
+
 /** What pressing or clicking a widget could change: its own state, what it controls, what's shown, the open tab. */
 function widgetState(path) {
   const el = document.querySelector(path);
@@ -824,7 +948,7 @@ export async function autocompletePurpose(page, results) {
 export async function colourOnly(page, results) {
   await page.evaluate(installHelpers);
   const looks = await page.evaluate(colourLinks, true);
-  const review = [];
+  const review = await page.evaluate(staticColourFields).catch(() => []);
   try {
     for (const l of looks) {
       const sel = `[data-pw-cl="${l.i}"]`;
@@ -959,6 +1083,35 @@ export async function widgetKeys(page, results, { max = 5, wait = WIDGET_WAIT } 
       }
     });
     await page.evaluate((top) => { document.activeElement?.blur?.(); window.scrollTo({ top, left: 0, behavior: 'instant' }); }, y);
+  }
+  // Links and other elements with role="button": a button presses with Space, a link only with Enter. With no key
+  // listener on it or anywhere above it, Space can't press it; with one on the document or window (delegated), Space
+  // is pressed and counts if anything happened: a click, a page load tried, the page changed, or the key's default stopped.
+  const n = await page.evaluate(markRoleButtons, true);
+  if (n) {
+    const ls = await listeners(page, '[data-pw-rb], [data-pw-rb-up]', { max: 300 });
+    const keyish = (types) => types.some((t) => /^key(down|up|press)$/.test(t));
+    const top = [...(await listeners(page))[0]?.types ?? [], ...(await listeners(page, 'document'))[0]?.types ?? []];
+    const clicky = (types) => types.some((t) => /^(click|mousedown|mouseup|pointerdown|pointerup)$/.test(t));
+    const deaf = await page.evaluate(judgeRoleButtons, ls.filter((l) => keyish(l.types)).map((l) => l.path), ls.filter((l) => clicky(l.types)).map((l) => l.path));
+    if (!keyish(top)) keys.push(...deaf.map((d) => d.node));
+    else {
+      const y = await page.evaluate(() => scrollY);
+      await guarded(page, async (w) => {
+        for (const d of deaf.slice(0, 5)) {
+          const tried = w.tried.length;
+          const ok = await page.evaluate(spaceWatch, d.path, true);
+          if (!ok) continue;
+          await page.keyboard.press(' ');
+          await pause(wait);
+          const heard = await page.evaluate(spaceWatch, d.path, false);
+          if (!heard && w.tried.length === tried) keys.push(d.node);
+        }
+      });
+      await page.evaluate((t) => { document.activeElement?.blur?.(); window.scrollTo({ top: t, left: 0, behavior: 'instant' }); }, y);
+    }
+    judged += deaf.length;
+    await page.evaluate(markRoleButtons, false);
   }
   place(results, 'pw-widget-keys', { fail: dedupe(keys), tested: judged > 0 });
   place(results, 'pw-widget-state', { fail: dedupe(state), tested: judged > 0 });

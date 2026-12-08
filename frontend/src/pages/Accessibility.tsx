@@ -41,6 +41,8 @@ type CriterionRow = {
   penalty: number;
   byHand: boolean;
   looked?: boolean;
+  /** The scan counted none of what it's about on any page: not on these pages, never a pass. */
+  absent?: boolean;
 };
 
 type PathStep = { ids: string[]; name: string; impact: Impact | null; score: number; grade: string; gain: number };
@@ -161,6 +163,8 @@ type Report = {
   manual: Record<string, ManualCheck>;
   /** Criteria covered by something the site said it doesn't have, and which. */
   absent: Record<string, string>;
+  /** Criterion → what the scan found none of on the pages scanned. */
+  absentWhy?: Record<string, string>;
   reportUrl: string;
   fixed: {
     fingerprint: string;
@@ -597,6 +601,8 @@ function Coverage({ g }: { g: Grade }) {
           {g.coverage.byHand > 0 &&
             `; ${g.coverage.byHand} ${g.coverage.byHand === 1 ? "has" : "have"} a result by hand`}
           .
+          {g.counts.review + g.counts.untested > 0 &&
+            ` ${g.counts.review + g.counts.untested} ${g.counts.review + g.counts.untested === 1 ? "question is" : "questions are"} left for a person.`}
         </li>
       </ul>
     </div>
@@ -1716,6 +1722,10 @@ function Criteria({ g, report, ...rest }: { g: Grade } & CheckProps) {
                         ) : report.absent[c.id] ? (
                           <div className="mt-1 text-xs text-muted-foreground">
                             The site has no {featureLabel(report.absent[c.id])}.
+                          </div>
+                        ) : c.absent && report.absentWhy?.[c.id] ? (
+                          <div className="mt-1 text-xs text-muted-foreground">
+                            {report.absentWhy[c.id]} If other pages have it, record a result by hand.
                           </div>
                         ) : url && allChecked ? (
                           <Button
