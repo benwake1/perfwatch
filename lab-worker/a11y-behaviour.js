@@ -517,7 +517,8 @@ function authState() {
 function mediaState() {
   const pw = window.__pw;
   const out = [];
-  const plays = (m) => !m.paused || m.autoplay;
+  // Paused by the scan to hold the page still: it was playing.
+  const plays = (m) => !m.paused || m.autoplay || m.dataset?.pwPlaying === '1';
   for (const v of document.querySelectorAll('video')) {
     const kinds = [...v.querySelectorAll('track')].map((t) => (t.getAttribute('kind') || 'subtitles').toLowerCase());
     const caps = kinds.includes('captions') || kinds.includes('subtitles');

@@ -297,11 +297,13 @@ class Scans
         }
         $pages = $ch->select("
             SELECT uniqExactIf(page_type, error = '') AS types, uniqExactIf(url, error = '') AS pages, countIf(error != '') AS errors, count() AS scans,
-                any(axe_version) AS axe, uniqExactIf(url, device = 'desktop' AND error = '' AND JSONHas(signals, 'notChecked', 'pw-sensory')) AS not_english
+                any(axe_version) AS axe, uniqExactIf(url, device = 'desktop' AND error = '' AND JSONHas(signals, 'notChecked', 'pw-sensory')) AS not_english,
+                countIf(error = '' AND JSONLength(signals, 'unfinished') > 0) AS unfinished
             FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {task:String}", $p)[0] ?? [];
 
         return ['outcomes' => $outcomes, 'failures' => $failures, 'types' => (int) ($pages['types'] ?? 0), 'pages' => (int) ($pages['pages'] ?? 0),
             'errors' => (int) ($pages['errors'] ?? 0), 'scans' => (int) ($pages['scans'] ?? 0), 'axe' => (string) ($pages['axe'] ?? ''), 'excluded' => $excluded, 'notEnglish' => (int) ($pages['not_english'] ?? 0),
+            'unfinished' => (int) ($pages['unfinished'] ?? 0),
             'manual' => ManualChecks::forTask($task, $skip)];
     }
 
@@ -558,11 +560,13 @@ class Scans
         return $r && str_starts_with($r['image'], 'data:image/jpeg;base64,') ? $r : null;
     }
 
-    /** Pages scanned, with their counts or the error that stopped them. */
+    /** Pages scanned, with their counts or the error that stopped them, the checks that didn't finish, and whether the page was scanned twice. */
     public static function pageRows(LabTask $task, ClickHouse $ch): array
     {
         return $ch->select("
-            SELECT url, path, page_type, device, violations, incomplete, error, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS at
+            SELECT url, path, page_type, device, violations, incomplete, error, formatDateTime(run_at, '%Y-%m-%d %H:%i') AS at,
+                JSONExtractKeys(signals, 'unfinished') AS unfinished, toUInt32(length(JSONExtractKeys(signals, 'steps'))) AS checks,
+                JSONHas(signals, 'retried') AS retried, JSONExtract(signals, 'retried', 'changed', 'Array(String)') AS changed
             FROM a11y_scans WHERE site_id = {site:UInt32} AND task_id = {task:String}
             ORDER BY error != '' DESC, violations DESC, url, device LIMIT 2000", ['site' => $task->site_id, 'task' => $task->id]);
     }

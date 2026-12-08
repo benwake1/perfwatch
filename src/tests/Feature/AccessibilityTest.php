@@ -282,6 +282,26 @@ class AccessibilityTest extends TestCase
         $this->assertSame('wcag22aa', $grades['laws'][0]['id']);
     }
 
+    public function test_the_pages_list_says_which_checks_did_not_finish_and_which_pages_were_scanned_twice(): void
+    {
+        $site = $this->site();
+        $task = $this->task($site);
+        $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT], signals: ['steps' => ['keyboard' => 900, 'hover' => 20000, 'dialogs' => 20000], 'unfinished' => ['hover' => 'timed out', 'dialogs' => 'timed out'],
+            'retried' => ['why' => '3 checks ran out of time', 'changed' => ['pw-focus-visible']]]);
+        $this->scanRow($task, '/', 'mobile', [self::IMAGE_ALT], signals: ['steps' => ['reflow' => 300]]);
+        $ch = ClickHouse::make();
+        $rows = collect(Scans::pageRows($task, $ch))->keyBy('device');
+        $this->assertSame(['dialogs', 'hover'], collect($rows['desktop']['unfinished'])->sort()->values()->all());
+        $this->assertSame(3, (int) $rows['desktop']['checks']);
+        $this->assertTrue((bool) $rows['desktop']['retried']);
+        $this->assertSame(['pw-focus-visible'], $rows['desktop']['changed']);
+        $this->assertSame([], $rows['mobile']['unfinished']);
+        $this->assertFalse((bool) $rows['mobile']['retried']);
+        $this->assertSame(1, Scans::gradeInputs($task, $ch)['unfinished']);
+        $this->actingAs($this->viewer())->get("/sites/{$site->getRouteKey()}/accessibility")->assertOk()
+            ->assertInertia(fn (Assert $p) => $p->where('report.unfinished', 1)->has('report.pageRows', 2)->etc());
+    }
+
     public function test_issues_are_grouped_and_compared_with_the_previous_scan(): void
     {
         $site = $this->site();

@@ -78,7 +78,7 @@ class AccessibilityController extends Controller
             $report = [
                 'id' => $task->id, 'status' => $task->status, 'at' => $task->created_at->format('j M Y, H:i'), 'ago' => $task->created_at->diffForHumans(),
                 'by' => $task->creator?->name ?? (($task->spec['trigger'] ?? '') === 'weekly' ? 'Weekly schedule' : null),
-                'pages' => $in['pages'], 'types' => $in['types'], 'errors' => $in['errors'], 'scans' => $in['scans'], 'expected' => $task->expected, 'axe' => $in['axe'],
+                'pages' => $in['pages'], 'types' => $in['types'], 'errors' => $in['errors'], 'unfinished' => $in['unfinished'], 'scans' => $in['scans'], 'expected' => $task->expected, 'axe' => $in['axe'],
                 'grades' => $grades['wcag'], 'laws' => $grades['laws'],
                 'issues' => $issues,
                 'fixes' => (object) $fixes,
