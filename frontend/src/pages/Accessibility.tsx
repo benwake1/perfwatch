@@ -149,6 +149,8 @@ type Report = {
   pages: number;
   types: number;
   errors: number;
+  /** Page scans where some checks didn't finish. */
+  unfinished: number;
   scans: number;
   expected: number;
   axe: string;
@@ -178,6 +180,12 @@ type Report = {
     incomplete: number;
     error: string;
     at: string;
+    /** Checks that timed out or went wrong on this page, so their rules have no result here. */
+    unfinished: string[];
+    checks: number;
+    /** Scanned a second time (it didn't load, or its checks ran out of time); `changed`: rules that failed on only one run. */
+    retried: number | boolean;
+    changed: string[];
   }[];
   compared: boolean;
   csvUrl: string;
@@ -444,6 +452,8 @@ function SummaryTab(props: Props & { report: Report; openFix: () => void } & Vie
             {report.by ? ` by ${report.by}` : ""}.
             {report.errors > 0 &&
               ` ${report.errors} of ${report.scans} page scans couldn’t load the page; see History.`}
+            {report.unfinished > 0 &&
+              ` On ${report.unfinished} of ${report.scans} page scans some checks didn’t finish; see Pages scanned.`}
           </>
         }
         action={<ViewPicker {...props} id="a11y-view" />}
@@ -2591,10 +2601,11 @@ function Fixed({ rows }: { rows: Report["fixed"] }) {
 function PagesScanned({ rows }: { rows: Report["pageRows"] }) {
   const [open, setOpen] = useState(false);
   const errors = rows.filter((r) => r.error).length;
+  const unfinished = rows.filter((r) => !r.error && r.unfinished?.length).length;
   return (
     <Section
       title="Pages scanned"
-      description={`${rows.length} page scans${errors ? `, ${errors} of which couldn’t load the page` : ""}.`}
+      description={`${rows.length} page scans${errors ? `, ${errors} of which couldn’t load the page` : ""}${unfinished ? `${errors ? ";" : ","} on ${unfinished} some checks didn’t finish, so their rules have no result there` : ""}.`}
       action={
         <Button variant="outline" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Hide pages" : "Show pages"}
@@ -2622,6 +2633,19 @@ function PagesScanned({ rows }: { rows: Report["pageRows"] }) {
                       {trimUrl(r.path || r.url, 70)}
                     </a>
                     {r.error && <div className="text-xs text-poor">{r.error}</div>}
+                    {!r.error && r.unfinished?.length > 0 && (
+                      <div className="text-xs text-muted-foreground">
+                        {r.unfinished.length} of {r.checks} checks didn’t finish: {r.unfinished.join(", ")}
+                      </div>
+                    )}
+                    {!r.error && Boolean(r.retried) && (
+                      <div className="text-xs text-muted-foreground">
+                        Scanned twice
+                        {r.changed?.length
+                          ? `; ${r.changed.length === 1 ? "1 rule" : `${r.changed.length} rules`} failed on one run only, so ${r.changed.length === 1 ? "it’s" : "they’re"} to check by hand`
+                          : ""}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell>{r.page_type}</TableCell>
                   <TableCell>{r.device}</TableCell>

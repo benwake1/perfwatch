@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createGuard } from '../ipguard.js';
 import { withPage } from '../tasks.js';
 import {
-  criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, settle, tierOf, toA11yRows,
+  criteriaOf, criterionOf, fingerprint, generatedClass, handleA11y, isNoise, mergeRuns, quietGuard, RETRY_NOTE, runExtras, normaliseSelector, ruleOutcomes, scanPage, scrub, selectorOf, settle, tierOf, toA11yRows,
 } from '../a11y.js';
 
 test('tierOf reads a job\'s tier, and heavy from jobs queued before tiers', async () => {
@@ -16,7 +16,7 @@ test('tierOf reads a job\'s tier, and heavy from jobs queued before tiers', asyn
   assert.equal(tierOf({}), 'full');
   assert.equal(tierOf({ tier: 'bogus', heavy: false }), 'standard');
   let asked;
-  await handleA11y({ url: 'https://x.example/', device: 'mobile', tier: 'light' }, async (url, device, opts) => { asked = opts.tier; throw new Error('stop'); });
+  await handleA11y({ url: 'https://x.example/', device: 'mobile', tier: 'light' }, async (url, device, opts) => { asked = opts.tier; throw new Error('stop'); }, { retryDelay: 0 });
   assert.equal(asked, 'light');
 });
 
@@ -109,6 +109,100 @@ test('handleA11y turns a failed scan into a row with the error', async () => {
   const { scan, instances } = await handleA11y(job, async () => { throw new Error('The page answered 404'); });
   assert.equal(scan.error, 'The page answered 404');
   assert.deepEqual(instances, []);
+});
+
+test('a page that fails to load, or whose checks run out of time, is scanned once more; a refusal is not', async () => {
+  let n = 0;
+  const flaky = async () => { n++; if (n === 1) throw new Error('Navigation timeout of 45000 ms exceeded'); return { results: { violations: [], incomplete: [], passes: [], signals: {} }, finalUrl: job.url }; };
+  const { scan } = await handleA11y(job, flaky, { retryDelay: 0 });
+  assert.equal(n, 2);
+  assert.equal(scan.error, '');
+  assert.match(JSON.parse(scan.signals).retried.why, /Navigation timeout/);
+
+  n = 0;
+  await handleA11y(job, async () => { n++; throw new Error('The page answered 403'); }, { retryDelay: 0 });
+  assert.equal(n, 1, 'a 403 will answer 403 again');
+
+  // Three checks out of time: again. Two: once is enough.
+  const slow = (k) => async () => { n++; return { results: { violations: [], incomplete: [], passes: [], signals: { unfinished: Object.fromEntries([...Array(k)].map((_, i) => [`step ${i}`, 'timed out'])) } } }; };
+  n = 0;
+  await handleA11y(job, slow(2), { retryDelay: 0 });
+  assert.equal(n, 1);
+  n = 0;
+  const { scan: twice } = await handleA11y(job, slow(3), { retryDelay: 0 });
+  assert.equal(n, 2);
+  assert.deepEqual(Object.keys(JSON.parse(twice.signals).unfinished), ['step 0', 'step 1', 'step 2'], 'still unfinished on both runs');
+
+  n = 0;
+  const { scan: errored } = await handleA11y(job, async () => { n++; throw new Error('net::ERR_CONNECTION_RESET'); }, { retryDelay: 0 });
+  assert.equal(n, 2);
+  assert.equal(errored.error, 'net::ERR_CONNECTION_RESET');
+});
+
+test('chat widgets and ad networks are blocked and noted, never the page itself', async () => {
+  const seen = [];
+  const inner = { blocked: [], decide: async (u) => { seen.push(u); return { blocked: false }; } };
+  const g = quietGuard(inner, 'https://shop.example/');
+  assert.equal((await g.decide('https://widget.intercom.io/widget/abc', 'Script')).blocked, true);
+  assert.equal((await g.decide('https://securepubads.g.doubleclick.net/tag/js/gpt.js', 'Script')).blocked, true);
+  assert.equal((await g.decide('https://shop.example/app.js', 'Script')).blocked, false);
+  assert.equal((await g.decide('https://notdoubleclick.net/x.js', 'Script')).blocked, false);
+  assert.deepEqual([...g.quieted].sort(), ['securepubads.g.doubleclick.net', 'widget.intercom.io']);
+  assert.deepEqual(seen, ['https://shop.example/app.js', 'https://notdoubleclick.net/x.js'], 'everything else still goes through the guard');
+  assert.equal(g.blocked, inner.blocked, 'the guard\'s own list is the one blockedMessage reads');
+  assert.equal((await quietGuard(inner, 'https://www.tawk.to/').decide('https://www.tawk.to/', 'Document')).blocked, false, 'a scan of the chat company\'s own site');
+  assert.ok(isNoise('a.b.criteo.com') && !isNoise('criteo.com.example'));
+});
+
+test('two runs of a page merge: missing rules come from the other run, a rule that failed only once needs review', () => {
+  const rule = (id, nodes = 1) => ({ id, tags: ['wcag2aa', 'wcag143'], impact: 'serious', nodes: [...Array(nodes)].map(() => ({ target: ['p'], html: '<p>', failureSummary: 'Too faint' })) });
+  const a = { violations: [rule('color-contrast'), rule('pw-flaky')], incomplete: [], passes: [{ id: 'image-alt', tags: ['wcag111'] }], inapplicable: [], looked: [],
+    signals: { tier: 'full', unfinished: { hover: 'timed out', dialogs: 'timed out' } } };
+  const b = { violations: [rule('color-contrast'), rule('pw-hover-content')], incomplete: [], passes: [{ id: 'image-alt', tags: ['wcag111'] }, { id: 'pw-flaky', tags: ['wcag143'] }], inapplicable: [], looked: [],
+    signals: { tier: 'full', unfinished: { dialogs: 'timed out' } } };
+  const m = mergeRuns(a, b);
+  const out = new Map(ruleOutcomes(m).map((r) => [r.id, r.outcome]));
+  assert.equal(out.get('color-contrast'), 'fail', 'failed both times');
+  assert.equal(out.get('pw-hover-content'), 'fail', 'b is the base: fewer unfinished checks');
+  assert.equal(out.get('pw-flaky'), 'review', 'failed once, passed once: never a pass');
+  assert.ok(m.incomplete.find((r) => r.id === 'pw-flaky').nodes[0].failureSummary.endsWith(RETRY_NOTE));
+  assert.deepEqual(m.signals.unfinished, { dialogs: 'timed out' }, 'only what neither run finished');
+  assert.deepEqual(m.signals.retried.changed, ['pw-flaky']);
+  // A rule the base never got to comes from the other run.
+  const c = mergeRuns({ ...b, signals: { unfinished: {} }, violations: [] }, { ...a, signals: { unfinished: { x: 'timed out' } } });
+  assert.equal(new Map(ruleOutcomes(c).map((r) => [r.id, r.outcome])).get('color-contrast'), 'fail');
+});
+
+test('a check that throws or runs over its time is recorded as unfinished, and the rest go on', async () => {
+  const results = { violations: [], incomplete: [], passes: [], signals: {} };
+  const page = { url: () => 'https://x.example/', evaluate: async () => { throw new Error('Execution context was destroyed'); } };
+  await runExtras(page, 'mobile', results, async () => results, () => {}, { tier: 'light', stepMs: 50 });
+  const u = results.signals.unfinished ?? {};
+  assert.ok(Object.keys(u).length >= 1, JSON.stringify(u));
+  assert.ok(Object.values(u).every((why) => why === 'timed out' || /destroyed|not a function|undefined/i.test(why)), JSON.stringify(u));
+  assert.ok(Object.keys(results.signals.steps).length > Object.keys(u).length - 1);
+});
+
+test('a steady page: animations end or pause, videos pause, carousels hear the page is hidden', { skip: !(process.env.CHROME_PATH && existsSync(process.env.CHROME_PATH)) && 'no Chrome here' }, async () => {
+  const { withPage } = await import('../tasks.js');
+  const { steady } = await import('../a11y.js');
+  await withPage(async (page) => {
+    await page.setContent(`<style>
+      @keyframes spin { to { transform: rotate(360deg) } } @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+      #spin { animation: spin 1s linear infinite } #fade { animation: fade 60s forwards }
+    </style><div id="spin">⟳</div><p id="fade">Hello</p><div id="slide">1</div>
+    <script>
+      let n = 1; const t = setInterval(() => { document.getElementById('slide').textContent = ++n; }, 50);
+      document.addEventListener('visibilitychange', () => { if (document.hidden) clearInterval(t); });
+    </script>`);
+    const r = await steady(page);
+    assert.deepEqual([r.finished, r.paused], [1, 1]);
+    const after = await page.evaluate(() => [getComputedStyle(document.getElementById('fade')).opacity, document.hidden, document.getElementById('slide').textContent]);
+    assert.equal(after[0], '1', 'the fade jumped to its end, not left half-faded');
+    assert.equal(after[1], true);
+    await new Promise((res) => setTimeout(res, 200));
+    assert.equal(await page.evaluate(() => document.getElementById('slide').textContent), after[2], 'the carousel stopped');
+  });
 });
 
 // Known answers: real Chrome and axe against the fixture pages. Runs where Chrome is (the worker image).

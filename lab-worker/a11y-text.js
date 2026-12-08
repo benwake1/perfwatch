@@ -10,6 +10,7 @@
 // criterion still needs a person. A page that isn't in English records no
 // outcome for the English-only ones, never a pass.
 
+import { francAll } from 'franc';
 import { dedupe, installHelpers, place } from './a11y-checks.js';
 
 /** Limits, so a page with thousands of links stays a small row. */
@@ -370,7 +371,188 @@ function textState({ english, max }) {
   }
   return out;
 }
+
+/**
+ * In the page: the text of each block of words (paragraphs, list items,
+ * headings, cells) with the language it's marked as (its own lang or an
+ * ancestor's), and whether it's main content rather than header, menus,
+ * footer, sidebars, dialogs or cookie banners. Long blocks carry a node.
+ */
+function languageText({ maxBlocks, minNode }) {
+  const pw = window.__pw;
+  const vis = (el) => el.getClientRects().length > 0 && (el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true);
+  const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+  const CHROME = 'header, nav, footer, aside, [role=banner], [role=navigation], [role=contentinfo], [role=complementary], [role=dialog], dialog, [id*=cookie i], [class*=cookie i], [id*=consent i], [class*=consent i]';
+  const blocks = [];
+  for (const el of document.body.querySelectorAll('p, li, dd, dt, td, th, blockquote, figcaption, caption, h1, h2, h3, h4, h5, h6, summary')) {
+    if (blocks.length >= maxBlocks) break;
+    if (el.querySelector('p, li, dd, blockquote, ul, ol, table, div') || el.closest('[aria-hidden=true], code, pre, kbd, samp, [translate=no], .notranslate, address') || !vis(el)) continue;
+    const text = clean(el.innerText).slice(0, 1000);
+    if (text.length < 20) continue;
+    const marked = (el.closest('[lang]')?.getAttribute('lang') ?? '').toLowerCase();
+    blocks.push({ text, lang: marked, main: !el.closest(CHROME), node: text.length >= minNode ? pw.describe(el) : null });
+  }
+  return { lang: (document.documentElement.getAttribute('lang') ?? '').toLowerCase(), blocks };
+}
+
+/**
+ * In the page: content that CSS shows in a different order from the code
+ * (1.3.2). Flex and grid items with text, moved by `order`, a reversed
+ * direction or grid placement, whose order on screen differs from the code's;
+ * and blocks placed absolutely more than a screen above the text read before them.
+ */
+function readingOrderState({ max }) {
+  const pw = window.__pw;
+  const vis = (el) => el.getClientRects().length > 0 && (el.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) ?? true);
+  const words = (el) => String(el.innerText ?? '').trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
+  const root = document.querySelector('main, [role=main]') ?? document.body;
+  const CHROME = 'header, nav, footer, [role=banner], [role=navigation], [role=contentinfo], [role=menu], [role=menubar], [role=tablist], [role=dialog], [aria-hidden=true]';
+  const out = [];
+  const rtl = getComputedStyle(document.documentElement).direction === 'rtl';
+  // a is seen before b: above it, or on the same line and to its left (right, for right-to-left pages).
+  const before = (a, b) => {
+    const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    if (overlap < Math.min(a.height, b.height) * 0.5) return a.top < b.top;
+    return rtl ? a.right > b.right : a.left < b.left;
+  };
+  const all = root.querySelectorAll('*');
+  for (let i = 0; i < all.length && i < 5000 && out.length < max; i++) {
+    const box = all[i];
+    const s = getComputedStyle(box);
+    if (!/flex|grid/.test(s.display) || box.closest(CHROME)) continue;
+    const kids = [...box.children].filter((k) => vis(k) && words(k) >= 2 && !/absolute|fixed/.test(getComputedStyle(k).position));
+    if (kids.length < 2) continue;
+    const reversed = /reverse/.test(s.flexDirection) || /reverse/.test(s.flexWrap);
+    const ordered = kids.some((k) => getComputedStyle(k).order !== '0');
+    const placed = /grid/.test(s.display) && (/dense/.test(s.gridAutoFlow) || kids.some((k) => { const c = getComputedStyle(k); return c.gridRowStart !== 'auto' || c.gridColumnStart !== 'auto' || c.gridArea.split('/').some((x) => !/auto|span/.test(x.trim())); }));
+    if (!reversed && !ordered && !placed) continue;
+    const rects = kids.map((k) => k.getBoundingClientRect());
+    let moved = null;
+    for (let a = 0; a < kids.length && !moved; a++) for (let b = a + 1; b < kids.length && !moved; b++) if (before(rects[b], rects[a])) moved = kids[b];
+    // Short labels moved ahead (a date above a heading, a video's length, a "View more" beside a heading), and a grid placing
+    // the cards of a list, rarely change the meaning.
+    if (!moved || words(moved) < 4 || placed && !reversed && !ordered && box.matches('ul, ol')) continue;
+    const how = reversed ? `flex-direction: ${s.flexDirection}` : ordered ? 'the CSS order property' : 'grid placement';
+    const said = String(moved.innerText).replace(/\s+/g, ' ').trim().slice(0, 60);
+    out.push(pw.describe(moved, `“${said}” is shown before content that comes ahead of it in the code (${how}). Screen readers and the keyboard follow the code. Check the content still makes sense read in the code’s order, or change the order in the HTML.`));
+  }
+  // Absolutely placed blocks of text far above where they come in the reading order.
+  let lastTop = null;
+  const flagged = [];
+  for (let i = 0; i < all.length && i < 5000 && out.length < max; i++) {
+    const el = all[i];
+    if (!el.matches('p, h1, h2, h3, h4, h5, h6, li, blockquote, figure, section, article, div') || el.closest(CHROME) || !vis(el)) continue;
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim().length > 2);
+    if (!own && !el.matches('p, h1, h2, h3, h4, h5, h6, li, blockquote')) continue;
+    const r = el.getBoundingClientRect();
+    if (r.height === 0) continue;
+    const top = r.top + scrollY;
+    let abs = null;
+    for (let e = el; e && e !== root; e = e.parentElement) if (getComputedStyle(e).position === 'absolute') { abs = e; break; }
+    if (!abs) { lastTop = top; continue; }
+    if (lastTop === null || top >= lastTop - innerHeight || words(el) < 3 || flagged.some((f) => f.contains(el))) continue;
+    flagged.push(abs);
+    out.push(pw.describe(abs, 'This text is positioned more than a screen above the content read just before it, so screen readers and the keyboard reach it much later than it appears. Check the order still makes sense, or move it in the HTML.'));
+  }
+  return out;
+}
 /* c8 ignore stop */
+
+// ---- Language (3.1.1, 3.1.2) ----
+
+/** A page's lang (en-GB, zh-Hant) as franc's language code; null when franc doesn't know it. */
+export const LANGS = {
+  en: 'eng', fr: 'fra', de: 'deu', es: 'spa', it: 'ita', pt: 'por', nl: 'nld', sv: 'swe', da: 'dan', nb: 'nob', no: 'nob', nn: 'nno',
+  fi: 'fin', pl: 'pol', cs: 'ces', sk: 'slk', hu: 'hun', ro: 'ron', el: 'ell', tr: 'tur', ru: 'rus', uk: 'ukr', bg: 'bul', hr: 'hrv',
+  sr: 'srp', bs: 'bos', sl: 'slv', lt: 'lit', lv: 'lvs', et: 'ekk', ca: 'cat', gl: 'glg', af: 'afr', ar: 'arb', he: 'heb', fa: 'pes',
+  hi: 'hin', ja: 'jpn', ko: 'kor', zh: 'cmn', th: 'tha', vi: 'vie', id: 'ind', ms: 'zlm',
+};
+const ONLY = [...new Set(Object.values(LANGS))];
+/** Languages written so alike that a few paragraphs can't tell them apart reliably. */
+const ALIKE = { nob: 'no', nno: 'no', dan: 'no', hrv: 'sh', srp: 'sh', bos: 'sh', ind: 'ms', zlm: 'ms', ces: 'cs', slk: 'cs', glg: 'pt', por: 'pt', spa: 'pt', cmn: 'cjk', jpn: 'cjk' };
+const group = (code) => ALIKE[code] ?? code;
+export const langCode = (lang) => LANGS[String(lang ?? '').trim().toLowerCase().split(/[-_]/)[0]] ?? null;
+const NAMES = { eng: 'English', fra: 'French', deu: 'German', spa: 'Spanish or Portuguese', ita: 'Italian', por: 'Portuguese or Spanish', glg: 'Portuguese', nld: 'Dutch', swe: 'Swedish', dan: 'Danish or Norwegian', nob: 'Norwegian or Danish', nno: 'Norwegian', fin: 'Finnish', pol: 'Polish', ces: 'Czech or Slovak', slk: 'Slovak or Czech', hun: 'Hungarian', ron: 'Romanian', ell: 'Greek', tur: 'Turkish', rus: 'Russian', ukr: 'Ukrainian', bul: 'Bulgarian', hrv: 'Croatian, Serbian or Bosnian', srp: 'Serbian, Croatian or Bosnian', bos: 'Bosnian, Croatian or Serbian', slv: 'Slovenian', lit: 'Lithuanian', lvs: 'Latvian', ekk: 'Estonian', cat: 'Catalan', afr: 'Afrikaans', arb: 'Arabic', heb: 'Hebrew', pes: 'Persian', hin: 'Hindi', jpn: 'Japanese or Chinese', kor: 'Korean', cmn: 'Chinese or Japanese', tha: 'Thai', vie: 'Vietnamese', ind: 'Indonesian or Malay', zlm: 'Malay or Indonesian' };
+export const langName = (code) => NAMES[code] ?? code;
+
+/**
+ * How long a piece of text franc judges at once. Its scores are relative to the
+ * text's length and bunch together on longer text, so every piece is cut to this.
+ */
+export const CHUNK = 300;
+/**
+ * A marked language scoring at most this (franc's top language scores 1) is
+ * clearly not the language of the text. Measured on 300-character pieces: a
+ * wrong language scores 0.67 to 0.89 (Spanish against Portuguese up to 0.97,
+ * so they count as alike); product names and short shop copy, which read as
+ * almost anything, score 0.96 or more.
+ */
+export const UNLIKE = 0.9;
+
+/**
+ * What language a piece of text is in, compared with the language it's marked as (franc code):
+ * 'same', the franc code of a clearly different language, or null when it can't tell.
+ */
+export function judgeLanguage(text, marked) {
+  const all = francAll(String(text).slice(0, CHUNK), { only: ONLY, minLength: 40 });
+  const [top] = all[0] ?? [];
+  if (!top || top === 'und') return null;
+  if (group(top) === group(marked)) return 'same';
+  const score = Math.max(0, ...all.filter(([c]) => group(c) === group(marked)).map(([, s]) => s));
+  return score <= UNLIKE ? top : null;
+}
+
+/** Text cut into pieces of about CHUNK characters, at spaces. */
+export function chunks(text, size = CHUNK, max = 12) {
+  const out = [];
+  let rest = String(text).replace(/\s+/g, ' ').trim();
+  while (rest.length >= size * 0.6 && out.length < max) {
+    let cut = rest.length <= size * 1.4 ? rest.length : rest.lastIndexOf(' ', size);
+    if (cut < size * 0.5) cut = Math.min(rest.length, size);
+    out.push(rest.slice(0, cut));
+    rest = rest.slice(cut).trim();
+  }
+  return out;
+}
+
+/** At least this many pieces of main text (about 200 words) before judging the page's language. */
+export const MIN_CHUNKS = 4;
+
+/**
+ * The page's language (3.1.1) from its main text marked with the page's own
+ * language: fails when three quarters of the pieces are clearly one other
+ * language, passes when half or more read as the marked one, else no outcome.
+ * Passages (3.1.2): long blocks clearly in another language from the one
+ * they're marked as, to check.
+ */
+export function languageVerdict({ lang, blocks }) {
+  const marked = langCode(lang);
+  if (!marked) return { page: null, parts: [], why: lang ? `franc doesn’t know “${lang}”` : 'no lang on the page' };
+  const mainText = blocks.filter((b) => b.main && (!b.lang || langCode(b.lang) === marked)).map((b) => b.text).join(' ');
+  const pieces = chunks(mainText);
+  const votes = pieces.map((p) => judgeLanguage(p, marked));
+  const count = (v) => votes.filter((x) => x === v).length;
+  let page = null;
+  if (pieces.length >= MIN_CHUNKS) {
+    const others = votes.filter((v) => v && v !== 'same');
+    const top = others.sort((a, b) => count(b) - count(a))[0];
+    const topGroup = top ? votes.filter((v) => v && v !== 'same' && group(v) === group(top)).length : 0;
+    if (top && topGroup >= pieces.length * 0.75) page = { outcome: 'fail', found: top };
+    else if (count('same') >= pieces.length * 0.5) page = { outcome: 'pass' };
+  }
+  const parts = [];
+  for (const b of blocks) {
+    if (!b.node || parts.length >= 15) continue;
+    const m = langCode(b.lang || lang);
+    if (!m) continue;
+    const found = judgeLanguage(b.text, m);
+    if (!found || found === 'same') continue;
+    // A second piece of a long block has to agree.
+    if (b.text.length > CHUNK * 1.6 && judgeLanguage(b.text.slice(CHUNK), m) !== found) continue;
+    parts.push({ ...b.node, why: `This text looks like ${langName(found)}, but it’s marked as ${b.lang ? `“${b.lang}”` : `the page’s language (“${lang}”)`}. If it is in another language, add a lang attribute to it (such as lang="${Object.keys(LANGS).find((k) => LANGS[k] === found) ?? '…'}") so screen readers pronounce it right.` });
+  }
+  return { page, parts, pieces: pieces.length, same: count('same') };
+}
 
 /** The cross-page summary into `results.signals.page`. */
 export async function pageSummary(page, results) {
@@ -406,4 +588,14 @@ export async function textChecks(page, results) {
   place(results, 'pw-alt-quality', { fail: dedupe(t.alt.fail), review: dedupe(t.alt.review), pass: false });
   // Passing 1.4.8 needs more than this (colours people can choose, resizing without scrolling sideways): never a pass.
   place(results, 'pw-visual-presentation', { fail: dedupe(t.fail), review: dedupe(t.review), pass: false });
+  // Language of the page and of its parts. With no lang, axe's html-has-lang fails the page and there's nothing to compare.
+  const lv = languageVerdict(await page.evaluate(languageText, { maxBlocks: 400, minNode: 150 }));
+  if (lv.why) results.signals = { ...results.signals, notChecked: { ...results.signals?.notChecked, 'pw-language': lv.why, 'pw-language-parts': lv.why } };
+  else {
+    const html = { target: ['html'], html: `<html lang="${lang}">`, structure: 'html', why: `The page is marked as “${lang}”, but its main text reads as ${langName(lv.page?.found)}. Set the lang attribute on <html> to the language the page is written in, so screen readers pronounce it right.` };
+    place(results, 'pw-language', { fail: lv.page?.outcome === 'fail' ? [html] : [], pass: lv.page?.outcome === 'pass' });
+    place(results, 'pw-language-parts', { review: dedupe(lv.parts) });
+    results.signals = { ...results.signals, language: { pieces: lv.pieces, same: lv.same, found: lv.page?.found ?? null } };
+  }
+  place(results, 'pw-reading-order', { review: dedupe(await page.evaluate(readingOrderState, { max: MAX_FOUND })) });
 }

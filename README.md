@@ -246,6 +246,7 @@ Each site has its own sidebar, and a filter bar runs across every page: date ran
 | Custom timings | Your own numbers: durations your pages send (`PerfWatch.timing()` or `performance.measure('pw:…')`), with p75, median, trend and a split by any custom dimension |
 | Google CrUX | Your origin, test pages and competitors, with history |
 | Uptime | Optional checks every 1, 5 or 15 minutes: availability, response time, a status strip and outages, with alerts. HTTPS certificate expiry, with warnings 14 and 3 days ahead. An optional public status page at `/s/<secret>` (and `.json`) |
+| Accessibility | Automated WCAG 2.2 checks (axe-core and PerfWatch's own) on your pages, graded A to F, with what needs checking by hand, results recorded by hand, and an accessibility statement. Guidance, not legal advice. [See what the scanner finds on real public sites each week](https://github.com/benwake1/perfwatch/tree/a11y-calibration) |
 | Client report | A branded month summary to preview, download as a PDF, or email on the 1st |
 | Install & status | The snippet, platform guides, page types, releases and live data status |
 | Help & glossary | What every page and term means, searchable |

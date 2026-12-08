@@ -55,7 +55,7 @@ class Accessibility extends PerfWatchTool
 
         $data = $base + [
             'scan' => ['task_id' => $task->id, 'status' => $task->status, 'at' => $task->created_at->toIso8601ZuluString(),
-                'pages' => $in['pages'], 'page_types' => $in['types'], 'failed_page_loads' => $in['errors'], 'axe_version' => $in['axe']],
+                'pages' => $in['pages'], 'page_types' => $in['types'], 'failed_page_loads' => $in['errors'], 'page_scans_with_unfinished_checks' => $in['unfinished'], 'axe_version' => $in['axe']],
             'showing' => $view,
             'grade' => $g['grade'], 'score' => $g['score'], 'counts' => $g['counts'], 'coverage' => $g['coverage'], 'path_to_A' => $g['path'] ?? [],
             'all_grades' => array_map(fn ($x) => ['grade' => $x['grade'], 'score' => $x['score'], 'failing_criteria' => $x['counts']['fail']], $grades['wcag']),
