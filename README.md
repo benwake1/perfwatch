@@ -10,34 +10,34 @@ Failures are counted at WCAG levels A and AA, which most laws and accessibility 
 
 ## Latest run: 2026-12-08
 
-- Scanner code: [`e0dcd22`](https://github.com/benwake1/perfwatch/commit/e0dcd2234b47ddee58aea2e2705a6bf8ff0418aa); axe-core 4.14.0
-- Pages that loaded: 20 of 22 page scans
-- Known-answer tests: all 87 passed. These scan test pages with problems put there on purpose, next to correct markup that looks like them, and check each problem is found and the correct markup isn't flagged.
+- Scanner code: [`7ed93d7`](https://github.com/benwake1/perfwatch/commit/7ed93d715ba3389def62d7b1e58caca1296272e1); axe-core 4.14.0
+- Pages that loaded: 22 of 22 page scans
+- Known-answer tests: all 91 passed. These scan test pages with problems put there on purpose, next to correct markup that looks like them, and check each problem is found and the correct markup isn't flagged.
 
 | Page | Size | Rules failing (A, AA) | Elements failing (A, AA) | Elements failing AAA | To check by hand | Scan time | Checks that didn’t finish |
 |---|---|---:|---:|---:|---:|---:|---|
-| gov.uk | desktop | 0 | 0 | 62 | 97 | 13 s | none |
+| gov.uk | desktop | 0 | 0 | 82 | 97 | 13 s | none |
 | gov.uk | mobile | 0 | 0 | 62 | 68 | 7 s | none |
-| bbc.co.uk | desktop | 2 | 28 | 53 | 86 | 25 s | none |
-| bbc.co.uk | mobile | 3 | 28 | 25 | 80 | 11 s | none |
-| en.wikipedia.org/wiki/Web_accessibility | desktop | 7 | 35 | 267 | 320 | 51 s | screenshots |
-| en.wikipedia.org/wiki/Web_accessibility | mobile | 2 | 2 | 107 | 12 | 9 s | none |
+| bbc.co.uk | desktop | 1 | 26 | 54 | 87 | 22 s | none |
+| bbc.co.uk | mobile | 2 | 27 | 25 | 92 | 9 s | none |
+| en.wikipedia.org/wiki/Web_accessibility | desktop | 7 | 35 | 274 | 317 | 55 s | screenshots |
+| en.wikipedia.org/wiki/Web_accessibility | mobile | 2 | 2 | 88 | 23 | 8 s | none |
 | developer.mozilla.org/en-US/ | desktop | 1 | 12 | 63 | 18 | 12 s | none |
 | developer.mozilla.org/en-US/ | mobile | 1 | 12 | 54 | 3 | 6 s | none |
-| w3.org/WAI/ | desktop | – | – | – | – | 2 s | Didn’t load: The page answered 403 |
-| w3.org/WAI/ | mobile | – | – | – | – | 2 s | Didn’t load: The page answered 403 |
-| screwfix.com | desktop | 7 | 48 | 132 | 67 | 14 s | none |
-| screwfix.com | mobile | 3 | 10 | 57 | 42 | 13 s | none |
-| allbirds.co.uk | desktop | 4 | 5 | 30 | 35 | 23 s | none |
+| design-system.service.gov.uk | desktop | 1 | 1 | 76 | 29 | 7 s | none |
+| design-system.service.gov.uk | mobile | 0 | 0 | 48 | 1 | 5 s | none |
+| screwfix.com | desktop | 7 | 48 | 132 | 78 | 14 s | none |
+| screwfix.com | mobile | 3 | 10 | 57 | 43 | 11 s | none |
+| allbirds.co.uk | desktop | 4 | 5 | 30 | 35 | 24 s | none |
 | allbirds.co.uk | mobile | 3 | 5 | 27 | 17 | 10 s | none |
-| johnlewis.com | desktop | 2 | 2 | 54 | 58 | 22 s | none |
-| johnlewis.com | mobile | 0 | 0 | 22 | 3 | 11 s | none |
-| ikea.com/gb/en/ | desktop | 5 | 9 | 53 | 112 | 27 s | none |
-| ikea.com/gb/en/ | mobile | 0 | 0 | 50 | 90 | 14 s | none |
-| nhs.uk | desktop | 0 | 0 | 44 | 28 | 10 s | none |
+| johnlewis.com | desktop | 0 | 0 | 31 | 15 | 18 s | none |
+| johnlewis.com | mobile | 1 | 1 | 44 | 44 | 11 s | none |
+| ikea.com/gb/en/ | desktop | 5 | 9 | 54 | 112 | 27 s | none |
+| ikea.com/gb/en/ | mobile | 0 | 0 | 49 | 91 | 15 s | none |
+| nhs.uk | desktop | 0 | 0 | 64 | 28 | 9 s | none |
 | nhs.uk | mobile | 0 | 0 | 53 | 4 | 8 s | none |
-| github.com | desktop | 4 | 24 | 81 | 229 | 54 s | none |
-| github.com | mobile | 3 | 10 | 64 | 116 | 20 s | none |
+| github.com | desktop | 4 | 24 | 81 | 203 | 41 s | none |
+| github.com | mobile | 3 | 10 | 63 | 119 | 20 s | none |
 
 "To check by hand" counts elements a check couldn't decide on its own; the app lists them for a person to look at and never counts them as failures.
 
@@ -47,13 +47,12 @@ Rules starting `pw-` are PerfWatch's own; the rest are axe-core's.
 
 | Rule | Level | What it checks | Page scans | Elements | Where |
 |---|---|---|---:|---:|---|
-| `label-content-name-mismatch` | A | Elements must have their visible text as part of their accessible name | 9 | 68 | bbc.co.uk, en.wikipedia.org/wiki/Web_accessibility (desktop), screwfix.com, johnlewis.com (desktop), ikea.com/gb/en/ (desktop), github.com |
+| `label-content-name-mismatch` | A | Elements must have their visible text as part of their accessible name | 9 | 68 | bbc.co.uk, en.wikipedia.org/wiki/Web_accessibility (desktop), screwfix.com, johnlewis.com (mobile), ikea.com/gb/en/ (desktop), github.com |
 | `target-size` | AA | All touch targets must be 24px large, or leave sufficient space | 7 | 48 | en.wikipedia.org/wiki/Web_accessibility (desktop), developer.mozilla.org/en-US/, screwfix.com, github.com |
 | `pw-contrast-pixels` | AA | Text needs a contrast of at least 4.5:1 with what’s behind it, 3:1 when large (PerfWatch check: text over images or gradients, measured from the page’s pixels) | 4 | 20 | screwfix.com, allbirds.co.uk |
 | `pw-text-spacing` | AA | Text must not be cut off when people increase line, letter and word spacing (PerfWatch check) | 3 | 16 | en.wikipedia.org/wiki/Web_accessibility (desktop), screwfix.com (desktop), github.com (desktop) |
-| `pw-hover-content` | AA | Content shown on hover or focus must close with Escape, stay while the pointer is over it, and not vanish by itself (PerfWatch check) | 3 | 3 | allbirds.co.uk (desktop), johnlewis.com (desktop), ikea.com/gb/en/ (desktop) |
 | `link-in-text-block` | A | Links must be distinguishable without relying on color | 2 | 4 | en.wikipedia.org/wiki/Web_accessibility |
-| `frame-title` | A | Frames must have an accessible name | 2 | 3 | bbc.co.uk |
+| `pw-hover-content` | AA | Content shown on hover or focus must close with Escape, stay while the pointer is over it, and not vanish by itself (PerfWatch check) | 2 | 2 | allbirds.co.uk (desktop), ikea.com/gb/en/ (desktop) |
 | `pw-reflow` | AA | Content must fit 320 CSS pixels wide without scrolling sideways (PerfWatch check) | 2 | 2 | allbirds.co.uk (mobile), github.com (mobile) |
 | `pw-focus-obscured` | AA | Focused elements must not be hidden behind sticky headers, footers or banners (PerfWatch check) | 1 | 25 | screwfix.com (desktop) |
 | `color-contrast` | AA | Elements must meet minimum color contrast ratio thresholds | 1 | 15 | en.wikipedia.org/wiki/Web_accessibility (desktop) |
@@ -68,20 +67,62 @@ Rules starting `pw-` are PerfWatch's own; the rest are axe-core's.
 | `label` | A | Form elements must have labels | 1 | 1 | en.wikipedia.org/wiki/Web_accessibility (mobile) |
 | `pw-autocomplete-purpose` | AA | Fields that ask for the person’s own details need the right autocomplete value, so browsers can fill them in (PerfWatch check: what a field asks for, from its type, name and label) | 1 | 1 | allbirds.co.uk (desktop) |
 | `pw-keyboard-trap` | A | Keyboard focus must be able to move away from every element (PerfWatch check: Tab stayed put) | 1 | 1 | ikea.com/gb/en/ (desktop) |
+| `pw-link-purpose` | A | A link’s purpose must be clear from its text, or its text with the sentence, list item, table cell or heading around it (PerfWatch check: links like “read more” or “click here”; English pages only) | 1 | 1 | design-system.service.gov.uk (desktop) |
 | `pw-non-text-contrast` | AA | Form field edges, icons and focus indicators need a contrast of at least 3:1 with what’s next to them (PerfWatch check) | 1 | 1 | screwfix.com (desktop) |
 | `pw-on-input` | A | Changing a select, checkbox or radio button must not load a page or submit a form by itself (PerfWatch check: requests blocked, nothing sent) | 1 | 1 | allbirds.co.uk (desktop) |
-| `pw-target-size-enhanced` | AAA | Controls should be at least 44 by 44 CSS pixels (PerfWatch check; links in a sentence and controls the browser draws are exempt) | 20 | 495 | gov.uk, bbc.co.uk, en.wikipedia.org/wiki/Web_accessibility, developer.mozilla.org/en-US/, screwfix.com, allbirds.co.uk, johnlewis.com, ikea.com/gb/en/, nhs.uk, github.com |
-| `color-contrast-enhanced` | AAA | Elements must meet enhanced color contrast ratio thresholds | 16 | 723 | gov.uk, bbc.co.uk (desktop), en.wikipedia.org/wiki/Web_accessibility, developer.mozilla.org/en-US/, screwfix.com, johnlewis.com (desktop), ikea.com/gb/en/, nhs.uk, github.com |
-| `pw-contrast-pixels-enhanced` | AAA | Text needs a contrast of at least 7:1 with what’s behind it, 4.5:1 when large (PerfWatch check: text over images or gradients, measured from the page’s pixels) | 8 | 58 | en.wikipedia.org/wiki/Web_accessibility, screwfix.com, allbirds.co.uk, github.com |
-| `pw-visual-presentation` | AAA | Paragraphs should not be justified, should have line spacing of at least 1.5, and lines of no more than 80 characters (PerfWatch check) | 4 | 36 | bbc.co.uk (desktop), developer.mozilla.org/en-US/ (desktop), nhs.uk (desktop), github.com (desktop) |
-| `pw-link-purpose-only` | AAA | A link’s text should say where it goes on its own (PerfWatch check: links like “read more”, and the same text going to different places; English pages only) | 4 | 18 | screwfix.com (desktop), johnlewis.com (desktop), ikea.com/gb/en/ (desktop), github.com (desktop) |
+| `pw-target-size-enhanced` | AAA | Controls should be at least 44 by 44 CSS pixels (PerfWatch check; links in a sentence and controls the browser draws are exempt) | 22 | 523 | gov.uk, bbc.co.uk, en.wikipedia.org/wiki/Web_accessibility, developer.mozilla.org/en-US/, design-system.service.gov.uk, screwfix.com, allbirds.co.uk, johnlewis.com, ikea.com/gb/en/, nhs.uk, github.com |
+| `color-contrast-enhanced` | AAA | Elements must meet enhanced color contrast ratio thresholds | 18 | 769 | gov.uk, bbc.co.uk (desktop), en.wikipedia.org/wiki/Web_accessibility, developer.mozilla.org/en-US/, design-system.service.gov.uk, screwfix.com, johnlewis.com (mobile), ikea.com/gb/en/, nhs.uk, github.com |
+| `pw-focus-appearance` | AAA | The focus indicator should be at least 2 CSS pixels thick around the element and have a contrast of at least 3:1 with how it looked before (PerfWatch check: outlines and borders measured on each element Tab reaches; the browser’s own focus ring is exempt) | 7 | 72 | gov.uk (desktop), bbc.co.uk (desktop), en.wikipedia.org/wiki/Web_accessibility (desktop), design-system.service.gov.uk (desktop), ikea.com/gb/en/ (desktop), nhs.uk (desktop), github.com (desktop) |
+| `pw-contrast-pixels-enhanced` | AAA | Text needs a contrast of at least 7:1 with what’s behind it, 4.5:1 when large (PerfWatch check: text over images or gradients, measured from the page’s pixels) | 7 | 55 | en.wikipedia.org/wiki/Web_accessibility, screwfix.com, allbirds.co.uk, github.com (mobile) |
+| `pw-visual-presentation` | AAA | Paragraphs should not be justified, should have line spacing of at least 1.5, and lines of no more than 80 characters (PerfWatch check) | 5 | 43 | bbc.co.uk (desktop), developer.mozilla.org/en-US/ (desktop), design-system.service.gov.uk (desktop), nhs.uk (desktop), github.com (desktop) |
+| `pw-link-purpose-only` | AAA | A link’s text should say where it goes on its own (PerfWatch check: links like “read more”, and the same text going to different places; English pages only) | 5 | 19 | design-system.service.gov.uk (desktop), screwfix.com (desktop), johnlewis.com (desktop), ikea.com/gb/en/ (desktop), github.com (desktop) |
 | `pw-focus-obscured-enhanced` | AAA | Focused elements should not be even partly hidden behind sticky headers, footers or banners (PerfWatch check) | 3 | 30 | bbc.co.uk (desktop), screwfix.com (desktop), allbirds.co.uk (desktop) |
+
+## GOV.UK's accessibility tool audit
+
+GDS's [accessibility tool audit](https://alphagov.github.io/accessibility-tool-audit/) has 142 test pages, each with one accessibility barrier put there on purpose, and published how 13 tools did on them in 2018. Each week we scan every test page at desktop size. A test counts as found when a rule about that barrier fails, and flagged when a rule about it asks a person to check; a rule failing on the page for another reason doesn't count. Which rules count for each test is in [`lab-worker/benchmark.json`](https://github.com/benwake1/perfwatch/blob/main/lab-worker/benchmark.json).
+
+| Tool | Found | Found or flagged |
+|---|---:|---:|
+| **PerfWatch, 2026-12-08** | **48 (34%)** | **68 (48%)** |
+| SortSite (2018) | 35% | 35% |
+| Tenon (2018) | 32% | 34% |
+| axe (2018) | 29% | 30% |
+| FAE (2018) | 25% | 50% |
+| WAVE (2018) | 19% | 40% |
+
+The 2018 figures come from GDS's `tests.json`, scored the same way.
+
+Found here and by no tool in 2018: Focus not visible; Inadequate line height used; Long lines of text; Form control that changes context without warning; Inadequately-sized clickable targets found; Keyboard trap; Dropdown navigation - only the top level items receive focus; Tooltips don't receive keyboard focus; visibility:hidden used to visually hide content when it should be available to screenreader; display:none used to visually hide content when it should be available to screenreader.
+
+<details><summary>Not found or flagged: 74</summary>
+
+- **Content:** Content identified by location; Plain language is not used; Content is not in correct reading order in source code
+- **Page Layout:** Wide page forces users to scroll horizontally
+- **Colour and Contrast:** Colour alone is used to convey content
+- **Typography:** All caps text found; Italics used on long sections of text; Very small text found
+- **Language of content:** Text language changed without required change in direction; lang attribute not used to identify change of language; Text language is in the wrong direction; html element has lang attribute set to wrong language; lang attribute used to identify change of language, but with wrong language
+- **Page Title:** Inappropriate page title
+- **Headings:** Text formatting used instead of an actual heading
+- **Lists:** List not marked up as a list
+- **Tables:** Table with column headers and double row headers; Table has no scope attributes; Table with inconsistent numbers of columns in rows; Table is missing a caption; Table with some empty cells
+- **Images:** Image has alt and title that are different; Image with presentation role has non-empty alt; Background image that conveys information does not have a text alternative; Image has empty alt and non-empty title; A distraction is present, an animated gif; Image that conveys information has an empty alt attribute; Image that conveys information has inappropriate alt text; Image with partial text alternative
+- **Multimedia:** Flashing content doesn't have warning
+- **Links:** Link to javascript, invalid hypertext reference; Link launches new window with no warning; Links not separated by printable characters; Link text with identical title; Links to a sound file, no transcript; Link to PDF does not include information on file format and file size; Link to #, invalid hypertext reference; Link text does not make sense out of context; Link not clearly identifiable and distinguishable from surrounding text; Link to a multimedia file, no transcript; Link to an image, no text alternative
+- **Buttons:** Uninformative alt attribute value on image button
+- **Forms:** Error messages - no suggestion for corrections given, e.g. required format; Left aligned form labels with too much white space; Group of radio buttons not enclosed in a fieldset; Fieldset without a legend; Empty legend; Group of check boxes not enclosed in a fieldset; Non-unique field label found; Field hint not associated with input; Placeholder no label; Errors are not identified
+- **Keyboard Access:** Alert shows for a short time; Lightbox - close button doesn't receive focus; Focus order in wrong order; Keyboard focus assigned to a non focusable element using tabindex=0; Lightbox - ESC key doesn't close the lightbox; Accesskey attribute used; Lightbox - focus is not moved immediately to lightbox; Lightbox - focus is not retained within the lightbox
+- **Frames:** iframe title attribute does not describe the content or purpose of the iframe
+- **CSS:** Content is not readable and functional when text is increased; Non-decorative content inserted using CSS; Page zoom - boxes that don't expand with the text
+- **HTML:** Duplicate id; Article element used to mark-up an element that's not an article/blog post etc.; Empty paragraph; Deprecated center element; Object not embedded accessibly - wmode parameter not set to window; Spacer image found; Inline style adds colour; Start and close tags don't match; PRE element without CODE element inside it; Deprecated font element
+
+</details>
 
 ## History
 
 | Run | Scanner code | axe-core | Pages loaded | Elements failing (A, AA) | Elements failing AAA | To check by hand | Average scan time |
 |---|---|---|---:|---:|---:|---:|---:|
-| [2026-12-08](runs/2026-12-08.jsonl) | [`e0dcd22`](https://github.com/benwake1/perfwatch/commit/e0dcd2234b47ddee58aea2e2705a6bf8ff0418aa) | 4.14.0 | 20 of 22 | 230 | 1360 | 1485 | 18 s |
+| [2026-12-08](runs/2026-12-08.jsonl) | [`7ed93d7`](https://github.com/benwake1/perfwatch/commit/7ed93d715ba3389def62d7b1e58caca1296272e1) | 4.14.0 | 22 of 22 | 227 | 1511 | 1524 | 16 s |
 
 ## The data
 
