@@ -219,7 +219,13 @@ function LabCard({
       id={labAnchor(r.device, r.path)}
       title={
         <span className="flex flex-wrap items-center gap-2">
-          <a href={String(r.url)} target="_blank" rel="noopener" aria-label={homeLabel(r.path)} className="break-all hover:underline">
+          <a
+            href={String(r.url)}
+            target="_blank"
+            rel="noopener"
+            aria-label={homeLabel(r.path)}
+            className="break-all hover:underline"
+          >
             {r.path}
           </a>
           <Tag>{r.device}</Tag>
