@@ -1,3 +1,4 @@
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ReactNode } from "react";
 import { useForm, usePage } from "@inertiajs/react";
 import { AppShell } from "@/layouts/AppShell";
@@ -64,7 +65,8 @@ type Edit = Common &
     exists: true;
     snippet: string;
     deployCmd: string;
-    workflow: string;
+    ci: { github: string; bitbucket: string };
+    ciScript: string;
     pageTypes: string[];
     templates: {
       id: number;
@@ -196,17 +198,51 @@ export default function SiteSettings(props: Create | Edit) {
           <CopyBlock text={p.deployCmd} />
           <details className="group">
             <summary className="cursor-pointer text-sm text-primary hover:underline">
-              Or use a ready-made GitHub Actions workflow
+              Or use a ready-made CI config
             </summary>
             <div className="mt-2 grid gap-2">
               <Hint>
                 Marks each release pushed to <Code>main</Code>
-                {p.workflow.includes("staging check")
-                  ? ", after lab-testing your staging site and failing the run if it misses your budgets"
-                  : ". Add a staging host under Staging checks to have it lab-test staging first"}
-                . Save the deploy token as a repository secret named <Code>PERFWATCH_TOKEN</Code>.
+                {p.ci.github.includes("staging-check")
+                  ? ", and lab-tests your staging site on each pull request, reporting on the pull request and failing the run if it misses your budgets"
+                  : ". Add a staging host under Staging checks to have it lab-test staging on pull requests too"}
+                .
               </Hint>
-              <CopyBlock text={p.workflow} />
+              <Tabs defaultValue="github" className="min-w-0 gap-3">
+                <TabsList>
+                  <TabsTrigger value="github">GitHub</TabsTrigger>
+                  <TabsTrigger value="bitbucket">Bitbucket</TabsTrigger>
+                  <TabsTrigger value="other">Other CI</TabsTrigger>
+                </TabsList>
+                <TabsContent value="github" className="grid gap-2">
+                  <Hint>
+                    Save the deploy token as a repository secret named <Code>PERFWATCH_TOKEN</Code>. The result is
+                    commented on the pull request with the workflow's own token.
+                  </Hint>
+                  <CopyBlock text={p.ci.github} />
+                </TabsContent>
+                <TabsContent value="bitbucket" className="grid gap-2">
+                  <Hint>
+                    Add the deploy token as a secured repository variable named <Code>PERFWATCH_TOKEN</Code>. The result
+                    shows in the pull request's Reports panel and Tests tab. For a comment too, add{" "}
+                    <Code>PERFWATCH_BITBUCKET_TOKEN</Code>: an access token with pull request write access, or an
+                    Atlassian API token with <Code>PERFWATCH_BITBUCKET_USER</Code> set to its account's email.
+                  </Hint>
+                  <CopyBlock text={p.ci.bitbucket} />
+                </TabsContent>
+                <TabsContent value="other" className="grid gap-2">
+                  <Hint>
+                    Any CI system that can run a shell script: set <Code>PERFWATCH_URL</Code>,{" "}
+                    <Code>PERFWATCH_TOKEN</Code> and, to check staging, <Code>PERFWATCH_BASE_URL</Code>, then run the
+                    script. Or use the image <Code>ghcr.io/benwake1/perfwatch-ci:1</Code>, which has it as{" "}
+                    <Code>perfwatch</Code>. It writes <Code>perfwatch-report/junit.xml</Code> for your CI's test report
+                    and exits 1 when the check fails.
+                  </Hint>
+                  <CopyBlock
+                    text={`curl -fsS ${p.ciScript} -o perfwatch.sh\nsh perfwatch.sh check   # or: sh perfwatch.sh deploy`}
+                  />
+                </TabsContent>
+              </Tabs>
             </div>
           </details>
         </div>

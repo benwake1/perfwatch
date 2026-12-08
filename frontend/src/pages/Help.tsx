@@ -343,7 +343,8 @@ function content(t: Thresholds): Group[] {
           body: [
             "A check runs the site’s lab pages on another host, usually staging, and compares each with production’s recent lab tests of the same page. A page fails when it’s clearly slower than production (the same rules as lab alerts) or over a budget.",
             "Start one from the Staging checks page, or from your CI pipeline: the page has a ready-made shell step that starts a check, waits, and fails the build if the check fails. It uses the site’s deploy token.",
-            "There's also a GitHub Action in PerfWatch's `integrations/github-action` folder, and Site settings shows a ready-made GitHub workflow that marks each release and, once a staging host is set, checks staging first.",
+            "Site settings → Install has ready-made configs for GitHub and Bitbucket that mark each release and, once a staging host is set, check staging on each pull request. On GitHub the result is a pull request comment, updated on each push, plus the job summary. On Bitbucket it's a Code Insights report and a test report on the pull request, and a comment too if you add PERFWATCH_BITBUCKET_TOKEN.",
+            "Any other CI system can run the same script: fetch it from your PerfWatch at /ci/perfwatch.sh, or use the ghcr.io/benwake1/perfwatch-ci image. It writes a JUnit file your CI can show and fails the job when the check fails.",
             "Staging hosts and their login are set by an admin on the same page. If staging is behind HTTP basic auth, add the username and password there; the test browser only ever sends them to the staging hosts listed, never to production or third parties. The password is stored encrypted and never shown again.",
           ],
         },
