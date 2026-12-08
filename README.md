@@ -255,7 +255,7 @@ Install-wide pages for admins: **Users**, **Settings** (CrUX key, email, Slack/T
 
 Alerts: a weekly summary email and regression alerts per person (Account page), plus a Slack, Teams, Discord or other webhook for the whole install, and optionally one per site (Site settings) used as well as or instead of it. Alerts cover real-visitor slowdowns, lab regressions, outages, expiring certificates, and lab budgets or field targets that go from met to missed (once, then again when they're met). Missed targets and budgets also show as notices on the Overview, and missed targets in the weekly email.
 
-Pages and Lab tests download as CSV with the current filters. Single-page-app route changes (soft navigations, Chrome 151+) can be tracked per site. For CI, `integrations/github-action` marks releases or runs a staging check and fails the job when it fails. The monthly client report can be emailed as a PDF on the 1st of each month (Site settings → Monthly report by email). Alert webhooks may only post to public addresses unless `WEBHOOK_ALLOW_PRIVATE=true`. Likewise the lab refuses private and internal addresses (localhost, 10.x, 192.168.x, cloud metadata, Docker services, and names that resolve to them) for every page and file it loads; list a staging host on a private network in `LAB_ALLOW_PRIVATE_HOSTS`.
+Pages and Lab tests download as CSV with the current filters. Single-page-app route changes (soft navigations, Chrome 151+) can be tracked per site. For CI, `integrations/ci/perfwatch.sh` marks releases or runs a staging check, fails the job when it fails, and reports on the pull request; see [integrations/ci](integrations/ci/README.md) for GitHub, Bitbucket and other CI systems. The monthly client report can be emailed as a PDF on the 1st of each month (Site settings → Monthly report by email). Alert webhooks may only post to public addresses unless `WEBHOOK_ALLOW_PRIVATE=true`. Likewise the lab refuses private and internal addresses (localhost, 10.x, 192.168.x, cloud metadata, Docker services, and names that resolve to them) for every page and file it loads; list a staging host on a private network in `LAB_ALLOW_PRIVATE_HOSTS`.
 
 Custom dimensions label page views (`PerfWatch.dimension('plan', 'pro')` or `<meta name="perfwatch:dim:plan" content="pro">`, up to 5) and work as a filter on every dashboard. Keep personal data out of them. The Install page has the snippets.
 
@@ -298,7 +298,7 @@ frontend/            Dashboard pages (React, Inertia, shadcn/ui, Recharts)
 rum/                 rum.js source (web-vitals 6 attribution build + LoAF), bundled with esbuild
 lab-worker/          Lighthouse worker
 deploy/              Server setup, update and backup scripts
-integrations/        GitHub Action for release markers and staging checks
+integrations/        CI script, image and GitHub Action for release markers and staging checks
 ```
 
 ## Useful commands

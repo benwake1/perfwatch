@@ -7,7 +7,7 @@ use App\Models\Site;
 use App\Models\User;
 use Tests\TestCase;
 
-/** CSV downloads of Pages and Lab tests, and the ready-made GitHub workflow. */
+/** CSV downloads of Pages and Lab tests, and the ready-made CI configs. */
 class ExportTest extends TestCase
 {
     private function rows(string $csv): array
@@ -78,15 +78,24 @@ class ExportTest extends TestCase
         $this->actingAs($this->admin());
         $props = fn () => $this->get(route('site.settings', $site))->assertOk()->viewData('page')['props'];
 
-        $wf = $props()['workflow'];
-        $this->assertStringContainsString('/api/deploys', $wf);
-        $this->assertStringContainsString('${{ secrets.PERFWATCH_TOKEN }}', $wf);
-        $this->assertStringNotContainsString($site->deploy_token, $wf);
-        $this->assertStringNotContainsString('staging check', $wf);
+        $ci = $props()['ci'];
+        foreach (['github', 'bitbucket'] as $provider) {
+            $this->assertStringContainsString(rtrim(config('app.url'), '/'), $ci[$provider]);
+            $this->assertStringNotContainsString($site->deploy_token, $ci[$provider]);
+            $this->assertStringNotContainsString('staging', $ci[$provider]);
+            $this->assertIsArray(\Symfony\Component\Yaml\Yaml::parse($ci[$provider]));
+        }
+        $this->assertStringContainsString('${{ secrets.PERFWATCH_TOKEN }}', $ci['github']);
 
         $site->update(['staging_hosts' => ['staging.shop.example']]);
-        $wf = $props()['workflow'];
-        $this->assertStringContainsString('base_url=https://staging.shop.example', $wf);
-        $this->assertStringContainsString('= passed ]', $wf);
+        $ci = $props()['ci'];
+        $gh = \Symfony\Component\Yaml\Yaml::parse($ci['github']);
+        $this->assertSame('check', $gh['jobs']['staging-check']['steps'][0]['with']['mode']);
+        $this->assertSame('https://staging.shop.example', $gh['jobs']['staging-check']['steps'][0]['with']['base-url']);
+        $this->assertSame('write', $gh['jobs']['staging-check']['permissions']['pull-requests']);
+        $this->assertArrayHasKey('pull_request', $gh['on']);
+        $bb = \Symfony\Component\Yaml\Yaml::parse($ci['bitbucket']);
+        $this->assertContains('export PERFWATCH_BASE_URL=https://staging.shop.example', $bb['pipelines']['pull-requests']['**'][0]['step']['script']);
+        $this->assertContains('perfwatch deploy', $bb['pipelines']['branches']['main'][0]['step']['script']);
     }
 }

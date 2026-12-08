@@ -56,6 +56,8 @@ RUN composer require "laravel/socialite:^5.0" "inertiajs/inertia-laravel:^3.0" "
 COPY src/ /app/
 # Not in public/: /rum.js is a route that puts the site's settings in front of it.
 COPY --from=rum /rum/dist/rum.js /app/resources/rum/rum.js
+# The CI script, served at /ci/perfwatch.sh.
+COPY integrations/ci/perfwatch.sh /app/resources/ci/perfwatch.sh
 COPY --from=frontend /frontend/dist /app/public/build
 # The ClickHouse tables, created by "php artisan perf:schema" when the app starts.
 COPY docker/clickhouse/init.sql /app/database/clickhouse/schema.sql
