@@ -204,7 +204,7 @@ export default function SiteSettings(props: Create | Edit) {
               <Hint>
                 Marks each release pushed to <Code>main</Code>
                 {p.ci.github.includes("staging-check")
-                  ? ", and lab-tests your staging site on each pull request, reporting on the pull request and failing the run if it misses your budgets"
+                  ? ", and lab-tests your staging site on each pull request, reporting on the pull request and failing the run if it misses your budgets. The check tests whatever staging serves, so put it after the step that deploys the pull request to staging"
                   : ". Add a staging host under Staging checks to have it lab-test staging on pull requests too"}
                 .
               </Hint>

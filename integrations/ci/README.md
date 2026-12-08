@@ -10,6 +10,13 @@
 
 Site settings → Install in PerfWatch shows each config with your address and staging host filled in.
 
+## How it fits your release
+
+It's two steps, at two points in your pipeline:
+
+1. **Before release: check staging.** On a pull request, your pipeline deploys the change to staging, then runs `perfwatch.sh check`. PerfWatch lab-tests whatever staging is serving at that moment and compares it with production. It doesn't deploy anything itself and can't tell which code staging is running, so run the check after your staging deploy has finished, and don't let another branch deploy to the same staging in between.
+2. **On release: mark it.** When the change is merged to `main` (or `master`) and deployed to live, run `perfwatch.sh deploy`. That puts a release marker on PerfWatch's charts, and its release verdict then compares real visitors before and after. That is the measure of what the change did to live; the staging check is a lab prediction made before it.
+
 ## Setting it up
 
 1. Copy the site's deploy token from Site settings → Install, and save it in your CI as a secret named `PERFWATCH_TOKEN`.

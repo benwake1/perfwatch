@@ -4,6 +4,8 @@ Marks a release in PerfWatch, or lab-tests a staging build, comments the result 
 
 Save the site's deploy token (Site settings → Install) as a repository secret named `PERFWATCH_TOKEN`.
 
+It's built for two points in a pipeline: `check` mode tests staging on a pull request, after your workflow has deployed the change there; `deploy` mode marks the release once it's merged and live, and PerfWatch's release verdict then measures what it did for real visitors. The check tests whatever staging serves when it runs, so it must come after your staging deploy. See [integrations/ci](../ci/README.md#how-it-fits-your-release).
+
 ## Mark a release
 
 ```yaml

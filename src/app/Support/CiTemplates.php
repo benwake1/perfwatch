@@ -23,8 +23,9 @@ class CiTemplates
         $staging = $site->staging_hosts[0] ?? null;
         $check = $staging ? <<<YAML
 
-  # Lab-tests staging and comments the result on the pull request. Run it after
-  # the step that deploys the pull request to staging.
+  # Before release: lab-tests staging and comments the result on the pull request.
+  # It tests whatever staging serves, so it must run after the step that deploys
+  # this pull request to staging (add that step, or a needs: on that job).
   staging-check:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -50,6 +51,8 @@ on:
     branches: [main]$on
 jobs:$check
 
+  # On release: marks it in PerfWatch, whose release verdict then compares real
+  # visitors before and after. Run it after your live deploy.
   release:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -67,9 +70,10 @@ YAML;
         $staging = $site->staging_hosts[0] ?? null;
         $check = $staging ? <<<YAML
 
-  # Lab-tests staging on each pull request. The result shows in the pull request's
+  # Before release: lab-tests staging on each pull request. The result shows in the pull request's
   # Reports panel and Tests tab; with PERFWATCH_BITBUCKET_TOKEN it's a comment too.
-  # Run it after the step that deploys the pull request to staging.
+  # It tests whatever staging serves, so it must run after the step that deploys
+  # this pull request to staging.
   pull-requests:
     '**':
       - step:
@@ -88,6 +92,8 @@ YAML : '';
 # deploy token, and tick Secured.$comment
 pipelines:$check
 
+  # On release: marks it in PerfWatch, whose release verdict then compares real
+  # visitors before and after. Run it after your live deploy.
   branches:
     main:
       - step:
