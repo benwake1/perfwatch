@@ -37,10 +37,15 @@ export function LinkRow({
   );
 }
 
+/** A link whose text is only "/" (the home page's path) is read as "slash": say what it is too. */
+export function homeLabel(text: ReactNode): string | undefined {
+  return text === "/" ? "/ (home page)" : undefined;
+}
+
 export function RowLink({ href, children }: { href?: string | null; children: ReactNode }) {
   if (!href) return <>{children}</>;
   return (
-    <AppLink href={href} className="hover:underline focus-visible:underline">
+    <AppLink href={href} aria-label={homeLabel(children)} className="hover:underline focus-visible:underline">
       {children}
     </AppLink>
   );

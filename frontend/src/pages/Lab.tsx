@@ -6,6 +6,7 @@ import { usePage } from "@inertiajs/react";
 import { AppShell } from "@/layouts/AppShell";
 import { ChartFrame, TipBox, TipRow, markerLines } from "@/components/chart-kit";
 import { Empty, Hint, PostButton, Section, Tag } from "@/components/kit";
+import { homeLabel } from "@/components/tables";
 import { LowSample, RatingPill, SHAPE, TEXT } from "@/components/rating";
 import { AppLink } from "@/components/app-link";
 import { ChartContainer, ChartLegend, ChartLegendContent } from "@/components/ui/chart";
@@ -218,7 +219,7 @@ function LabCard({
       id={labAnchor(r.device, r.path)}
       title={
         <span className="flex flex-wrap items-center gap-2">
-          <a href={String(r.url)} target="_blank" rel="noopener" className="break-all hover:underline">
+          <a href={String(r.url)} target="_blank" rel="noopener" aria-label={homeLabel(r.path)} className="break-all hover:underline">
             {r.path}
           </a>
           <Tag>{r.device}</Tag>
