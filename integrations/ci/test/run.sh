@@ -15,7 +15,7 @@ export MOCK_STATE
 mkdir -p "$MOCK_STATE"
 php -S "127.0.0.1:$port" "$here/mock.php" > "$work/server.log" 2>&1 &
 server=$!
-trap 'kill $server 2> /dev/null; wait $server 2> /dev/null; rm -rf "$work"' EXIT
+trap 'kill $server 2> /dev/null; wait $server 2> /dev/null || true; rm -rf "$work"' EXIT
 i=0
 until curl -s -o /dev/null "$base/"; do
     i=$((i + 1))
