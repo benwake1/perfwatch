@@ -432,9 +432,30 @@ class AccessibilityTest extends TestCase
         $run->tool(\App\Mcp\Tools\StartAccessibilityScan::class, ['site' => $site->id])->assertOk()->assertSee('already running');
         $this->assertCount(4, $this->queued);
         $run->tool(\App\Mcp\Tools\GetTaskResult::class, ['site' => $site->id, 'task_id' => $id])->assertOk()->assertSee('0 of 4 done');
+        $res = $read->tool(\App\Mcp\Tools\Accessibility::class, ['site' => $site->id])->assertOk()->assertSee('A newer scan is running (0 of 4');
+        $data = (fn () => $this->response->toArray())->call($res)['result']['structuredContent'];
+        $this->assertSame(['task_id' => $id, 'done' => 0, 'expected' => 4], array_intersect_key($data['running_scan'], array_flip(['task_id', 'done', 'expected'])));
+        $this->assertSame($task->id, $data['scan']['task_id'], 'the grades still come from the last finished scan');
         $res = $run->tool(\App\Mcp\Tools\StartStagingCheck::class, ['site' => $site->id, 'base_url' => 'https://staging.shop.example', 'accessibility' => true])->assertOk();
         $check = LabTask::findOrFail((fn () => $this->response->toArray())->call($res)['result']['structuredContent']['task_id']);
         $this->assertSame(\App\Support\A11y\Gate::KIND, LabTask::findOrFail($check->spec['a11y'])->kind);
+    }
+
+    public function test_the_mcp_tool_reads_a_scan_whose_pages_are_all_in_without_waiting_for_get_task_result(): void
+    {
+        $site = $this->site();
+        $viewer = $this->viewer();
+        $read = \App\Mcp\PerfWatchServer::actingAs($viewer->withAccessToken($viewer->createToken('r', ['mcp:read'])->accessToken));
+        $task = $this->task($site, 'running');
+        $read->tool(\App\Mcp\Tools\Accessibility::class, ['site' => $site->id])->assertOk()->assertSee('One is running now (0 of 2');
+
+        $this->scanRow($task, '/', 'desktop', [self::IMAGE_ALT]);
+        $this->scanRow($task, '/', 'mobile', [self::IMAGE_ALT]);
+        $res = $read->tool(\App\Mcp\Tools\Accessibility::class, ['site' => $site->id])->assertOk()->assertSee('not legal advice');
+        $data = (fn () => $this->response->toArray())->call($res)['result']['structuredContent'];
+        $this->assertSame($task->id, $data['scan']['task_id']);
+        $this->assertArrayNotHasKey('running_scan', $data);
+        $this->assertSame('done', $task->fresh()->status);
     }
 
     public function test_the_client_report_has_an_accessibility_page_from_the_latest_scan(): void
