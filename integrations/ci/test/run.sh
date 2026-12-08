@@ -84,14 +84,14 @@ check "prints the result" 'grep -q "PASS /basket" "$work/out"'
 
 echo "# GitHub pull request, failed"
 reset failed
-printf '{"pull_request":{"number":5}}' > "$work/event.json"
+printf '{"pull_request":{"number":5,"head":{"sha":"def456"}}}' > "$work/event.json"
 summary="$work/summary.md"
 outputs="$work/outputs"
 : > "$summary"
 : > "$outputs"
 ENV="GITHUB_ACTIONS=true GITHUB_SHA=abc123 GITHUB_REPOSITORY=o/r GITHUB_EVENT_PATH=$work/event.json GITHUB_TOKEN=gh-token PERFWATCH_GITHUB_API=$base/gh GITHUB_STEP_SUMMARY=$summary GITHUB_OUTPUT=$outputs"
 run 1 check
-check "release defaults to the commit" '[ "$(count '"'"'.path == "/api/checks" and (.body | contains("release=abc123"))'"'"')" = 1 ]'
+check "release defaults to the pull request's own commit, not the merge commit" '[ "$(count '"'"'.path == "/api/checks" and (.body | contains("release=def456"))'"'"')" = 1 ]'
 check "annotates the failure" 'grep -q "::error title=PerfWatch::FAIL /basket" "$work/out"'
 check "adds the job summary" 'grep -q "staging check failed" "$summary"'
 check "sets outputs" 'grep -q "^status=failed" "$outputs" && grep -q "^report_url=http" "$outputs"'

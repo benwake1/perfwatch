@@ -50,6 +50,11 @@ sha=""
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
     ci=github
     sha="${GITHUB_SHA:-}"
+    # On a pull request GITHUB_SHA is a temporary merge commit: name the pull request's own commit.
+    if [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "$GITHUB_EVENT_PATH" ]; then
+        head=$(jq -r '.pull_request.head.sha // empty' "$GITHUB_EVENT_PATH" 2> /dev/null || true)
+        [ -n "$head" ] && sha="$head"
+    fi
 elif [ -n "${BITBUCKET_BUILD_NUMBER:-}" ]; then
     ci=bitbucket
     sha="${BITBUCKET_COMMIT:-}"
