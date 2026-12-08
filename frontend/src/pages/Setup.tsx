@@ -5,10 +5,33 @@ import { Field } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-export default function Setup() {
-  const form = useForm({ name: "", email: "", password: "", password_confirmation: "" });
+export default function Setup({ token = "", locked = false }: { token?: string; locked?: boolean }) {
+  const form = useForm({ name: "", email: "", password: "", password_confirmation: "", token });
   const brandName = useBrandName();
   const set = (k: keyof typeof form.data) => (e: { target: { value: string } }) => form.setData(k, e.target.value);
+  if (locked) {
+    return (
+      <AuthLayout
+        title={`Welcome to ${brandName}`}
+        description="The first admin account is created from the setup link."
+      >
+        <div className="grid gap-3 text-sm">
+          <p>
+            So that nobody else can claim this server, creating the first account needs the link the setup script
+            printed. It ends in <code>/setup?token=…</code>.
+          </p>
+          <p>To print it again, run this on the server, in the PerfWatch folder:</p>
+          <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs" tabIndex={0}>
+            docker compose exec app php artisan perf:setup-link
+          </pre>
+          <p>Or create the admin there and sign in with the password it prints:</p>
+          <pre className="overflow-x-auto rounded-md bg-muted p-3 text-xs" tabIndex={0}>
+            docker compose exec app php artisan perf:user you@example.com --admin
+          </pre>
+        </div>
+      </AuthLayout>
+    );
+  }
   return (
     <AuthLayout
       title={`Welcome to ${brandName}`}
@@ -56,6 +79,11 @@ export default function Setup() {
             onChange={set("password_confirmation")}
           />
         </Field>
+        {form.errors.token && (
+          <p role="alert" className="text-sm text-destructive">
+            {form.errors.token}
+          </p>
+        )}
         <Button type="submit" className="w-full" disabled={form.processing}>
           Create admin account
         </Button>
