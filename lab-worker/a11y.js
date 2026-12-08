@@ -9,7 +9,7 @@ import * as constants from 'lighthouse/core/config/constants.js';
 import { blockedMessage, createGuard } from './ipguard.js';
 import { intercept, withPage } from './tasks.js';
 import { keyboardWalk, pageStates, reflow, resizeText, screenshots, textSpacing } from './a11y-checks.js';
-import { auth, hoverContent, media, onInput, orientation, reducedMotion, startRecorder, statusAtLoad, statusCollect, targetSizeEnhanced } from './a11y-behaviour.js';
+import { auth, hoverContent, judgeMotion, media, motionInTabs, onInput, orientation, reducedMotion, startRecorder, statusAtLoad, statusCollect, targetSizeEnhanced } from './a11y-behaviour.js';
 import { autocompletePurpose, clickables, colourOnly, dialogs, formErrors, gestures, keyShortcuts, labelInNameCheck, nonText, pointerAndMotion, widgetKeys } from './a11y-input.js';
 import { pageSummary, textChecks } from './a11y-text.js';
 import { flashes } from './a11y-flashes.js';
@@ -384,11 +384,19 @@ export async function steady(page) {
 export async function scanPage(url, device, { auth = null, guard: outer = createGuard(), userAgentMarker = 'PerfWatch-Lab', extras = true, interact = true, flashes: recordFlashes = false, heavy = true, tier = null, log = () => {} } = {}) {
   const guard = quietGuard(outer, url);
   return withPage(async (page) => {
-    await intercept(page, { auth, url, guard });
-    await page.setViewport(VIEWPORTS[device] ?? VIEWPORTS.desktop);
-    await page.setUserAgent(`${constants.userAgents[device === 'mobile' ? 'mobile' : 'desktop']} ${userAgentMarker}`);
-    // axe goes in through DevTools, which a page's Content-Security-Policy doesn't block, but its own scripts would be.
-    await page.setBypassCSP(true);
+    const prepare = async (p) => {
+      await intercept(p, { auth, url, guard });
+      await p.setViewport(VIEWPORTS[device] ?? VIEWPORTS.desktop);
+      await p.setUserAgent(`${constants.userAgents[device === 'mobile' ? 'mobile' : 'desktop']} ${userAgentMarker}`);
+      // axe goes in through DevTools, which a page's Content-Security-Policy doesn't block, but its own scripts would be.
+      await p.setBypassCSP(true);
+      return p;
+    };
+    await prepare(page);
+    // Another tab set up the same way (other tabs are guarded too): reduced motion measures there. In a window of its
+    // own, opened in the background: a new tab in this window would put the scanned page behind it, and a page that
+    // isn't in front draws no frames, so screenshots wait and focus goes.
+    const openTab = async () => prepare(await page.browser().newPage({ type: 'window', background: true }));
     let res;
     try {
       res = await page.goto(url, { waitUntil: 'networkidle2', timeout: LOAD_TIMEOUT });
@@ -405,7 +413,7 @@ export async function scanPage(url, device, { auth = null, guard: outer = create
     const results = await runAxe();
     results.signals = { ...results.signals, settled, steady: still };
     const finalUrl = page.url();
-    if (extras) await runExtras(page, device, results, runAxe, log, { interact, flashes: recordFlashes, tier: tierOf({ tier, heavy }), url: finalUrl });
+    if (extras) await runExtras(page, device, results, runAxe, log, { interact, flashes: recordFlashes, tier: tierOf({ tier, heavy }), url: finalUrl, openTab });
     if (guard.quieted.size) results.signals.quieted = [...guard.quieted].sort().slice(0, 20);
     return { results, finalUrl };
   }, { guard });
@@ -445,7 +453,7 @@ export const STEP_MS = 20000;
  * language, reading order), text spacing, then (not light pages) the page
  * zoomed to 200% and links told apart only by colour, pictures of failing elements, changing controls (when
  * the site allows it: `interact`), disclosures, tabs and dialogs used with keys (not light pages),
- * then reduced motion, which reloads the page.
+ * then reduced motion (measured in a tab of its own from the start; without one, a reload here).
  * Then (desktop) form errors when interaction is allowed, a reload if forms
  * were submitted, single-key shortcuts, pointer and motion listeners,
  * gestures (both devices) and non-text contrast. Last, flashes, when the
@@ -454,10 +462,13 @@ export const STEP_MS = 20000;
  * How much of that runs is the page's `tier` (see TIERS): the slow checks look
  * at what a template does, so a scan doesn't repeat them on every page of a type.
  */
-export async function runExtras(page, device, results, runAxe, log = () => {}, { interact = true, flashes: recordFlashes = false, heavy = true, tier = null, url = page.url(), stepMs = STEP_MS } = {}) {
+export async function runExtras(page, device, results, runAxe, log = () => {}, { interact = true, flashes: recordFlashes = false, heavy = true, tier = null, url = page.url(), stepMs = STEP_MS, openTab = null } = {}) {
   const ctx = { url };
   tier = tierOf({ tier, heavy });
   const slow = (step) => (tier === 'full' ? [step] : []);
+  // Reduced motion loads the page in another tab from the start, while the checks below use this one.
+  const motion = device !== 'mobile' && tier === 'full' && openTab ? motionInTabs(openTab, url) : null;
+  motion?.catch(() => {}); // its step reports the error
   // Not on light pages: what a template does when it's used, which earlier pages of the type have shown.
   const used = (...s) => (tier === 'light' ? [] : s);
   results.looked ??= [];
@@ -484,8 +495,12 @@ export async function runExtras(page, device, results, runAxe, log = () => {}, {
       ...used(['screenshots', () => screenshots(page, results)]), states,
       ...(interact ? used(['changing controls', () => onInput(page, results, ctx)], ['form errors', () => formErrors(page, results, ctx)]) : []), collect, ...used(['widget keys', () => widgetKeys(page, results)], ['dialogs', () => dialogs(page, results, ctx)]), ...used(reload),
       ...slow(['key shortcuts', () => keyShortcuts(page, results)]), ['pointer and motion', () => pointerAndMotion(page, results)], swipes,
-      ['non-text contrast', () => nonText(page, results, ctx)], // It measures the page's motion, so on a fresh load: a held-still page doesn't move, and starting it again doesn't bring back everything (Spiegel).
-      ...slow(['reduced motion', async () => { await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 }); await reducedMotion(page, results, ctx); }]),
+      ['non-text contrast', () => nonText(page, results, ctx)],
+      // It measures the page's motion, so on a fresh load: a held-still page doesn't move, and starting it again doesn't
+      // bring back everything (Spiegel). In a scan that's a tab of its own, started with the checks; else a reload here.
+      ...slow(['reduced motion', motion
+        ? async () => judgeMotion(results, await motion)
+        : async () => { await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 }); await reducedMotion(page, results, ctx); }]),
       ...(recordFlashes && tier !== 'light' ? [['flashes', async () => {
         // Only where something moved or there's video or audio: it's the slowest check.
         const media = (results.incomplete ?? []).some((r) => r.id === 'pw-media');
