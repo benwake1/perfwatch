@@ -97,7 +97,7 @@ It runs `latest`, the newest version. To stay on one version until you choose to
 
 ### 7. Create your admin account
 
-Open `https://perf.yourcompany.com` in your browser. The first visit asks you to create the **admin account**. That's you.
+The script ends by printing a **first-visit link**, `https://perf.yourcompany.com/setup?token=…`. Open it in your browser and create the **admin account**. That's you. The link only works until that account exists, so nobody who finds your server first can claim it. Lost it? `docker compose exec app php artisan perf:setup-link` prints it again.
 
 ### 8. Give it your own name (optional)
 
