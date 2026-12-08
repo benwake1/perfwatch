@@ -6,6 +6,7 @@ use App\Models\LabTask;
 use App\Support\A11y\Registry;
 use App\Support\A11y\Scans;
 use App\Support\ClickHouse;
+use App\Support\LabTasks;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\ResponseFactory;
@@ -35,16 +36,23 @@ class Accessibility extends PerfWatchTool
         $target = Registry::siteTarget($site);
         $view = $request->get('target');
         $view = is_string($view) && isset(Registry::targets()[$view]) ? $view : $target;
+        $ch = ClickHouse::make();
+        // A scan whose pages are all in is only marked done when something looks at it, so look first.
+        $latest = Scans::latest($site);
+        $latest = $latest ? LabTasks::refresh($latest, $ch) : null;
+        $running = $latest?->status === 'running'
+            ? ['task_id' => $latest->id, 'started' => $latest->created_at->toIso8601ZuluString(), 'done' => Scans::done($latest, $ch), 'expected' => $latest->expected]
+            : null;
         $task = LabTask::where('site_id', $site->id)->where('kind', 'a11y')->whereIn('status', ['done', 'timed_out'])->latest()->first();
         $base = ['site' => ['id' => $site->id, 'name' => $site->name], 'target' => $target, 'dashboard_url' => route('site.a11y', $site),
-            'note' => 'Automated checks only, guidance not legal advice.'];
+            'note' => 'Automated checks only, guidance not legal advice.'] + ($running ? ['running_scan' => $running] : []);
+        $progress = $running ? "{$running['done']} of {$running['expected']} pages and viewports done" : '';
         if (! $task) {
-            $running = Scans::latest($site)?->status === 'running';
-
-            return $this->answer("No finished accessibility scan for {$site->name} yet.".($running ? ' One is running now.' : ' Start one from the Accessibility page or with start-accessibility-scan.'), $base);
+            return $this->answer("No finished accessibility scan for {$site->name} yet.".($running
+                ? " One is running now ($progress); poll get-task-result with task_id {$running['task_id']}, then ask again."
+                : ' Start one from the Accessibility page or with start-accessibility-scan.'), $base);
         }
 
-        $ch = ClickHouse::make();
         $in = Scans::gradeInputs($task, $ch);
         $grades = Scans::grades($site, $in);
         $g = $grades['wcag'][$view];
@@ -87,6 +95,7 @@ class Accessibility extends PerfWatchTool
             .($view === $target ? ' (the site\'s target)' : '').". {$g['counts']['fail']} criteria fail, {$g['counts']['review']} need a check, "
             ."{$g['coverage']['auto']} of {$g['coverage']['total']} were tested automatically and {$g['coverage']['byHand']} checked by hand; ".($g['counts']['review'] + $g['counts']['untested'])." questions left for a person. ".count($issues).' issues to fix'
             .($issues ? ', most serious: '.self::clip($issues[0]['help'], 100).'.' : '.')
+            .($running ? " A newer scan is running ($progress)." : '')
             .' Guidance only, not legal advice.';
 
         return $this->answer($text, $data);
