@@ -9,7 +9,7 @@ It's built for two points in a pipeline: `check` mode tests staging on a pull re
 ## Mark a release
 
 ```yaml
-- uses: benwake1/perfwatch/integrations/github-action@v1
+- uses: getperfwatch/perfwatch/integrations/github-action@v1
   with:
     url: https://perfwatch.example.com
     token: ${{ secrets.PERFWATCH_TOKEN }}
@@ -21,7 +21,7 @@ It's built for two points in a pipeline: `check` mode tests staging on a pull re
 The staging host must be listed under **Staging checks** in the site's settings.
 
 ```yaml
-- uses: benwake1/perfwatch/integrations/github-action@v1
+- uses: getperfwatch/perfwatch/integrations/github-action@v1
   id: perf
   with:
     url: https://perfwatch.example.com

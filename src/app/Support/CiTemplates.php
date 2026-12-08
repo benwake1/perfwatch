@@ -5,10 +5,12 @@ namespace App\Support;
 use App\Models\Site;
 
 /**
- * Ready-made CI configs for Site settings → Install: each marks releases on
- * the main branch and, when the site has a staging host, checks staging on
- * pull requests and reports on them. The deploy token is never in them; each
- * says which secret to create.
+ * Ready-made CI configs for Site settings → Install. Each is a whole deploy
+ * pipeline with the user's own deploy steps as placeholders and PerfWatch's
+ * step right after each: the staging check after the pull request's staging
+ * deploy, the release marker after the live deploy. The check is always in,
+ * with a placeholder address until the site has a staging host. The deploy
+ * token is never in them; each says which secret to create.
  */
 class CiTemplates
 {
@@ -18,46 +20,61 @@ class CiTemplates
         return ['github' => self::github($site, $base), 'bitbucket' => self::bitbucket($site, $base)];
     }
 
+    /** The staging address, and a note to put after it while it's a placeholder. */
+    private static function staging(Site $site): array
+    {
+        $host = $site->staging_hosts[0] ?? null;
+
+        return $host
+            ? ['https://'.$host, '']
+            : ['https://staging.example.com', '   # your staging address; also list its host under Staging checks in PerfWatch'];
+    }
+
     public static function github(Site $site, string $base): string
     {
-        $staging = $site->staging_hosts[0] ?? null;
-        $check = $staging ? <<<YAML
+        [$staging, $note] = self::staging($site);
 
-  # Before release: lab-tests staging and comments the result on the pull request.
-  # It tests whatever staging serves, so it must run after the step that deploys
-  # this pull request to staging (add that step, or a needs: on that job).
-  staging-check:
+        return <<<YAML
+# Your deploy workflow, with PerfWatch added. Keep your own deploy steps (the
+# "Deploy to ..." placeholders) and add the PerfWatch step after each one.
+# Add the site's deploy token as a repository secret named PERFWATCH_TOKEN.
+name: Deploy
+on:
+  push:
+    branches: [main]   # your live branch
+  pull_request:
+jobs:
+  staging:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
+      pull-requests: write   # for PerfWatch's comment on the pull request
     steps:
-      - uses: benwake1/perfwatch/integrations/github-action@v1
+      - uses: actions/checkout@v4
+      - name: Deploy to staging
+        run: ./deploy.sh staging   # your staging deploy
+      # Before release: lab-tests what staging now serves, comments the result
+      # on the pull request and fails the job if a page misses your budgets.
+      - name: PerfWatch staging check
+        uses: getperfwatch/perfwatch/integrations/github-action@v1
         with:
           url: $base
           token: \${{ secrets.PERFWATCH_TOKEN }}
           mode: check
-          base-url: https://$staging
-YAML : '';
-        $on = $staging ? "\n  pull_request:" : '';
+          base-url: $staging$note
 
-        return <<<YAML
-# .github/workflows/perfwatch.yml
-# Add the site's deploy token as a repository secret named PERFWATCH_TOKEN.
-name: PerfWatch
-on:
-  push:
-    branches: [main]$on
-jobs:$check
-
-  # On release: marks it in PerfWatch, whose release verdict then compares real
-  # visitors before and after. Run it after your live deploy.
-  release:
+  live:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - uses: benwake1/perfwatch/integrations/github-action@v1
+      - uses: actions/checkout@v4
+      - name: Deploy to live
+        run: ./deploy.sh production   # your live deploy
+      # On release: marks it in PerfWatch, whose release verdict then compares
+      # real visitors before and after.
+      - name: Mark the release in PerfWatch
+        uses: getperfwatch/perfwatch/integrations/github-action@v1
         with:
           url: $base
           token: \${{ secrets.PERFWATCH_TOKEN }}
@@ -67,38 +84,45 @@ YAML;
 
     public static function bitbucket(Site $site, string $base): string
     {
-        $staging = $site->staging_hosts[0] ?? null;
-        $check = $staging ? <<<YAML
+        [$staging, $note] = self::staging($site);
 
-  # Before release: lab-tests staging on each pull request. The result shows in the pull request's
-  # Reports panel and Tests tab; with PERFWATCH_BITBUCKET_TOKEN it's a comment too.
-  # It tests whatever staging serves, so it must run after the step that deploys
-  # this pull request to staging.
+        return <<<YAML
+# bitbucket-pipelines.yml: your pipeline, with PerfWatch added. Keep your own
+# deploy steps (the "Deploy to ..." placeholders) and add the PerfWatch step
+# after each one.
+# Repository settings → Repository variables: add PERFWATCH_TOKEN, the site's
+# deploy token, and tick Secured. Optional, for a comment on the pull request:
+# PERFWATCH_BITBUCKET_TOKEN, an access token with pull requests: write.
+pipelines:
   pull-requests:
     '**':
       - step:
+          name: Deploy to staging
+          script:
+            - ./deploy.sh staging   # your staging deploy
+      # Before release: lab-tests what staging now serves. The result shows in
+      # the pull request's Reports panel and Tests tab, and the step fails if a
+      # page misses your budgets.
+      - step:
           name: PerfWatch staging check
-          image: ghcr.io/benwake1/perfwatch-ci:1
+          image: ghcr.io/getperfwatch/perfwatch-ci:1
           script:
             - export PERFWATCH_URL=$base
-            - export PERFWATCH_BASE_URL=https://$staging
+            - export PERFWATCH_BASE_URL=$staging$note
             - perfwatch check
-YAML : '';
-        $comment = $staging ? "\n# Optional, for a comment on the pull request: PERFWATCH_BITBUCKET_TOKEN, an access\n# token with pull requests: write (secured too)." : '';
 
-        return <<<YAML
-# bitbucket-pipelines.yml
-# Repository settings → Repository variables: add PERFWATCH_TOKEN, the site's
-# deploy token, and tick Secured.$comment
-pipelines:$check
-
-  # On release: marks it in PerfWatch, whose release verdict then compares real
-  # visitors before and after. Run it after your live deploy.
   branches:
-    main:
+    main:   # your live branch
+      - step:
+          name: Deploy to live
+          deployment: production
+          script:
+            - ./deploy.sh production   # your live deploy
+      # On release: marks it in PerfWatch, whose release verdict then compares
+      # real visitors before and after.
       - step:
           name: Mark the release in PerfWatch
-          image: ghcr.io/benwake1/perfwatch-ci:1
+          image: ghcr.io/getperfwatch/perfwatch-ci:1
           script:
             - export PERFWATCH_URL=$base
             - perfwatch deploy

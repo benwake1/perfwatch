@@ -4,8 +4,8 @@
 
 | | How to run it | Result on the pull request | Token for that |
 |---|---|---|---|
-| GitHub | `benwake1/perfwatch/integrations/github-action@v1` | A comment, updated on each push, plus the job summary and error annotations | The workflow's own token, with `pull-requests: write` |
-| Bitbucket | A step with `image: ghcr.io/benwake1/perfwatch-ci:1` | A Code Insights report and the Tests tab, with no token; a comment too if you add a token | `PERFWATCH_BITBUCKET_TOKEN` (optional) |
+| GitHub | `getperfwatch/perfwatch/integrations/github-action@v1` | A comment, updated on each push, plus the job summary and error annotations | The workflow's own token, with `pull-requests: write` |
+| Bitbucket | A step with `image: ghcr.io/getperfwatch/perfwatch-ci:1` | A Code Insights report and the Tests tab, with no token; a comment too if you add a token | `PERFWATCH_BITBUCKET_TOKEN` (optional) |
 | Anything else | The image, or the script from `APP_URL/ci/perfwatch.sh` | `perfwatch-report/junit.xml` for your CI's test report | |
 
 Site settings → Install in PerfWatch shows each config with your address and staging host filled in.
@@ -21,28 +21,50 @@ It's two steps, at two points in your pipeline:
 
 1. Copy the site's deploy token from Site settings → Install, and save it in your CI as a secret named `PERFWATCH_TOKEN`.
 2. To check staging, list its host under **Staging checks** in the site's settings.
-3. Add the config below, after the step that deploys to staging.
+3. Add PerfWatch's steps to your existing deploy pipeline, each right after the deploy it depends on: the check after the pull request's staging deploy, the release marker after the live deploy. The examples below show where; the `Deploy to ...` steps stand in for your own. Site settings → Install has the same configs with your addresses filled in.
 
 ### GitHub
 
 ```yaml
-# .github/workflows/perfwatch.yml
+# your deploy workflow
 on:
+  push:
+    branches: [main]
   pull_request:
 jobs:
-  staging-check:
+  staging:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: write
     steps:
-      - uses: benwake1/perfwatch/integrations/github-action@v1
+      - uses: actions/checkout@v4
+      - name: Deploy to staging
+        run: ./deploy.sh staging   # your staging deploy
+      - name: PerfWatch staging check
+        uses: getperfwatch/perfwatch/integrations/github-action@v1
         with:
           url: https://perfwatch.example.com
           token: ${{ secrets.PERFWATCH_TOKEN }}
           mode: check
           base-url: https://staging.example.com
+
+  live:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to live
+        run: ./deploy.sh production   # your live deploy
+      - name: Mark the release in PerfWatch
+        uses: getperfwatch/perfwatch/integrations/github-action@v1
+        with:
+          url: https://perfwatch.example.com
+          token: ${{ secrets.PERFWATCH_TOKEN }}
 ```
+
+If your deploys are separate jobs, put PerfWatch in its own job with `needs:` on the deploy job instead.
 
 See [the action's README](../github-action/README.md) for every input.
 
@@ -54,12 +76,30 @@ pipelines:
   pull-requests:
     '**':
       - step:
+          name: Deploy to staging
+          script:
+            - ./deploy.sh staging   # your staging deploy
+      - step:
           name: PerfWatch staging check
-          image: ghcr.io/benwake1/perfwatch-ci:1
+          image: ghcr.io/getperfwatch/perfwatch-ci:1
           script:
             - export PERFWATCH_URL=https://perfwatch.example.com
             - export PERFWATCH_BASE_URL=https://staging.example.com
             - perfwatch check
+
+  branches:
+    main:
+      - step:
+          name: Deploy to live
+          deployment: production
+          script:
+            - ./deploy.sh production   # your live deploy
+      - step:
+          name: Mark the release in PerfWatch
+          image: ghcr.io/getperfwatch/perfwatch-ci:1
+          script:
+            - export PERFWATCH_URL=https://perfwatch.example.com
+            - perfwatch deploy
 ```
 
 - Add `PERFWATCH_TOKEN` under Repository settings → Repository variables, and tick **Secured**.
@@ -72,7 +112,12 @@ pipelines:
 
 ```sh
 curl -fsS https://perfwatch.example.com/ci/perfwatch.sh -o perfwatch.sh
+
+# after your staging deploy
 PERFWATCH_URL=https://perfwatch.example.com PERFWATCH_BASE_URL=https://staging.example.com sh perfwatch.sh check
+
+# after your live deploy
+PERFWATCH_URL=https://perfwatch.example.com sh perfwatch.sh deploy
 ```
 
 Point your CI's test report at `perfwatch-report/junit.xml`. It doesn't comment on pull requests outside GitHub and Bitbucket. GitLab support is planned.
