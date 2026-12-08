@@ -91,6 +91,8 @@ else
   docker compose up -d --remove-orphans
 fi
 # Prebuilt PerfWatch images no container uses any more, e.g. the previous version.
+docker image prune -af --filter "label=org.opencontainers.image.source=https://github.com/getperfwatch/perfwatch" >/dev/null 2>&1 || true
+# Images from before the project moved to the getperfwatch organisation.
 docker image prune -af --filter "label=org.opencontainers.image.source=https://github.com/benwake1/perfwatch" >/dev/null 2>&1 || true
 
 bind="$(get_env APP_PORT)"; bind="${bind:-8080}"

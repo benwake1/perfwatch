@@ -32,7 +32,7 @@ Postgres, Redis and ClickHouse are reachable only inside the project's own Docke
 
 ```bash
 sudo mkdir -p /opt/perfwatch && sudo chown "$USER" /opt/perfwatch
-git clone https://github.com/benwake1/perfwatch.git /opt/perfwatch
+git clone https://github.com/getperfwatch/perfwatch.git /opt/perfwatch
 cd /opt/perfwatch
 ```
 
@@ -56,7 +56,7 @@ It:
 2. picks the first free port from 8080 up and binds it to **127.0.0.1 only**, e.g. `APP_PORT=127.0.0.1:8081`,
 3. sets `APP_URL` to your address and turns on secure cookies,
 4. writes `COMPOSE_FILE` to `.env`, so plain `docker compose ...` commands use the prebuilt images (and your `docker-compose.override.yml`, if there is one when you run it),
-5. downloads the prebuilt images from `ghcr.io/benwake1` and starts everything,
+5. downloads the prebuilt images from `ghcr.io/getperfwatch` and starts everything,
 6. waits for the app to answer, and prints the port for your proxy.
 
 Note the port it prints. The rest of this guide uses `8081`.

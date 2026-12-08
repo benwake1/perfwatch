@@ -22,7 +22,7 @@ Sites served over HTTPS can only load `rum.js` from HTTPS. Without a domain the 
 On the server, download PerfWatch:
 
 ```bash
-git clone https://github.com/benwake1/perfwatch.git /opt/perfwatch
+git clone https://github.com/getperfwatch/perfwatch.git /opt/perfwatch
 ```
 
 Or, from your own machine, copy a checkout to the server, leaving out `node_modules` and your local `.env`:

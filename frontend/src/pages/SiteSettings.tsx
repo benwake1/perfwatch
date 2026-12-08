@@ -202,11 +202,12 @@ export default function SiteSettings(props: Create | Edit) {
             </summary>
             <div className="mt-2 grid gap-2">
               <Hint>
-                Marks each release pushed to <Code>main</Code>
-                {p.ci.github.includes("staging-check")
-                  ? ", and lab-tests your staging site on each pull request, reporting on the pull request and failing the run if it misses your budgets. The check tests whatever staging serves, so put it after the step that deploys the pull request to staging"
-                  : ". Add a staging host under Staging checks to have it lab-test staging on pull requests too"}
-                .
+                A deploy pipeline with PerfWatch added. Keep your own deploy steps (the &ldquo;Deploy to&rdquo;
+                placeholders) and add PerfWatch&rsquo;s step after each one. On a pull request, after the staging
+                deploy, it lab-tests what staging now serves, reports on the pull request and fails the run if a page
+                misses your budgets. On <Code>main</Code>, after the live deploy, it marks the release.
+                {p.ci.github.includes("staging.example.com") &&
+                  " Add your staging host under Staging checks to fill in its address."}
               </Hint>
               <Tabs defaultValue="github" className="min-w-0 gap-3">
                 <TabsList>
@@ -234,7 +235,7 @@ export default function SiteSettings(props: Create | Edit) {
                   <Hint>
                     Any CI system that can run a shell script: set <Code>PERFWATCH_URL</Code>,{" "}
                     <Code>PERFWATCH_TOKEN</Code> and, to check staging, <Code>PERFWATCH_BASE_URL</Code>, then run the
-                    script. Or use the image <Code>ghcr.io/benwake1/perfwatch-ci:1</Code>, which has it as{" "}
+                    script. Or use the image <Code>ghcr.io/getperfwatch/perfwatch-ci:1</Code>, which has it as{" "}
                     <Code>perfwatch</Code>. It writes <Code>perfwatch-report/junit.xml</Code> for your CI's test report
                     and exits 1 when the check fails.
                   </Hint>
