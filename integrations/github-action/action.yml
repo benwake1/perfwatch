@@ -20,7 +20,7 @@ inputs:
     required: false
     default: ""
   base-url:
-    description: "check mode: the staging address to test, e.g. https://staging.example.com. Its host must be listed under Staging checks in the site's settings."
+    description: "check mode: the staging address to test, e.g. https://staging.example.com. Its host must be listed on the site's Staging checks page."
     required: false
     default: ""
   paths:

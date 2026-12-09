@@ -18,7 +18,7 @@ It's built for two points in a pipeline: `check` mode tests staging on a pull re
 
 ## Check staging before going live
 
-The staging host must be listed under **Staging checks** in the site's settings.
+The staging host must be listed on the site's **Staging checks** page.
 
 ```yaml
 - uses: getperfwatch/perfwatch/integrations/github-action@v1
@@ -38,7 +38,7 @@ The job fails when any page misses a budget or gets noticeably slower than live.
 
 On a `pull_request` run it also comments a table of the results on the pull request, and updates that comment on later pushes. That needs `permissions: pull-requests: write` in the job. Pull requests from forks get no secrets, so the step skips and passes there.
 
-With one shared staging, give the job `concurrency: { group: staging, cancel-in-progress: false }` so two pull requests can't deploy over each other before their checks run. See [When it runs](../ci/README.md#when-it-runs).
+With one shared staging, run this step in the same job as your staging deploy and give that job `concurrency: { group: staging, cancel-in-progress: false }`, so two pull requests can't deploy over each other before their checks run. A lock on a separate check job leaves the deploy outside it. GitHub keeps one run waiting, and a newer one replaces it; see [When it runs](../ci/README.md#when-it-runs).
 
 ## Inputs
 

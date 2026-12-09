@@ -45,16 +45,22 @@ on:
   pull_request:
 jobs:
   staging:
-    if: github.event_name == 'pull_request'
+    # Pull requests from this repository only: a fork's has no secrets to deploy with.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 45   # your deploy plus the check (20); a hung deploy holds the lock until then
     # Runs when a pull request is opened and on each push to it. One at a time,
     # so another pull request can't deploy over staging before this one's check.
+    # Give any other job that deploys to this staging the same group. GitHub keeps
+    # one run waiting, so a newer one replaces it; that pull request's next push
+    # (or Re-run) checks it. With a staging per pull request, leave this out.
     concurrency:
       group: staging
       cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write   # for PerfWatch's comment on the pull request
+      # Add any your deploy needs, such as id-token: write for cloud sign-in.
     steps:
       - uses: actions/checkout@v4
       - name: Deploy to staging
@@ -72,6 +78,9 @@ jobs:
   live:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    concurrency:   # one live deploy at a time
+      group: production
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - name: Deploy to live
@@ -100,8 +109,12 @@ YAML;
 # PERFWATCH_BITBUCKET_TOKEN, an access token with pull requests: write.
 pipelines:
   # Runs when a pull request is opened and on each push to it. The stage holds
-  # the staging environment through the deploy and the check, so another pull
-  # request can't deploy over staging in between.
+  # the staging environment through the deploy and the check, so another
+  # pipeline can't deploy over staging in between: Bitbucket halts it until
+  # someone presses Resume (on the newest push only). Steps in the stage can't
+  # have their own deployment, trigger: manual or condition, and Staging
+  # deployment variables apply to both steps. With a staging per pull request,
+  # use the two steps without the stage.
   pull-requests:
     '**':
       - stage:
@@ -110,6 +123,7 @@ pipelines:
           steps:
             - step:
                 name: Deploy to staging
+                max-time: 30   # minutes; a hung deploy holds staging until then
                 script:
                   - ./deploy.sh staging   # your staging deploy
             # Before release: lab-tests what staging now serves. The result shows in
@@ -118,6 +132,7 @@ pipelines:
             - step:
                 name: PerfWatch staging check
                 image: ghcr.io/getperfwatch/perfwatch-ci:1
+                max-time: 30
                 script:
                   - export PERFWATCH_URL=$base
                   - export PERFWATCH_BASE_URL=$staging$note

@@ -41,6 +41,12 @@ if (str_starts_with($path, '/api/')) {
         }
         out(202, ['id' => $id, 'status' => 'running', 'report_url' => $report]);
     }
+    if ($path === "/api/checks/$id" && $method === 'DELETE') {
+        out(200, ['id' => $id, 'status' => 'failed', 'report_url' => $report]);
+    }
+    if ($path === "/api/checks/$id" && $scenario === 'stuck') {
+        out(200, "running\nRunning\n", 'text/plain');
+    }
     if ($path === "/api/checks/$id") {
         $polls = (int) @file_get_contents("$state/polls");
         file_put_contents("$state/polls", $polls + 1);

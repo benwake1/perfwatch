@@ -73,6 +73,13 @@ ENV=""
 run 2 check
 check "says why" 'grep -q "refused the check (422)" "$work/out"'
 
+echo "# gives up waiting"
+reset stuck
+ENV="PERFWATCH_TIMEOUT=0"
+run 2 check
+check "says it stopped the check" 'grep -q "so it was stopped" "$work/out"'
+check "stops it in PerfWatch" '[ "$(count '"'"'.method == "DELETE" and .path == "/api/checks/0193aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee"'"'"')" = 1 ]'
+
 echo "# plain CI, passed"
 reset passed
 ENV="PERFWATCH_PATHS=/ PERFWATCH_DEVICES=mobile PERFWATCH_A11Y=warn"
