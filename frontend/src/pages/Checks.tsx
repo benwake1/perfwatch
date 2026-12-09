@@ -121,8 +121,8 @@ export default function Checks(props: Props) {
             The API: <Code>POST /api/checks</Code> with <Code>base_url</Code>, and optionally <Code>release</Code>,{" "}
             <Code>paths[]</Code>, <Code>devices[]</Code> and <Code>a11y=1</Code> for the accessibility step. Then{" "}
             <Code>GET /api/checks/&#123;id&#125;</Code> for JSON, with <Code>?wait=1</Code> to hold up to 25 seconds for
-            the result, and <Code>DELETE /api/checks/&#123;id&#125;</Code> to stop waiting and finish it with what&rsquo;s
-            in.
+            the result, and <Code>DELETE /api/checks/&#123;id&#125;</Code> to stop waiting and finish it with
+            what&rsquo;s in.
           </Hint>
         </Section>
       )}

@@ -229,11 +229,10 @@ export default function SiteSettings(props: Create | Edit) {
                   <Hint>
                     Add the deploy token as a secured repository variable named <Code>PERFWATCH_TOKEN</Code>. The result
                     shows in the pull request's Reports panel and Tests tab. Bitbucket doesn't queue deployments: if
-                    staging is in use, any later pipeline halts, even the same pull request&rsquo;s next push, until someone
-                    presses Resume (on the newest push). For a
-                    comment too, add <Code>PERFWATCH_BITBUCKET_TOKEN</Code>: an access token with pull request write
-                    access, or an Atlassian API token with <Code>PERFWATCH_BITBUCKET_USER</Code> set to its account's
-                    email.
+                    staging is in use, any later pipeline halts, even the same pull request&rsquo;s next push, until
+                    someone presses Resume (on the newest push). For a comment too, add{" "}
+                    <Code>PERFWATCH_BITBUCKET_TOKEN</Code>: an access token with pull request write access, or an
+                    Atlassian API token with <Code>PERFWATCH_BITBUCKET_USER</Code> set to its account's email.
                   </Hint>
                   <CopyBlock text={p.ci.bitbucket} />
                 </TabsContent>
