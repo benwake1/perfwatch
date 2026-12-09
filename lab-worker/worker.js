@@ -420,17 +420,24 @@ async function main() {
   await redis.quit();
 }
 
+/** Set by PerfWatch on a task that finished without all its tests (CI gave up, or it timed out). */
+export const STOPPED = 'perf:lab:stopped:';
+
+/** Whether a queued job's task has already finished without it: staging may now serve other code. */
+export async function taskStopped(redis, job) {
+  return Boolean(job.task_id) && (await redis.exists(`${STOPPED}${job.task_id}`)) > 0;
+}
+
 /** One lab test (a page or a task), on its own. */
-async function handleLab(redis, job) {
+export async function handleLab(redis, job) {
+  if (await taskStopped(redis, job)) {
+    log('skipped, task stopped', job.task_id, job.url ?? '');
+    return 'skipped';
+  }
   const t0 = Date.now();
   log('testing', job.task_kind ?? 'page', job.device, job.url ?? job.task_id);
   const { multiplier } = job.device === 'desktop' ? { multiplier: 1 } : await calibration(redis);
   if (job.task_id) {
-    // Its task already finished without it (CI gave up, or it timed out): staging may now serve other code.
-    if (await redis.exists(`perf:lab:stopped:${job.task_id}`)) {
-      log('skipped, task stopped', job.task_id, job.url ?? '');
-      return;
-    }
     const { rows, debugs, benchmarks } = await handleTask(job, multiplier);
     await recordBenchmarks(redis, benchmarks, multiplier).catch((e) => log('calibration not saved', e.message));
     for (const d of debugs) {
