@@ -107,6 +107,10 @@ report=$(jq -r .report_url "$tmp/body")
 say "Started staging check $id: $report"
 [ -n "${GITHUB_OUTPUT:-}" ] && say "report_url=$report" >> "$GITHUB_OUTPUT"
 
+# Giving up (or the job being cancelled) stops the check too, so its tests still
+# queued don't run later against whatever staging then serves.
+stop_check() { pw -X DELETE "$api/checks/$id" > /dev/null || :; }
+trap 'stop_check; exit 130' INT TERM
 deadline=$(($(date +%s) + ${PERFWATCH_TIMEOUT:-20} * 60))
 while :; do
     # Each request holds for up to 25 seconds while the check runs.
@@ -114,8 +118,9 @@ while :; do
     [ "$code" = 200 ] || die "PerfWatch didn't answer for check $id ($code): $(cat "$tmp/body")"
     status=$(head -n 1 "$tmp/body")
     [ "$status" != running ] && break
-    [ "$(date +%s)" -lt "$deadline" ] || die "Staging check still running after ${PERFWATCH_TIMEOUT:-20} minutes: $report"
+    [ "$(date +%s)" -lt "$deadline" ] || { stop_check; die "Staging check still running after ${PERFWATCH_TIMEOUT:-20} minutes, so it was stopped: $report"; }
 done
+trap - INT TERM
 tail -n +2 "$tmp/body"
 cp "$tmp/body" "$tmp/text"
 

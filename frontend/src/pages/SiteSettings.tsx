@@ -203,11 +203,11 @@ export default function SiteSettings(props: Create | Edit) {
             <div className="mt-2 grid gap-2">
               <Hint>
                 A deploy pipeline with PerfWatch added. Keep your own deploy steps (the &ldquo;Deploy to&rdquo;
-                placeholders) and add PerfWatch&rsquo;s step after each one. On a pull request, after the staging
-                deploy, it lab-tests what staging now serves, reports on the pull request and fails the run if a page
-                misses your budgets, when the pull request is opened and on each push. Staging is locked from deploy to
-                check, so two pull requests can&rsquo;t overlap. On <Code>main</Code>, after the live deploy, it marks
-                the release.
+                placeholders) and add PerfWatch&rsquo;s step after each one. When a pull request is opened and on each
+                push, after the staging deploy, it lab-tests what staging now serves, reports on the pull request and
+                fails the run if a page misses your budgets. Staging is locked from deploy to check, so another pull
+                request can&rsquo;t deploy over it mid-check. On <Code>main</Code>, after the live deploy, it marks the
+                release.
                 {p.ci.github.includes("staging.example.com") &&
                   " Add your staging host under Staging checks to fill in its address."}
               </Hint>
@@ -220,7 +220,8 @@ export default function SiteSettings(props: Create | Edit) {
                 <TabsContent value="github" className="grid gap-2">
                   <Hint>
                     Save the deploy token as a repository secret named <Code>PERFWATCH_TOKEN</Code>. The result is
-                    commented on the pull request with the workflow's own token.
+                    commented on the pull request with the workflow's own token. One run waits while staging is in use,
+                    and a newer one replaces it: that pull request&rsquo;s next push or a re-run checks it.
                   </Hint>
                   <CopyBlock text={p.ci.github} />
                 </TabsContent>
@@ -228,7 +229,8 @@ export default function SiteSettings(props: Create | Edit) {
                   <Hint>
                     Add the deploy token as a secured repository variable named <Code>PERFWATCH_TOKEN</Code>. The result
                     shows in the pull request's Reports panel and Tests tab. Bitbucket doesn't queue deployments: if
-                    staging is in use, a second pull request's pipeline halts until someone presses Resume. For a
+                    staging is in use, any later pipeline halts, even the same pull request&rsquo;s next push, until someone
+                    presses Resume (on the newest push). For a
                     comment too, add <Code>PERFWATCH_BITBUCKET_TOKEN</Code>: an access token with pull request write
                     access, or an Atlassian API token with <Code>PERFWATCH_BITBUCKET_USER</Code> set to its account's
                     email.

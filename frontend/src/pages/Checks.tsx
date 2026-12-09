@@ -114,14 +114,15 @@ export default function Checks(props: Props) {
       {staging && (
         <Section
           title="Run it from CI"
-          description="Add this step after deploying to staging and before releasing. It waits for the result (usually 3 to 8 minutes), prints a line per page, and fails the build if any page fails. Store the token as a secret named PERFWATCH_TOKEN; it’s the same one the deploy marker uses."
+          description="Add this step after deploying to staging and before releasing. It waits for the result (usually 3 to 8 minutes), prints a line per page, and fails the build if any page fails. Store the token as a secret named PERFWATCH_TOKEN; it’s the same one the deploy marker uses. It doesn’t stop another deploy to staging mid-check: lock that in your CI, as the configs under Site settings → Install do."
         >
           <CopyBlock text={staging.ci} />
           <Hint className="mt-3">
             The API: <Code>POST /api/checks</Code> with <Code>base_url</Code>, and optionally <Code>release</Code>,{" "}
             <Code>paths[]</Code>, <Code>devices[]</Code> and <Code>a11y=1</Code> for the accessibility step. Then{" "}
             <Code>GET /api/checks/&#123;id&#125;</Code> for JSON, with <Code>?wait=1</Code> to hold up to 25 seconds for
-            the result.
+            the result, and <Code>DELETE /api/checks/&#123;id&#125;</Code> to stop waiting and finish it with what&rsquo;s
+            in.
           </Hint>
         </Section>
       )}
