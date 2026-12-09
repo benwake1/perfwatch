@@ -205,7 +205,9 @@ export default function SiteSettings(props: Create | Edit) {
                 A deploy pipeline with PerfWatch added. Keep your own deploy steps (the &ldquo;Deploy to&rdquo;
                 placeholders) and add PerfWatch&rsquo;s step after each one. On a pull request, after the staging
                 deploy, it lab-tests what staging now serves, reports on the pull request and fails the run if a page
-                misses your budgets. On <Code>main</Code>, after the live deploy, it marks the release.
+                misses your budgets, when the pull request is opened and on each push. Staging is locked from deploy to
+                check, so two pull requests can&rsquo;t overlap. On <Code>main</Code>, after the live deploy, it marks
+                the release.
                 {p.ci.github.includes("staging.example.com") &&
                   " Add your staging host under Staging checks to fill in its address."}
               </Hint>
@@ -225,9 +227,11 @@ export default function SiteSettings(props: Create | Edit) {
                 <TabsContent value="bitbucket" className="grid gap-2">
                   <Hint>
                     Add the deploy token as a secured repository variable named <Code>PERFWATCH_TOKEN</Code>. The result
-                    shows in the pull request's Reports panel and Tests tab. For a comment too, add{" "}
-                    <Code>PERFWATCH_BITBUCKET_TOKEN</Code>: an access token with pull request write access, or an
-                    Atlassian API token with <Code>PERFWATCH_BITBUCKET_USER</Code> set to its account's email.
+                    shows in the pull request's Reports panel and Tests tab. Bitbucket doesn't queue deployments: if
+                    staging is in use, a second pull request's pipeline halts until someone presses Resume. For a
+                    comment too, add <Code>PERFWATCH_BITBUCKET_TOKEN</Code>: an access token with pull request write
+                    access, or an Atlassian API token with <Code>PERFWATCH_BITBUCKET_USER</Code> set to its account's
+                    email.
                   </Hint>
                   <CopyBlock text={p.ci.bitbucket} />
                 </TabsContent>
