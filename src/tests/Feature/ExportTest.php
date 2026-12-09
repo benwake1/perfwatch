@@ -97,6 +97,7 @@ class ExportTest extends TestCase
         $this->assertArrayHasKey('pull_request', $gh['on']);
         $staging = $gh['jobs']['staging'];
         $this->assertSame('write', $staging['permissions']['pull-requests']);
+        $this->assertSame(['group' => 'staging', 'cancel-in-progress' => false], $staging['concurrency']);
         $this->assertSame(['Deploy to staging', 'PerfWatch staging check'], array_slice(array_column($staging['steps'], 'name'), 0, 2));
         $this->assertSame('check', $staging['steps'][2]['with']['mode']);
         $this->assertSame('https://staging.shop.example', $staging['steps'][2]['with']['base-url']);
@@ -106,7 +107,9 @@ class ExportTest extends TestCase
 
         // Bitbucket: the same order, as steps of one pipeline.
         $bb = \Symfony\Component\Yaml\Yaml::parse($ci['bitbucket']);
-        $pr = array_column($bb['pipelines']['pull-requests']['**'], 'step');
+        $stage = $bb['pipelines']['pull-requests']['**'][0]['stage'];
+        $this->assertSame('staging', $stage['deployment']);
+        $pr = array_column($stage['steps'], 'step');
         $this->assertSame(['Deploy to staging', 'PerfWatch staging check'], array_column($pr, 'name'));
         $this->assertContains('export PERFWATCH_BASE_URL=https://staging.shop.example', $pr[1]['script']);
         $this->assertContains('perfwatch check', $pr[1]['script']);

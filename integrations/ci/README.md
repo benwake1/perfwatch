@@ -14,8 +14,19 @@ Site settings → Install in PerfWatch shows each config with your address and s
 
 It's two steps, at two points in your pipeline:
 
-1. **Before release: check staging.** On a pull request, your pipeline deploys the change to staging, then runs `perfwatch.sh check`. PerfWatch lab-tests whatever staging is serving at that moment and compares it with production. It doesn't deploy anything itself and can't tell which code staging is running, so run the check after your staging deploy has finished, and don't let another branch deploy to the same staging in between.
+1. **Before release: check staging.** On a pull request, your pipeline deploys the change to staging, then runs `perfwatch.sh check`. PerfWatch lab-tests whatever staging is serving at that moment and compares it with production. It doesn't deploy anything itself and can't tell which code staging is running, so run the check after your staging deploy has finished, and don't let another pull request deploy to the same staging in between (see [When it runs](#when-it-runs)).
 2. **On release: mark it.** When the change is merged to `main` (or `master`) and deployed to live, run `perfwatch.sh deploy`. That puts a release marker on PerfWatch's charts, and its release verdict then compares real visitors before and after. That is the measure of what the change did to live; the staging check is a lab prediction made before it.
+
+## When it runs
+
+The check runs when a pull request is opened and again on each push to it, so the result on the pull request is always for its latest code. On GitHub that's `on: pull_request`, and the comment is updated in place; on Bitbucket it's the `pull-requests` pipeline. Bitbucket runs that pipeline only for branches in the same repository, not forks.
+
+With one shared staging, two pull requests must not deploy to it at once, or one's check measures the other's code. The configs below lock staging from the deploy until the check has finished:
+
+- **GitHub:** `concurrency: { group: staging, cancel-in-progress: false }` on the job. A second pull request waits its turn. GitHub keeps only the newest waiting run, so with three at once the middle one is cancelled; push again to rerun it.
+- **Bitbucket:** a `stage` with `deployment: staging` around both steps. Bitbucket doesn't queue deployments: a second pull request's pipeline is **halted**, and someone presses **Resume** on it once the first has finished. If your staging deploy step already has `deployment: staging`, this is how it behaves today; the stage only extends the lock over the check.
+
+If each pull request gets its own staging (a preview environment), it needs no lock. PerfWatch only tests hosts listed exactly under Staging checks, so per-pull-request addresses each have to be listed there first.
 
 ## Setting it up
 
@@ -35,6 +46,9 @@ jobs:
   staging:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    concurrency:
+      group: staging
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -75,17 +89,21 @@ See [the action's README](../github-action/README.md) for every input.
 pipelines:
   pull-requests:
     '**':
-      - step:
-          name: Deploy to staging
-          script:
-            - ./deploy.sh staging   # your staging deploy
-      - step:
-          name: PerfWatch staging check
-          image: ghcr.io/getperfwatch/perfwatch-ci:1
-          script:
-            - export PERFWATCH_URL=https://perfwatch.example.com
-            - export PERFWATCH_BASE_URL=https://staging.example.com
-            - perfwatch check
+      - stage:
+          name: Staging
+          deployment: staging
+          steps:
+            - step:
+                name: Deploy to staging
+                script:
+                  - ./deploy.sh staging   # your staging deploy
+            - step:
+                name: PerfWatch staging check
+                image: ghcr.io/getperfwatch/perfwatch-ci:1
+                script:
+                  - export PERFWATCH_URL=https://perfwatch.example.com
+                  - export PERFWATCH_BASE_URL=https://staging.example.com
+                  - perfwatch check
 
   branches:
     main:

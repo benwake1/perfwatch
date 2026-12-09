@@ -47,6 +47,11 @@ jobs:
   staging:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    # Runs when a pull request is opened and on each push to it. One at a time,
+    # so another pull request can't deploy over staging before this one's check.
+    concurrency:
+      group: staging
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write   # for PerfWatch's comment on the pull request
@@ -94,22 +99,29 @@ YAML;
 # deploy token, and tick Secured. Optional, for a comment on the pull request:
 # PERFWATCH_BITBUCKET_TOKEN, an access token with pull requests: write.
 pipelines:
+  # Runs when a pull request is opened and on each push to it. The stage holds
+  # the staging environment through the deploy and the check, so another pull
+  # request can't deploy over staging in between.
   pull-requests:
     '**':
-      - step:
-          name: Deploy to staging
-          script:
-            - ./deploy.sh staging   # your staging deploy
-      # Before release: lab-tests what staging now serves. The result shows in
-      # the pull request's Reports panel and Tests tab, and the step fails if a
-      # page misses your budgets.
-      - step:
-          name: PerfWatch staging check
-          image: ghcr.io/getperfwatch/perfwatch-ci:1
-          script:
-            - export PERFWATCH_URL=$base
-            - export PERFWATCH_BASE_URL=$staging$note
-            - perfwatch check
+      - stage:
+          name: Staging
+          deployment: staging
+          steps:
+            - step:
+                name: Deploy to staging
+                script:
+                  - ./deploy.sh staging   # your staging deploy
+            # Before release: lab-tests what staging now serves. The result shows in
+            # the pull request's Reports panel and Tests tab, and the step fails if a
+            # page misses your budgets.
+            - step:
+                name: PerfWatch staging check
+                image: ghcr.io/getperfwatch/perfwatch-ci:1
+                script:
+                  - export PERFWATCH_URL=$base
+                  - export PERFWATCH_BASE_URL=$staging$note
+                  - perfwatch check
 
   branches:
     main:   # your live branch

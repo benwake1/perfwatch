@@ -38,6 +38,8 @@ The job fails when any page misses a budget or gets noticeably slower than live.
 
 On a `pull_request` run it also comments a table of the results on the pull request, and updates that comment on later pushes. That needs `permissions: pull-requests: write` in the job. Pull requests from forks get no secrets, so the step skips and passes there.
 
+With one shared staging, give the job `concurrency: { group: staging, cancel-in-progress: false }` so two pull requests can't deploy over each other before their checks run. See [When it runs](../ci/README.md#when-it-runs).
+
 ## Inputs
 
 | Input | Default | |
